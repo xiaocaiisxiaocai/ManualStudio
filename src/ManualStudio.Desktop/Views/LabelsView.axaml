@@ -8,8 +8,9 @@
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,8">
             <TextBlock Classes="h1" Text="释义库" />
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="画面上每个文字的固定说明。OCR 识别到或在画面编辑器中点「按释义库填写说明」时，命中的标签会直接用这里的说明；没有命中的，按句式模板生成草稿。说明中的 {group} 会代入元件的分组名，如「橫移伺服」。" />
+            <TextBlock Classes="muted" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="画面上每个文字的固定说明。OCR 识别到或在画面编辑器中点「按释义库填写说明」时，命中的标签会直接用这里的说明；没有命中的，按句式模板生成草稿。说明中的 {group} 会代入元件的分组名，如「橫移伺服」。"
+                       Text="画面文字的固定说明；OCR 与画面编辑器按标签命中，未命中的按模板生成草稿。" />
             <TextBlock Foreground="#2563EB" Text="{Binding Status}" />
         </StackPanel>
 

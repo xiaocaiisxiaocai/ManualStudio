@@ -1,3 +1,5 @@
+using ManualStudio.Automation.Contracts.Common;
+using ManualStudio.Core.Model;
 using ManualStudio.Data.Translation;
 using Xunit;
 
@@ -74,4 +76,37 @@ public sealed class TranslationJobTests
         Assert.Equal(TranslationJobStatus.Completed, evaluation.Status);
         Assert.Empty(evaluation.Reasons);
     }
+
+    [Fact]
+    public void Output_hash_is_stable_regardless_of_dictionary_order()
+    {
+        var first = new TranslationRunResult(new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal)
+        {
+            ["en"] = new Dictionary<string, string>(StringComparer.Ordinal) { ["a"] = "A", ["b"] = "B" },
+        });
+        var second = new TranslationRunResult(new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal)
+        {
+            ["en"] = new Dictionary<string, string>(StringComparer.Ordinal) { ["b"] = "B", ["a"] = "A" },
+        });
+
+        Assert.Equal(Hash(first), Hash(second));
+    }
+
+    [Fact]
+    public void Ignored_glossary_terms_are_reported_as_notes_not_blockers()
+    {
+        var term = new Term { Source = "伺服", Translations = new Dictionary<string, string> { ["en"] = "servo" } };
+
+        var conflicts = TermConflictDetector.Detect([term], "en", [("伺服馬達", "motor")]);
+        var compliant = TermConflictDetector.Detect([term], "en", [("伺服馬達", "servo motor")]);
+        var unrelated = TermConflictDetector.Detect([term], "en", [("警報", "alarm")]);
+
+        Assert.Single(conflicts);
+        Assert.Contains(conflicts, conflict => conflict.Contains("servo", StringComparison.Ordinal));
+        Assert.Empty(compliant);
+        Assert.Empty(unrelated);
+    }
+
+    private static string Hash(TranslationRunResult run) =>
+        CanonicalJson.HashJson(TranslationJobService.SerializeOutput(run.ByLanguage));
 }

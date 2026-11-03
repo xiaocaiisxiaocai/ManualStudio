@@ -110,6 +110,21 @@ public sealed class TranslationJobService(DataContextFactory factory, ManualServ
             }
         }
 
+        // Glossary advice: a translation that ignores a term the source contains is a note for the reviewer, not a blocker.
+        using (var check = factory.Create())
+        {
+            var terms = check.Terms.AsNoTracking().ToList();
+            if (terms.Count > 0)
+                foreach (var language in targets)
+                {
+                    var map = run.Value!.ByLanguage.GetValueOrDefault(language)
+                              ?? new Dictionary<string, string>(StringComparer.Ordinal);
+                    var pairs = sources.Where(map.ContainsKey).Select(source => (source, target: map[source]));
+                    notes.AddRange(TermConflictDetector.Detect(terms, language, pairs)
+                        .Select(conflict => $"术语冲突（{language}）{conflict}"));
+                }
+        }
+
         var checkedReport = await safety.CheckAsync(samples, ct);
         var report = checkedReport.IsSuccess ? checkedReport.Value! : SafetyReport.Unavailable;
         var evaluation = TranslationJobEvaluator.Evaluate(missing, placeholderProblems, report.Status);
@@ -166,8 +181,18 @@ public sealed class TranslationJobService(DataContextFactory factory, ManualServ
         return row.Id;
     }
 
-    private static string SerializeOutput(IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> byLanguage) =>
-        JsonSerializer.Serialize(byLanguage, Json);
+    /// <summary>
+    /// Canonical output: language keys and segment keys are sorted, so the same content always hashes the same no matter
+    /// which order the translation memory happened to return it in.
+    /// </summary>
+    internal static string SerializeOutput(IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> byLanguage) =>
+        JsonSerializer.Serialize(
+            byLanguage.ToDictionary(
+                pair => pair.Key,
+                pair => (IReadOnlyDictionary<string, string>)pair.Value
+                    .OrderBy(kvp => kvp.Key, StringComparer.Ordinal)
+                    .ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal),
+                StringComparer.Ordinal), Json);
 
     private static string Excerpt(string text) => text.Length <= 24 ? text : text[..24] + "…";
 }

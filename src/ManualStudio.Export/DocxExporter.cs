@@ -371,6 +371,9 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
     /// Element table matching the numbered callouts. The screen text always stays as printed on the HMI so readers can find
     /// it; other languages add the HMI's English text and, except English, the translated name.
     /// </summary>
+    /// <summary>Thumbnail column width: ≈1.9 cm, enough to recognise a button crop without dominating the row.</summary>
+    private const long ThumbnailWidthEmu = 685800;
+
     private Table ScreenTable(IReadOnlyList<ScreenElement> elements)
     {
         var text = _lang.Text;
@@ -381,9 +384,18 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
                 ? [(text.ElementLabel, 20, e => e.Label, true), (text.EnglishUi, 20, e => e.LabelEn ?? e.TranslatedLabel ?? "", true), (text.ElementDescription, 53, e => e.Description, false)]
                 : [(text.ElementLabel, 17, e => e.Label, true), (text.EnglishUi, 16, e => e.LabelEn ?? "", false), (text.TranslatedName, 18, e => e.TranslatedLabel ?? "", true), (text.ElementDescription, 42, e => e.Description, false)];
 
-        int[] weights = [_lang.IsSource ? 8 : 7, .. columns.Select(c => c.Weight)];
+        // The thumbnail column appears only when illustrations exist, so manuals without crops keep the exact table
+        // structure (and tests) they always had.
+        var withArt = elements.Any(e => e.ImageAsset is not null);
+        if (withArt)
+        {
+            var last = columns[^1];
+            columns[^1] = (last.Header, Math.Max(26, last.Weight - 14), last.Value, last.Bold);
+        }
+
+        int[] weights = [_lang.IsSource ? 8 : 7, ..(withArt ? new[] { 14 } : []), .. columns.Select(c => c.Weight)];
         var widths = ColumnWidths(weights.Length, weights);
-        var table = Table([text.ElementNo, .. columns.Select(c => c.Header)], [], weights);
+        var table = Table([text.ElementNo, ..(withArt ? new[] { text.ElementImage } : []), .. columns.Select(c => c.Header)], [], weights);
         string? group = null;
         var number = 0;
         foreach (var element in elements)
@@ -396,8 +408,10 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             number++;
             var row = new TableRow(new TableRowProperties(new CantSplit()));
             row.Append(Cell(number.ToString(), widths[0], null));
+            if (withArt)
+                row.Append(ThumbnailCell(element.ImageAsset));
             for (var i = 0; i < columns.Length; i++)
-                row.Append(Cell(columns[i].Value(element), widths[i + 1], null, bold: columns[i].Bold));
+                row.Append(Cell(columns[i].Value(element), widths[i + 1 + (withArt ? 1 : 0)], null, bold: columns[i].Bold));
             table.Append(row);
         }
         return table;
@@ -458,15 +472,6 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         if (!File.Exists(path))
             return null;
         var (pixelWidth, pixelHeight) = ImageInfo.TryRead(path) ?? (800, 600);
-        if (!_imageIds.TryGetValue(path, out var relationshipId))
-        {
-            var part = _main.AddImagePart(ImagePartTypeFor(path));
-            using (var stream = File.OpenRead(path))
-                part.FeedData(stream);
-            relationshipId = _main.GetIdOfPart(part);
-            _imageIds[path] = relationshipId;
-        }
-
         long cx = pixelWidth * EmuPerPixel;
         long cy = pixelHeight * EmuPerPixel;
         var maxWidth = TextWidth * EmuPerTwip * Math.Clamp(widthPercent, 1, 100) / 100;
@@ -481,6 +486,26 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             cy = MaxImageHeight;
         }
 
+        return new Paragraph(
+            new ParagraphProperties(new ParagraphStyleId { Val = "Figure" }),
+            InlineImage(path, cx, cy));
+    }
+
+    private string EnsureImagePart(string path)
+    {
+        if (_imageIds.TryGetValue(path, out var relationshipId))
+            return relationshipId;
+        var part = _main.AddImagePart(ImagePartTypeFor(path));
+        using (var stream = File.OpenRead(path))
+            part.FeedData(stream);
+        relationshipId = _main.GetIdOfPart(part);
+        _imageIds[path] = relationshipId;
+        return relationshipId;
+    }
+
+    private Run InlineImage(string path, long cx, long cy)
+    {
+        var relationshipId = EnsureImagePart(path);
         var id = ++_drawingId;
         var drawing = new Drawing(new DW.Inline(
             new DW.Extent { Cx = cx, Cy = cy },
@@ -503,10 +528,26 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             DistanceFromLeft = 0U,
             DistanceFromRight = 0U,
         });
+        return new Run(drawing);
+    }
 
-        return new Paragraph(
-            new ParagraphProperties(new ParagraphStyleId { Val = "Figure" }),
-            new Run(drawing));
+    /// <summary>
+    /// Fixed-width thumbnail cell for element illustrations (aspect preserved). A missing file yields an empty cell:
+    /// the picture is supplementary, so it must never break the table or the export.
+    /// </summary>
+    private TableCell ThumbnailCell(string? asset)
+    {
+        var paragraph = new Paragraph(new ParagraphProperties(
+            new ParagraphStyleId { Val = "Normal" },
+            new SpacingBetweenLines { Before = "20", After = "20" }));
+        if (asset is not null && options.ResolveAsset(asset) is { } path && File.Exists(path))
+        {
+            var (pixelWidth, pixelHeight) = ImageInfo.TryRead(path) ?? (4, 3);
+            var cx = ThumbnailWidthEmu;
+            var cy = pixelWidth <= 0 ? ThumbnailWidthEmu : (long)(cx * (double)pixelHeight / pixelWidth);
+            paragraph.Append(InlineImage(path, cx, cy));
+        }
+        return new TableCell(paragraph);
     }
 
     private static PartTypeInfo ImagePartTypeFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch

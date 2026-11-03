@@ -384,7 +384,7 @@ public sealed class UiSmokeTests : IDisposable
             await services.Translation.TranslateMissingAsync(manual, ["th"], Translation.TranslationRoute.Direct, new FakeProvider(), "tester");
             services.Translation.SetStatus(["安全與預防"], "th", Core.Model.TranslationStatus.Reviewed, "tester");
 
-            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-labels"), (4, "11-terms"), (5, "12-translation"), (6, "13-hmi"), (7, "14-settings") })
+            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-labels"), (4, "11-terms"), (5, "12-translation"), (6, "13-hmi"), (7, "14-settings"), (11, "17-review-queue") })
             {
                 main.PageIndex = index;
                 await Task.Yield();
@@ -395,6 +395,8 @@ public sealed class UiSmokeTests : IDisposable
                     labels.SelectedEntry = labels.Entries.First(e => e.Label == "JOG+");
                 if (main.CurrentPage is TermsViewModel terms)
                     terms.SelectedTerm = terms.Terms.First(t => t.Source == "原點復歸");
+                if (main.CurrentPage is ReviewQueueViewModel queue)
+                    Assert.Contains("待确认", queue.Summary);
                 if (main.CurrentPage is TranslationViewModel translation)
                 {
                     Assert.True(translation.Rows.Count > 200);
@@ -441,6 +443,9 @@ public sealed class UiSmokeTests : IDisposable
                     Snap(name + "-documents");
                 }
             }
+            // The walk now ends on the new queue page; go back to settings for the narrow-window check.
+            main.PageIndex = 7;
+            Dispatcher.UIThread.RunJobs();
             Assert.IsType<SettingsViewModel>(main.CurrentPage);
             Assert.Empty(dialogs.Messages);
 

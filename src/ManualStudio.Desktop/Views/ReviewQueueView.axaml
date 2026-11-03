@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             x:Class="ManualStudio.Desktop.Views.ReviewQueueView"
+             x:DataType="vm:ReviewQueueViewModel">
+
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+            <TextBlock Classes="h1" Text="待确认" />
+            <TextBlock Classes="muted" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="低置信 OCR 文字与 AI 草稿说明会标记为待确认；在此集中查看，在「模块库」或工作台的画面编辑器中核对后保存。"
+                       Text="{Binding Summary}" />
+        </StackPanel>
+        <DataGrid ItemsSource="{Binding Items}" AutoGenerateColumns="False" CanUserSortColumns="False" IsReadOnly="True"
+                  GridLinesVisibility="All" HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="画面模块" Binding="{Binding ModuleTitle}" Width="2*" />
+                <DataGridTextColumn Header="画面文字" Binding="{Binding Label}" Width="150" />
+                <DataGridTextColumn Header="当前说明" Binding="{Binding Description}" Width="*" />
+                <DataGridTextColumn Header="原因" Binding="{Binding Reason}" Width="110" />
+                <DataGridTextColumn Header="OCR 置信" Binding="{Binding Score}" Width="90" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

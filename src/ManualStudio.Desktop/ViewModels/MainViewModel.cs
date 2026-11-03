@@ -28,6 +28,7 @@ public sealed partial class MainViewModel : ViewModelBase
         Automation = new AutomationTaskViewModel(services, this);
         ReviewPage = new ReviewWorkspaceViewModel(services);
         Knowledge = new KnowledgeSourceViewModel(services);
+        ReviewQueue = new ReviewQueueViewModel(services);
         CurrentPage = Manuals;
         Manuals.Activate();
     }
@@ -43,8 +44,9 @@ public sealed partial class MainViewModel : ViewModelBase
     public AutomationTaskViewModel Automation { get; }
     public ReviewWorkspaceViewModel ReviewPage { get; }
     public KnowledgeSourceViewModel Knowledge { get; }
+    public ReviewQueueViewModel ReviewQueue { get; }
     public IReadOnlyList<string> Pages { get; } =
-        ["手册", "机型", "模块库", "释义库", "术语库", "翻译", "人机画面", "设置", "制册任务", "统一审核", "知识源"];
+        ["手册", "机型", "模块库", "释义库", "术语库", "翻译", "人机画面", "设置", "制册任务", "统一审核", "知识源", "待确认"];
     public string DataFolder => _services.Paths.Root;
 
     [ObservableProperty]
@@ -80,6 +82,7 @@ public sealed partial class MainViewModel : ViewModelBase
             8 => Automation,
             9 => ReviewPage,
             10 => Knowledge,
+            11 => ReviewQueue,
             _ => Manuals,
         };
         (page as IActivatable)?.Activate();

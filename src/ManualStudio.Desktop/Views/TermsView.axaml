@@ -8,8 +8,9 @@
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
             <TextBlock Classes="h1" Text="术语库" />
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="术语的固定译名与解释。同步到 Google 后，机器翻译会强制使用这里的译名；「翻译」页会标出没使用术语库译名的句子；导出时手册末尾附术语表。「不翻译」的词（JOG、Tray、PLC…）在所有语言中保持原样。" />
+            <TextBlock Classes="muted" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="术语的固定译名与解释。同步到 Google 后，机器翻译会强制使用这里的译名；「翻译」页会标出没使用术语库译名的句子；导出时手册末尾附术语表。「不翻译」的词（JOG、Tray、PLC…）在所有语言中保持原样。"
+                       Text="术语的固定译名与解释；同步后强制生效，未使用的句子会被标出，导出附术语表。" />
             <WrapPanel>
                 <WrapPanel.Styles>
                     <Style Selector="Button">

@@ -40,13 +40,6 @@ public interface ITranslationSafetyChecker
     Task<CommandResult<SafetyReport>> CheckAsync(IReadOnlyList<TranslationSample> samples, CancellationToken ct = default);
 }
 
-public sealed class UnavailableSafetyChecker : ITranslationSafetyChecker
-{
-    public Task<CommandResult<SafetyReport>> CheckAsync(IReadOnlyList<TranslationSample> samples,
-        CancellationToken ct = default) =>
-        Task.FromResult(CommandResult<SafetyReport>.Ok(SafetyReport.Unavailable));
-}
-
 /// <summary>
 /// Runs one translation job: a single call over the whole manual, one glossary, one output. The runner is an interface so
 /// the job logic (atomic output, placeholder checks, safety decision) is testable without a provider.
