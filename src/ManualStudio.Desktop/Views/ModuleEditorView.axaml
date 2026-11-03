@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:desktop="using:ManualStudio.Desktop"
              x:Class="ManualStudio.Desktop.Views.ModuleEditorView"
              x:DataType="vm:ModuleEditorViewModel">
 
@@ -238,6 +239,23 @@
                                           GridLinesVisibility="All" HeadersVisibility="Column" MaxHeight="420" MinHeight="80">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="定位" Binding="{Binding Located}" Width="44" IsReadOnly="True" />
+                                        <DataGridTemplateColumn Header="图" Width="52">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                    <Image Source="{Binding ImageAsset, Converter={x:Static desktop:Converters.AssetBitmap}}"
+                                                           Width="40" Height="28" Stretch="Uniform" HorizontalAlignment="Center" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTemplateColumn Header="状态" Width="64">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                    <TextBlock Text="{Binding ReviewBadge}" FontSize="11" Foreground="#B45309"
+                                                               VerticalAlignment="Center" Margin="4,0"
+                                                               ToolTip.Tip="{Binding OcrScore, StringFormat='OCR 置信度：{0}'}" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="分组" Binding="{Binding Group}" Width="90" />
                                         <DataGridTextColumn Header="画面文字" Binding="{Binding Label}" Width="130" />
                                         <DataGridTextColumn Header="英文界面" Binding="{Binding LabelEn}" Width="90" />

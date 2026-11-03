@@ -113,6 +113,7 @@
                         <StackPanel Spacing="3" Margin="0,4">
                             <Image Source="{Binding Thumbnail}" Width="200" HorizontalAlignment="Left" Stretch="Uniform" />
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding ReviewBadge}" FontSize="11" Foreground="#B45309" TextTrimming="CharacterEllipsis" />
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusColor}" FontSize="12" />
                                 <TextBlock Text="{Binding Match.Label}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />

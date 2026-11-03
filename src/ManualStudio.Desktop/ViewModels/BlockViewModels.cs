@@ -650,6 +650,30 @@ public sealed partial class ScreenElementViewModel : ViewModelBase
         Kind = Labels.ElementKinds.First(c => (ElementKind)c.Value == element.Kind);
         Description = element.Description;
         Box = element.Box;
+        OcrScore = element.OcrScore;
+        NeedsReview = element.NeedsReview;
+        ImageAsset = element.ImageAsset;
+    }
+
+    /// <summary>OCR confidence carried through editing; null for elements typed by hand.</summary>
+    public double? OcrScore { get; }
+
+    /// <summary>Low-confidence OCR text or a model-written explanation; shown in the editor until a person confirms.</summary>
+    [ObservableProperty]
+    public partial bool NeedsReview { get; set; }
+
+    /// <summary>Cropped illustration taken from the screenshot when this element was imported.</summary>
+    public string? ImageAsset { get; }
+
+    /// <summary>Short badge for the element grid: 待确认 for review items, otherwise the score when it is only fair.</summary>
+    public string ReviewBadge
+    {
+        get
+        {
+            if (NeedsReview) return "待确认";
+            if (OcrScore is { } score && score < ElementArt.WarnConfidence) return $"置信 {score:0.00}";
+            return "";
+        }
     }
 
     public IReadOnlyList<Choice> Kinds => Labels.ElementKinds;
@@ -699,5 +723,8 @@ public sealed partial class ScreenElementViewModel : ViewModelBase
         Kind = (ElementKind)Kind.Value,
         Description = Description.Trim(),
         Box = Box,
+        OcrScore = OcrScore,
+        NeedsReview = NeedsReview,
+        ImageAsset = ImageAsset,
     };
 }

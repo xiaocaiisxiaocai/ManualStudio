@@ -51,6 +51,23 @@ public sealed partial class CaptureRowViewModel : ViewModelBase
 
     public ExistingScreen? Existing => Match?.Value as ExistingScreen;
     public string Size => $"{Capture.Width}×{Capture.Height}" + (Capture.Origin is { } origin ? $" · 来自「{origin}」" : "");
+
+    /// <summary>
+    /// OCR-quality hint before anything is written: low-score texts become 待确认 elements on apply, fair ones are only
+    /// flagged in the editor. Shown on the capture row so the operator sees the cost before pressing 应用.
+    /// </summary>
+    public string ReviewBadge
+    {
+        get
+        {
+            var low = Capture.Texts.Count(text => text.Score < ElementArt.LowConfidence);
+            var warn = Capture.Texts.Count(text => text.Score >= ElementArt.LowConfidence && text.Score < ElementArt.WarnConfidence);
+            if (low == 0 && warn == 0) return "";
+            var badge = low > 0 ? $"待确认 {low}" : "";
+            if (warn > 0) badge += (badge.Length > 0 ? " · " : "") + $"低置信 {warn}";
+            return badge;
+        }
+    }
     public string AddedText => Comparison.AddedTexts.Count == 0 ? "（无）" : string.Join("、", Comparison.AddedTexts);
     public string MissingText => Comparison.MissingLabels.Count == 0 ? "（无）" : string.Join("、", Comparison.MissingLabels);
 
