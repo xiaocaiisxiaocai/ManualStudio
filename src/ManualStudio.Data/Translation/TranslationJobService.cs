@@ -41,8 +41,7 @@ public sealed record TranslationJobSummary(
 /// output when every segment is translated, every placeholder survives, and the safety report does not block it.
 /// </summary>
 public sealed class TranslationJobService(DataContextFactory factory, ManualService manuals,
-    TranslationService translation, ITranslationRunner runner, ITranslationSafetyChecker safety,
-    IDocumentTranslationEngine? documentEngine = null)
+    TranslationService translation, ITranslationRunner runner, ITranslationSafetyChecker safety)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] AllowedTargets = ["en", "th", "vi"];
@@ -70,17 +69,8 @@ public sealed class TranslationJobService(DataContextFactory factory, ManualServ
             return CommandResult<TranslationJobResult>.Rejected(AutomationErrorCodes.SourceInvalid,
                 "手册没有可翻译的文字。");
 
-        // Plan B: whole-document context first. Gaps left by it are filled sentence by sentence, so a missing Cloud
-        // document capability degrades to the old path instead of failing the job.
+        // Notes carry advisory information (e.g. glossary conflicts); they never gate the delivery decision.
         var notes = new List<string>();
-        if (documentEngine is not null)
-        {
-            var context = await documentEngine.RunAsync(manual, targets, actor.DisplayName, ct);
-            notes.Add(context.IsSuccess
-                ? $"整份文档语境：{context.Value!.ImportedPairs} 句"
-                : "整份文档接口不可用，已改用句子批译：" + (context.Message ?? "原因未知"));
-        }
-
         var run = await runner.TranslateAsync(manual, targets, actor.DisplayName, progress, ct);
         if (!run.IsSuccess)
         {

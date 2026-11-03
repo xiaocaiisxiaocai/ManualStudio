@@ -1,6 +1,6 @@
 # HMI 图文制册需求规格
 
-- 状态：已确认（2026-11-03）；M0–M4 与 M2b 已完成。遗留：Cloud 文档接口与 AI 合规需真实凭据联调；Word 导出缩略图列；其余页面文案仍待逐页收敛。
+- 状态：已确认（2026-11-03）；M0–M4 与 M2b 已完成。遗留：AI 合规需真实模型端点联调；Word 缩略图列版式需在 Word 中人工过目。
 - 适用产品：ManualStudio 桌面端（Avalonia / .NET 10，Windows x64）
 - 关联文档：`docs/implementation/IMPLEMENTATION-REPORT.md`、`docs/implementation/FINAL-REPORT.md`
 - 本文替代口头需求；后续变更直接修改本文件，不另建版本副本。
@@ -147,16 +147,14 @@
 | 合规命中但用户确认 | 记录确认人与依据，交付物保留原译文 |
 
 **实现状态（2026-11-03）**
-- 作业模型：`TranslationJobService` 一次提交 = 一个作业 = 一个输出；先走整份文档语境，再由句子批译补齐，产出按语言存为一份 JSON 并计算哈希。
-- 整份文档语境（方案 B）：`GoogleDocumentTranslationEngine` 渲染源语言 DOCX → Cloud `TranslateDocument`（保留版式，可带术语表）→ `WordParagraphs` 按位置对齐 → 只把与翻译记忆 segment 完全一致的句子写回记忆；交付仍由本产品渲染器产出，快照、发布门禁与审核链不受影响。
-- 降级：引擎不是 Google Cloud 或缺少凭据时，作业明确记录"整份文档接口不可用，已改用句子批译"，不冒充做过文档级翻译。
+- 作业模型：`TranslationJobService` 一次提交 = 一个作业 = 一个输出；句子批译（单一术语表）补齐记忆，产出按语言存为一份 JSON 并计算哈希。**整份 Word 处理沿用既有「整份 Word 翻译…」入口**（`WordTranslator`：逐段改写、保留版式，也支持外部 DOCX）。
 - 原子性：缺段、占位符损坏、合规阻断任一成立即 `Blocked`，**不写输出文档**；只有 `Completed` / `NeedsConfirmation` 才落产出，因此不会出现半成品。
 - 占位符：`PlaceholderGuard` 提取 `{变量}` 与 `【待確認】`，逐段校验缺少/多出并拒绝。
 - 合规：`ITranslationSafetyChecker` 端口；默认 `UnavailableSafetyChecker` 返回 `Unavailable`，作业判定为 `NeedsConfirmation`（**不冒充检查通过**）。接入模型后替换实现即可，判定矩阵不变。
 - 持久化：新表 `TranslationJobs`（迁移 `TranslationJobs`），记录状态、缺失段数、原因、合规报告、输出哈希与操作者。
 - 术语冲突：作业里检出"源句含术语但译文未用术语库译名"的情况，作为**提示**（Notes）附在结果里，不阻断。
-- 测试：`TranslationJobTests` 10 条（占位符、判定矩阵、输出哈希与字典顺序无关、术语冲突）；`WordParagraphsTests` 4 条。
-- 未完成：真实 GCP 凭据下的端到端联调（本机无凭据，只用替身/单测验证）；被变量替换过的段落不会进入记忆（设计如此，避免污染原文）；表格跨行合并的语义对齐未单独验证。
+- 测试：`TranslationJobTests` 10 条（占位符、判定矩阵、输出哈希与字典顺序无关、术语冲突提示）。
+- 未完成：AI 合规检查需真实模型端点联调（解析与映射已用替身覆盖）。
 
 **验收**
 - [x] 注入占位符文档，翻译后占位符 100% 保留（`PlaceholderGuard` + 测试）
@@ -244,7 +242,7 @@
 | D2 | 翻译以“一个作业 / 单一术语表 / 单一输出”为准，允许内部按节流式调用 | 2026-11-03 |
 | D3 | 合规检查默认“警告 + 人工确认”，管理员可将指定类别升级为阻断 | 2026-11-03 |
 | D4 | UI 框架保 Semi；经实测无需降级 Avalonia，保留 12.1.4 直接接入 | 2026-11-03 |
-| D5 | 整份翻译采用方案 B：Cloud `TranslateDocument` 提供整份语境，交付仍由本产品渲染器产出（不直接交付 Google 返回的 DOCX） | 2026-11-03 |
+| D5 | ~~整份翻译采用方案 B（Cloud `TranslateDocument` 整份语境）~~ **已弃用**：既有「整份 Word 翻译…」（WordTranslator 逐段改写、保留版式）已满足整份处理，Cloud 文档接口不接入 | 2026-11-03 |
 
 ---
 

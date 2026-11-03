@@ -5,7 +5,6 @@ using Google.Api.Gax.ResourceNames;
 using Google.Apis.Auth.OAuth2;
 using Google.Cloud.Storage.V1;
 using Google.Cloud.Translate.V3;
-using Google.Protobuf;
 using Grpc.Core;
 using ManualStudio.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -42,7 +41,7 @@ public sealed class GoogleTranslationOptions
 
 /// <summary>Google Cloud Translation API v3 (Advanced), with the term base enforced as a glossary.</summary>
 public sealed class GoogleTranslationProvider(GoogleTranslationOptions options, TranslationServiceClient? client = null)
-    : ITranslationProvider, IDocumentTranslationProvider
+    : ITranslationProvider
 {
     private static readonly ILogger Log = AppLog.For("Google");
 
@@ -131,43 +130,6 @@ public sealed class GoogleTranslationProvider(GoogleTranslationOptions options, 
         var creation = await Client.CreateGlossaryAsync(Parent, glossary, cancellationToken);
         var created = await creation.PollUntilCompletedAsync(callSettings: CallSettings.FromCancellationToken(cancellationToken));
         return created.Result.EntryCount;
-    }
-
-    /// <summary>
-    /// Translates a whole .docx through Cloud Translation's document endpoint: layout, tables and pictures come back
-    /// intact, which the sentence channel cannot provide.
-    /// </summary>
-    public async Task<byte[]> TranslateDocumentAsync(ReadOnlyMemory<byte> document, string sourceLanguage,
-        string targetLanguage, CancellationToken cancellationToken = default)
-    {
-        var request = new TranslateDocumentRequest
-        {
-            Parent = Parent,
-            SourceLanguageCode = sourceLanguage,
-            TargetLanguageCode = targetLanguage,
-            DocumentInputConfig = new DocumentInputConfig
-            {
-                Content = ByteString.CopyFrom(document.ToArray()),
-                MimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            },
-        };
-        if (options.UseGlossary)
-            request.GlossaryConfig = new TranslateTextGlossaryConfig { Glossary = Glossary };
-        try
-        {
-            var response = await Client.TranslateDocumentAsync(request, cancellationToken);
-            var outputs = response.DocumentTranslation.ByteStreamOutputs;
-            if (outputs.Count == 0)
-                throw new InvalidOperationException("Google 文档翻译没有返回文件。");
-            Log.LogInformation("Google 文档翻译：{From}→{To}，{Bytes} 字节", sourceLanguage, targetLanguage,
-                document.Length);
-            return outputs[0].ToByteArray();
-        }
-        catch (RpcException ex)
-        {
-            Log.LogError(ex, "Google 文档翻译失败：{From}→{To}", sourceLanguage, targetLanguage);
-            throw new InvalidOperationException($"Google 文档翻译失败（{ex.StatusCode}）：{ex.Status.Detail}", ex);
-        }
     }
 
     /// <summary>Translates one short sentence to prove the settings work.</summary>

@@ -35,8 +35,7 @@ public sealed class AppServices
         Ai = new AiService(factory, Settings, Manuals, chatClients, paths.AiLogsDir);
         // 整份翻译作业：一次提交一个作业、单一术语表、单一输出；合规检查未配置模型时明确记 Unavailable。
         TranslationJobs = new TranslationJobService(factory, Manuals, Translation,
-            new ServiceTranslationRunner(Translation), new AiTranslationSafetyChecker(Ai),
-            new GoogleDocumentTranslationEngine(Manuals, Translation, Assets));
+            new ServiceTranslationRunner(Translation), new AiTranslationSafetyChecker(Ai));
         WorkflowBlobs = new WorkflowBlobStore(paths);
         AutomationTasks = new TaskStore(factory);
         Sources = new SourceStore(factory, paths);
