@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:manualstudio:handoff:publication-manifest-v1",
+  "title": "Prepared publication artifact manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "attemptId",
+    "reviewPackageId",
+    "approvedPackageHash",
+    "manualIdentity",
+    "releaseVersion",
+    "outputRootId",
+    "overwritePolicy",
+    "artifacts",
+    "manualFinalApprovalId",
+    "preparedArtifactManifestHash",
+    "preparedArtifactManifestBlobHash",
+    "publicationPlanHash",
+    "publicationPlanBlobHash"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "attemptId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reviewPackageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "approvedPackageHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "manualIdentity": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "releaseVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "outputRootId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "overwritePolicy": {
+      "enum": [
+        "RejectExisting",
+        "VersionedName",
+        "ApprovedReplaceWithBackup"
+      ]
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "artifactId",
+          "language",
+          "format",
+          "stagedRelativePath",
+          "archiveBlobHash",
+          "finalRelativePath",
+          "sha256",
+          "byteLength",
+          "qaManifestHash",
+          "expectedExistingHash",
+          "expectedExistingState"
+        ],
+        "properties": {
+          "artifactId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "language": {
+            "enum": [
+              "zh-TW",
+              "en",
+              "th",
+              "vi"
+            ]
+          },
+          "format": {
+            "const": "docx"
+          },
+          "stagedRelativePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "archiveBlobHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "finalRelativePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "qaManifestHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expectedExistingHash": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedExistingState": {
+            "enum": [
+              "Absent",
+              "Present"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "expectedExistingState": {
+                  "const": "Absent"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "expectedExistingHash": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "expectedExistingState": {
+                  "const": "Present"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "expectedExistingHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "maxItems": 4,
+      "minItems": 1
+    },
+    "manualFinalApprovalId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "preparedArtifactManifestHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "preparedArtifactManifestBlobHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "publicationPlanHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "publicationPlanBlobHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "description": "路径是相对授权根的标识；应用仍须验证Windows规范化、重解析点和越界。每个语言/格式唯一；归档hash与sha256一致。"
+}

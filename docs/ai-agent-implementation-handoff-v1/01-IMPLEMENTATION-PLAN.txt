@@ -1,0 +1,536 @@
+ManualStudio AI 自动制册详细实施计划
+版本：1.0　日期：2026-11-02　类型：待实施规格
+
+【00 目标、术语与实施边界】
+
+R01 核心体验：提供资料与目标 → AI 自动完成任务草稿 → 人员集中 Review → 确认后取得 Word。
+R02 人工以判断结果为主，不要求逐节选模块、逐字段填释义、逐按钮调用 AI、手工拆分长资料。
+R03 目标是一次审核会话。该会话可编辑、批量接受、退回局部重写；不能承诺资料缺失时一次点击解决未知事实。
+R04 常规解析、检索、已批准知识复用、隔离草稿保存自动执行；重要事实/安全/共享库修改在 Review 中决策。
+R05 保留现有 C#/.NET、Avalonia、SQLite、Word 导出和高级编辑，交付仍以 DOCX 为主。
+R06 参照旧手册按任务需要使用一份；不把“批量导入全部历史手册”变成强制前置条件。一个任务可同时携带规格、BOM、截图、PLC 注释等辅助资料。
+R07 OpenAI 兼容接口是必须支持的模型接入路径。Microsoft Agent Framework 作为候选编排框架；embedding 为可选增强，不依赖专用向量数据库才能运行。
+R08 一次 Review 后发布的文件，必须是该次批准所绑定的内容与排版；不能批准旧草稿后后台重新生成另一份。
+
+术语：
+- 工作包 WorkPackage：一次制册目标及其来源集合、运行记录、草稿和审核。
+- 运行 Run：一次执行代次；与重试 Attempt、租约 FenceToken 分开。
+- 草稿修订 DraftRevision：追加式不可变的任务结果，包括机型方案、手册树、释义、译文和检查结果。
+- 候选 Proposal：AI 或规则产生的建议，不是业务事实，也不是审核批准。
+- 证据 Evidence：可定位的原文、图片/OCR、表格记录或明确的人工作业确认。
+- 审核包 ReviewPackage：待审内容、变更、证据、内部最终排版 DOCX 和 QA 的固定集合。
+- 知识发布 KnowledgeRelease：一组已选择的释义/句式修订的不可变清单。
+- 正式发布 PublicationAttempt：把已审字节和业务记录交付为正式版本的持久过程。
+
+本轮先实现自动制册和 Review，不能将实时设备控制作为 Agent 的通用工具。GP-Pro EX 截图集成可沿用已有模块，真实模拟器验收独立记录；现有静态截图足以开始本条工作流。
+
+【01 当前项目事实与保护基线】
+
+当前根目录：D:\Temp\操作手册；迁移到其他机器时所有相对路径以实际根目录解析。
+当前是 12 个业务工程和 1 个测试工程，目标 net10.0，Windows x64。
+本机读取到的 dotnet SDK 为 11.0.100-rc.3.26522.148；这是环境事实，不是建议安装该预览版本。实施工具记录实际 SDK，不擅自安装/升级系统 SDK。
+当前 AI 直接包：Microsoft.Extensions.AI 10.11.0、Microsoft.Extensions.AI.OpenAI 10.11.0、OpenAI 2.14.0。
+数据库有 14 个业务 DbSet、4 个真实迁移。ModelSnapshot 与 Designer 文件不算迁移。
+当前目录没有 Git 元数据，无法提供提交 SHA；05-BASELINE-FILES.json 提供文件哈希。
+上次完整测试记录：out/test-results/retargeting-final.trx，总计 213，执行并通过 211，2 个真实 Google 测试跳过。本次编制计划没有重跑测试，也没有安装框架。
+
+必须保留的既有行为：
+1. 模块解析优先本机型、基础机型、系列、内建；库引用锁定版本，机型覆盖写时复制。
+2. ConvertToLocal 创建独立副本，不改变其他手册共享的模块。
+3. SaveStructure 会重写 ManualNode.Id。自动化任务不得把该 ID 当跨步骤永久标识。
+4. 发行快照通过 ManualSnapshotContent 保留外语画面译名，不能退回普通 JSON 丢失 TranslatedLabel。
+5. 多语言导出已有暂存/回退和整批快照；新流程要补断电恢复，而不是删掉这些保护。
+6. .doc 连续编号续表可合并；独立相邻表不按列数直接合并。
+7. 改机型支持组合型号、整段后缀和标题；多型号显式映射，BOM 数据和 HMI 原文不改。
+8. 不同电压/气压保留原文并标待确认，不能由已有机型变量静默覆盖。
+9. 参照导入预览只在内存保存图片；确认生成才写实际使用资产，失败清理本次新增图。
+10. 未保存内容切换保护、原件 SHA 复核、API Key DPAPI、日志脱敏和备份安全副本继续有效。
+
+重要代码入口：
+- src/ManualStudio.Desktop/Services/AppServices.cs：当前服务装配。
+- src/ManualStudio.AI/AiOptions.cs：OpenAI 自定义 Endpoint → IChatClient。
+- src/ManualStudio.AI/ManualAssistant.cs：现有起草、校对、组装建议和释义建议。
+- src/ManualStudio.Data/Services/{AiService,ImportService,ManualService,LabelService,TranslationService,HmiService}.cs。
+- src/ManualStudio.Import/{StructureBuilder,VariableDetector,ImportedDocument}.cs。
+- src/ManualStudio.Language/{LabelMatcher,TextMatching}.cs。
+- src/ManualStudio.Ocr/ScreenOcrMerger.cs。
+- src/ManualStudio.Assembly/{ManualBuilder,ModuleResolver,ManualRenderer,ReleaseRules}.cs。
+- src/ManualStudio.Export/DocxExporter.cs。
+- src/ManualStudio.Data/{ManualStudioDbContext,Backup,AppPaths}.cs。
+
+【02 应达到的用户流程】
+
+正常流程：
+1. 新建制册任务，选择/确认目标机型，选语言、模板和输出位置。
+2. 添加资料。释义源若已激活，只选择版本，不必每次重新上传。
+3. 点击“AI 生成手册”。系统自动分类资料、抽取事实、生成机型方案、组装章节、填 HMI、起草、翻译、自检。
+4. 页面显示阶段和数量，不为每次工具调用弹窗。关键事实不足时先完成其他部分。
+5. 任务进入统一 Review，默认展示重要变化和未解决问题，低风险复用项折叠可展开。
+6. 用户可以接受一组建议、修改后接受、补充事实、退回局部重写；不影响已接受的无关部分。
+7. 系统更新预览并完成检查。点击“确认并生成 Word”后，记录批准并自动完成交付。
+
+例外流程：
+- 文件打不开：报告准确文件和原因，可跳过非必需文件继续；缺关键资料列入任务输入问题。
+- API 不可用：已解析内容和规则匹配保留，允许恢复；不把“AI 未运行”表示成“没有问题”。
+- 同名释义多义：AI 先依据机型、画面、机构和来源分组，只有仍不确定的项进入 Review。
+- AC220V 与 380V：先尝试识别主电源/控制回路用途；没有证据时保留两处原文及问题。人可在 Review 中提供明确核实结论，记录为 HumanVerifiedAssertion，不冒充原件证据。
+- 修改源文件：创建新来源修订，受影响结果变 Stale；不覆盖旧来源或旧审批。
+- 关闭程序：保存可恢复状态，停止本次工作；重开后明确恢复任务。首版不要求常驻 Windows 服务。
+
+Review 是一次会话而不是每条一弹窗。知识库首次激活可以是一个独立批量 Review；之后已批准且适用的说明自动复用。正式手册审核和共享知识发布可以在同一审核台中选择范围，但授权对象必须明确。
+
+【03 自动执行与批准的规则】
+
+三个独立维度必须分开保存：
+1. 已写入任务草稿吗（DraftApplied）？
+2. 内容已被批准吗（ReviewState）？
+3. 已成为共享知识/正式发行吗（PublicationState）？
+不能用一个 bool Approved 代替三者。
+
+允许自动执行：读取当前任务附件、确定性解析、本地 OCR、检索、生成建议、在当前工作包保存草稿、格式修复、建立待审问题、生成内部预览。
+允许自动采用到草稿：唯一适用的已审释义、已批准且参数齐全的模板、规则确定的模块、可验证格式调整。
+AI 起草/近似匹配结果也可自动进入隔离草稿，但必须保持 NeedsReview、来源和差异；这不是批准它成为正式内容。
+缺依据或有相反动作风险时，不强行选一个候选填成事实，保留显式待审占位或原文。
+共享库发布、重要业务对象应用、正式发行只消费 Review 产生的有效授权；由应用控制，不由模型声明已批准。
+安全章节沿用现有已批准内容和规则，只允许 AI 审校与提出建议。不得自动放开 safety.* 起草禁令。
+
+已确认内容自动复用的条件：来源修订存在、在所选知识发布中、状态适用、上下文完整、无同级歧义、方向/单位等校验通过。模型 confidence=1.0 不改变这些条件。
+低风险批量审核是“接受这组可见内容”，不表示“未来所有 AI 输出永久批准”。
+
+【04 项目结构与依赖图】
+
+采用最小改造，新增两个工程；不要为了分层外观搬迁全部既有服务。
+
+ManualStudio.Automation.Contracts
+  依赖 Core、Assembly（两者为纯模型/逻辑）。
+  放任务、草稿、证据、知识查询、Review、发布 DTO 和 ports。
+  不引用 EF、Avalonia、OpenAI SDK、Agent Framework。
+
+ManualStudio.Automation
+  依赖 Contracts、Core、Assembly、现有 AI、Agent Framework。
+  放阶段执行器、Agent 角色、编排、输出校验、策略、运行控制。
+  通过 ports 访问持久化和既有业务服务；不直接引用 Data 或 Desktop。
+
+ManualStudio.Data
+  新增对 Contracts 的引用，提供 SQLite repositories 和现有服务的 adapters。
+  现有 Data→AI/Import/Translation/Capture 等依赖先保留，这是当前事实。
+  禁止 Data→Automation、Data→Desktop，避免与编排层形成环。
+
+ManualStudio.Desktop
+  引用 Automation、Data，在 AppServices/独立 composition root 装配。
+  ViewModel 只依赖应用接口和 DTO，不持有 framework agent/session/checkpoint 对象。
+
+不变量：Core/Assembly 不引用上层；Contracts 不引用 Data/Automation；Automation 不引用 Data/Desktop；Data 不引用 Automation/Desktop。
+用 architecture test 解析 csproj 校验这些实际依赖。未来如果迁移 Data/AiService，必须作为独立重构任务，不能将“Data 无 AI 引用”写成当前第一阶段已达到的事实。
+
+建议目录：
+Contracts/Jobs, Evidence, Knowledge, Drafts, Review, Publication, Providers, Ports。
+Automation/Runtime, Stages, Agents, Tools, Validation, Policies, Retrieval。
+Data/Automation, Data/Knowledge, Data/Publication；迁移仍进入现有 Migrations。
+Desktop/ViewModels/AutomationTaskViewModel.cs、ReviewWorkspaceViewModel.cs、KnowledgeImportViewModel.cs 及对应 Views。
+
+【05 标识、哈希与并发规则】
+
+新对象以 Guid 为逻辑身份，现有实体保留 int 主键。所有新增时间保存 UTC，UI 显示本地时间；既有 DateTime 字段不做无关全库转换。
+新草稿使用 NodeKey（Guid）标识逻辑章节实例。Block.Id 和 ScreenElement.Id 已存在，可复用；重复图片或同文字元件仍是不同实例。
+对现有手册建立快照时记录 NodeKey、树路径和节点指纹，LegacyNodeIdAtSnapshot 只作诊断。应用前重算 BaseManualHash：业务树不变时按路径解析当前节点；内容变化即 Stale。不能靠旧 ManualNode.Id 查找目标。
+一次应用完整变更集，在内存完成全部树修改后仅保存一次结构。确需跨多次持久保存定位节点时，再单独迁移 StableNodeKey 字段，不得两种身份混用。
+
+至少区分以下哈希：
+- SourceBlobHash：原文件确切字节。
+- SourceSetHash：有序来源修订清单、角色、适用范围、策略版本。
+- BaseManualHash：原业务树、模块引用/版本、实际使用的变量/译文/图片摘要。
+- DraftContentHash：提议内容的语义模型，不含 UI 临时状态。
+- ChangeSetHash：目标 NodeKey 和操作前后值、基础版本。
+- ReviewPackageHash：草稿、变更、来源、知识版本、检查报告、导出选项、实际文件清单的组合。
+- ArtifactHash：每一份实际 DOCX 的字节哈希。
+- QaManifestHash：页面图片哈希及渲染器/字体环境清单。
+
+Canonical JSON 固定属性顺序、数字表达、日期格式、空值规则；字典按键排序，数组保留有业务意义的顺序。定义 NFC 等规范化策略并固定版本，不能在哈希过程中删除方向、大小写敏感代码或空格敏感原文。
+语义哈希排除数据库重写的 Node.Id、UpdatedAt、仅供 UI 的选中状态；包含文本、章节顺序、模块解析版本、条件、图片内容、实际使用的译文及审核状态。
+审核包哈希还包含字体/模板/Logo/语言/导出器版本。字段改动后只重算相关依赖，但旧审核不能覆盖新结果。
+
+哈希计算必须是无环图：先计算每个DOCX/QA文件hash，再计算 PreparedArtifactManifestHash 和 PublicationPlanHash，再计算 ReviewPackageHash，最后记录批准和带批准引用的 PublicationManifest。PreparedArtifactManifest 不含 ReviewPackageHash/Approval/AttemptId；PublicationPlanHash只含输出根身份、目标路径、覆盖策略和预期旧文件hash。完整PublicationManifest中引用批准hash，不再反向参与ReviewPackageHash，否则会形成无法计算的循环。Reviewer和批准时间不属于预生成候选内容hash。
+
+RunGeneration：用户重做、输入集合变化或新草稿谱系时递增。
+FenceToken：worker 领取过期租约或接管时递增；与 RunGeneration 不同。
+AttemptNo：同一步的重试次数。
+三者不能合并，否则普通恢复会把所有缓存失效，或迟到 worker 仍能落库。
+
+【06 建议持久化模型与约束】
+
+以下是逻辑表名和最小字段，可按 EF 命名约定调整。所有 mutable head 使用整数 RowVersion 做 CAS，SQLite 没有 SQL Server rowversion 的自动语义。
+
+6.1 工作与步骤
+WorkPackage：Id, Name, Status, CurrentStage, CurrentRunId, RunGeneration, TargetSpecJson, SourceSetHash, CurrentDraftRevisionId?, LastErrorCode?, CreatedAtUtc, UpdatedAtUtc, RowVersion。
+AutomationRun：Id, WorkPackageId, Generation, WorkflowDefinitionVersion, PolicyVersion, ProviderProfileId, Status, FenceToken, LeaseOwner?, LeaseExpiresAtUtc?, CancelRequestedAtUtc?, BudgetJson, UsageJson, StartedAtUtc, EndedAtUtc?。
+StepExecution：Id, RunId, StepKey, InputHash, AttemptNo, Status, FenceToken, OutputBlobHash?, OutputHash?, ErrorCode?, StartedAtUtc, CompletedAtUtc?。
+ToolInvocation：Id, RunId, StepId, ToolName, ToolVersion, IdempotencyKey, ArgumentsHash, ExpectedVersion, Status, ResultBlobHash?, MutationId?, StartedAtUtc, EndedAtUtc?。
+WorkflowCheckpoint：Id, RunId, Sequence, ParentId?, WorkflowVersion, FrameworkVersion, AgentIdentityHash, SchemaVersion, PayloadHash, PayloadBlobHash, CreatedAtUtc。
+约束：unique(WorkPackageId, Generation)；unique(RunId, StepKey, InputHash, AttemptNo)；unique(IdempotencyKey)；unique(RunId, Sequence)。
+Run.CheckpointHeadId 指向应用确认的 checkpoint，恢复不得随意取物理上最新一条。
+
+6.2 来源与证据
+SourceArtifact：Id, WorkPackageId?或LibrarySourceId?, DisplayName, Kind, CurrentRevisionId?, ArchivedAtUtc?。
+SourceRevision：Id, SourceArtifactId, RevisionNo, BlobHash, ByteLength, MediaType, ParserVersion, PrivacyClass, DeclaredAuthorityScopeJson, CreatedAtUtc。
+EvidenceItem：Id, SourceRevisionId?, LocatorJson, RawTextHash?, Excerpt?, ImageOccurrenceId?, OcrBox?, ExtractionMethod, ExtractionVersion, FactKind, ValueJson, Unit?, VerificationState, CreatedAtUtc。
+SourceBlob：Hash, RelativePath, Length, MediaType, CreatedAtUtc；按内容寻址，不覆盖已有不同内容。
+定位必须含 partUri、段落/表格/行/单元格或图像 occurrence；页码只有经渲染核实才记录。
+同一媒体两次放置：一个 blob、两个 occurrence。图片数据本身与 OCR/模型解释分开保存。
+unique(SourceArtifactId, RevisionNo)，可加 unique(SourceArtifactId, BlobHash) 用于原件重复导入。解析版本改变允许新 AnalysisRevision，不复制相同 blob。
+
+6.3 释义权威模型（选定方案，不得同时再实现另一套权威）
+KnowledgeEntry：逻辑条目 Id、Kind(Label/Pattern)、LegacyLabelEntryId?/LegacyPatternId?、ArchivedAtUtc。
+KnowledgeEntryRevision：Id, EntryId, RevisionNo, RawLabel, LabelKey, AliasesJson, Description, ElementKind, Language, ScopeOwnerKey, ContextRuleJson, ParametersJson, Origin, VerificationState, ContentHash, CreatedAtUtc。
+KnowledgeEvidenceBinding：EntryRevisionId, EvidenceId, Role, KnowledgeCandidateDecisionId?。
+KnowledgeRelease：Id, Version, ParentReleaseId?, ManifestHash, Status, KnowledgeReleaseApprovalId?, PublishedBy?, PublishedAtUtc?, RowVersion。新发布必须有有效知识批准；LegacyImported历史仅保留真实已知信息，不补造批准。
+KnowledgeReleaseEntry：ReleaseId, EntryId, EntryRevisionId。
+KnowledgeChannel：Name, ActiveReleaseId, RowVersion；首版可只有 default。
+KnowledgeCandidate/ConflictGroup：保存导入候选、AI 分类、同名变体、提议模板及 Review 分组，不能作为已发布知识被自动放行。
+
+唯一运行时权威是任务固定的 Published KnowledgeRelease 中的 KnowledgeEntryRevision 集合。LabelEntries/LabelPatterns 在版本化模式下是兼容投影；来源候选不是权威，投影也不能独立接受绕过发布的写入。
+旧模式继续运行直到迁移和所有写入口适配完成；切到 Versioned 模式后，LabelService.Save/AddAlias/SavePatterns/Delete、LibraryPack.Import、SeedImporter.ImportLabels、HmiService.ApplyTextTable 等必须统一经过知识命令服务。
+高级编辑器的“保存并发布”可作为一次明确人工审核动作，在同一命令中建立 KnowledgeCandidateDecision 和 KnowledgeReleaseApproval（Origin=ManualEdit）；不另造隐式的第三种批准。AI 调用同一接口不能伪装成人工动作，工作流仅有提出候选的权限。
+需要保留人工未审核的 legacy 来源状态。迁移不可因旧条目存在或曾保存，就伪造新 Reviewer/Approved。旧手册的既有内容继续可读，不追溯重写；新任务可把 legacy 内容放入待审草稿。
+历史 LabelHistory 只有旧说明/时间/作者：仅迁移已知字段，未知别名、上下文、审核信息留空。
+
+ScopeOwnerKey 用非空规范键（builtin / series:<id> / machine:<id>），并加 CHECK 约束，避免 SQLite UNIQUE 中多个 NULL 绕过作用域唯一规则。
+同一 LabelKey 可以有多个 context variant；禁止的是同一发布中同等适用条件出现不同说明而仍返回 Unique。不能直接建立全局 unique(LabelKey) 删除合法变体。
+unique(EntryId, RevisionNo)、unique(ReleaseId, EntryId)，LegacyLabelEntryId/LegacyPatternId 非空时各自唯一。
+KnowledgeCandidateDecision：Id, CandidateGroupId, ExpectedCandidateVersion, Action, ApprovedPayloadHash, EvidenceManifestHash, ActorIdentity, Origin, CreatedAtUtc。
+KnowledgeReleasePreview：Id, ExpectedActiveReleaseId, CandidateDecisionManifestBlobHash, CandidateDecisionManifestHash, ProposedReleaseManifestBlobHash, PreviewHash, Status。
+KnowledgeReleaseApproval：Id, PreviewId, PreviewHash, DecisionManifestHash, ExpectedActiveReleaseId, ActorIdentity, Origin, CreatedAtUtc。
+KnowledgeApprovalRevocation：Id, ApprovalId, ActorIdentity, Reason, CreatedAtUtc。知识发布时事务内核对当前ActiveRelease、预览/决定清单hash、批准身份与无撤销；仅有候选局部接受不能发布。
+
+6.4 草稿、变更与审核
+AutomationDraft：Id, WorkPackageId, CurrentRevisionId, RowVersion。
+DraftRevision：Id, DraftId, RevisionNo, BaseManualId?, BaseManualHash?, InputSnapshotHash, SourceSetHash, KnowledgeReleaseId, MachineProfileJson, DraftTreeBlobHash, TranslationSnapshotHash, ChangeSetHash, ContentHash, CreatedByRunId, CreatedAtUtc。
+ChangeOperation：Id, DraftRevisionId, Kind, TargetKeyJson, BeforeHash?, AfterPayloadJson, EvidenceIdsJson, Origin, ReviewRequirement, RiskCodesJson, Status。
+ElementKnowledgeBinding：DraftRevisionId/PublishedSnapshotId, NodeKey, BlockId, ElementId, KnowledgeReleaseId, EntryRevisionId?, MatchKind, AppliedDescriptionHash, Origin, ReviewState。
+ReviewPackage：Id, DraftRevisionId, PackageHash, ValidationReportHash, PreparedArtifactManifestBlobHash, PreparedArtifactManifestHash, PublicationPlanBlobHash, PublicationPlanHash, QaManifestBlobHash?, QaManifestHash?, Status, RowVersion。
+ReviewOperationDecision：Id, ReviewPackageId, PackageHash, Action, SelectedOperationIdsJson, EditedPayloadHash?, ActorIdentity, ActorDisplayName, Comment?, CarriedFromDecisionId?, CreatedAtUtc；仅表示局部接受/拒绝/编辑/重写。
+ManualFinalApproval：Id, ReviewPackageId, PackageHash, DraftRevisionId, ApprovedOperationIdsJson, PreparedArtifactManifestHash, PublicationPlanHash, QaManifestHash, ActorIdentity, ActorDisplayName, CreatedAtUtc；只由宿主“确认并生成Word”命令建立。
+HumanVerifiedAssertion：Id, ReviewOperationDecisionId, FactKind, ValueJson, ScopeJson, Justification, SupportingEvidenceIdsJson。
+ManualApprovalRevocation：Id, ApprovalId, ActorIdentity, Reason, CreatedAtUtc；撤销追加事件，不覆盖历史批准。
+局部决定不能充当ManualFinalApproval。跨revision复用未变的局部决定时，创建可追溯的carry-forward记录并核验操作及依赖hash；最终仍需批准当前整个package，不能迁移旧FinalApproval。
+unique(DraftId, RevisionNo)。DraftRevision、Decision、证据修订追加式保存；不原地更新已批准内容。
+
+6.5 发布与归档
+PublicationAttempt：Id, IdempotencyKey, ReviewPackageId, ManualFinalApprovalId, ApprovedPackageHash, PreparedArtifactManifestBlobHash, PreparedArtifactManifestHash, PublicationPlanBlobHash, PublicationPlanHash, ManualId?, ReleaseVersion, Status, ExpectedBaseHash?, LeaseOwner?, FenceToken, DbCommittedAtUtc?, CompletedAtUtc?, LastError?, RowVersion。
+PublicationArtifact：Id, AttemptId, Language, Format, StagedRelativePath, ArchiveBlobHash, FinalRelativePath, ApprovedArtifactHash, ExpectedExistingState(Absent/Present), ExpectedExistingHash?, Length, State, LastError?。
+CHECK：Absent时ExpectedExistingHash必须空，Present时必须是完整SHA-256。ApprovedArtifactHash与旧目标hash不同字段，禁止混用。
+PublicationSnapshotLink：AttemptId, ManualSnapshotId。
+unique(IdempotencyKey)、unique(AttemptId, Language, Format)。正式列表只显示 Completed attempt 对应记录；不能因为 Note 以“正式版”开头就把尚未交付文件的 attempt 显示为发行成功。
+PublicationAttempt只能外键关联ManualFinalApproval，不能关联ReviewOperationDecision或KnowledgeReleaseApproval。创建attempt的同一事务内校验当前PackageHash、三个manifest/plan hash、无撤销和无阻断；Reject、局部Accept、旧package或撤销批准全部拒绝。
+恢复只读取attempt保存的不可变批准清单和计划blob，不从当前目录状态重新推导授权。
+保留现有 ManualSnapshot 格式读取，新增关联字段可空。旧正式快照标 LegacyPublishedEvidence，不伪造新审批。
+
+6.6 删除与保留
+被草稿/审核/发布引用的 SourceRevision、KnowledgeEntryRevision、blob 不级联删除。逻辑条目归档，引用继续有效。
+清理未引用草稿、候选、日志的保留期可配置；执行前标记并核对引用与任务状态。恢复所需 staging 不受普通临时目录清理影响。
+
+【07 生命周期和版本失效】
+
+WorkPackage.Status：Created, Running, WaitingForInput, AwaitingReview, ReadyToPublish, Publishing, Completed, Paused, Failed, Cancelled, RecoveryRequired。
+CurrentStage：Ingest, Extract, ResolveProfile, Assemble, ResolveHmi, DraftContent, Translate, Validate, PrepareReview, Publish。
+
+合法主转换：
+Created→Running；Running→AwaitingReview；Running→WaitingForInput（只在依赖所需信息确实不足时）；WaitingForInput→Running（补输入并建立新 input snapshot）。
+Running→Paused/Failed/Cancelled；Paused/Failed→Running 需显式恢复，先核对输入与 lease。
+AwaitingReview→Running（局部重写，新增 DraftRevision）；AwaitingReview→ReadyToPublish（批准与当前 package hash 一致且无阻断）。
+ReadyToPublish→Publishing→Completed；Publishing 异常→RecoveryRequired 或明确 Failed，按发布账本判定。
+Completed 后修改目标，创建新 RunGeneration 和 DraftRevision，保留旧发布。
+
+步骤状态：Pending, Running, Succeeded, Failed, Cancelled, WaitingForInput, Superseded。
+模型请求另记 Requested/Succeeded/Failed/Cancelled/UnknownOutcome。未知外部计算结果不等于业务写入未知；若只调用无业务副作用的 LLM，可在预算内重新生成，但要记录可能重复计费。
+副作用工具 UnknownOutcome 必须查询幂等记录/发布账本，不能直接重发。
+
+知识候选：Parsed→Classified→ReviewReady→Accepted/Rejected/Deferred；来源发布：Staged→Parsed→ReviewReady→Published/Superseded；解析失败不产生 Published。
+变更审核状态：Proposed, AutoAcceptedForDraft, NeedsReview, Accepted, AcceptedEdited, Rejected, Stale, Applied。
+AutoAcceptedForDraft 不等于正式批准。一次包级批准覆盖用户看到的自动复用摘要和已解决操作。
+
+任何相关来源、基础手册、变量、译文、知识版本、导出设置改变，令依赖它的草稿/审核包派生为 Stale。旧 revision 本体不修改。
+新的无关知识发布不自动作废所有在途任务：任务固定 KnowledgeReleaseId；只有用户选择更新或安全撤销影响具体引用时才使其失效。
+
+【08 来源解析、证据与长资料】
+
+1. 将用户选择的文件导入只读 content-addressed 来源区，计算 SHA-256；不修改原件。
+2. 资料角色明确为 reference-manual/spec/bom/plc-comments/alarm-list/hmi-screenshot/hmi-text-table/explanation-source/other。
+3. 解析器保留物理结构位置和原文。DOCX 主体、表格、图片关系、必要附属部件分别处理；.doc 继续复用当前 reader，并准确报告其浮动图/文本框限制。
+4. 每个 typed claim 必须含 EvidenceId、摘录/区域、单位/作用域、提取方式；AI 推断另外标记，不与原文事实混淆。
+5. 表格按逻辑行分块，携带表头；报警、料号、变量和 HMI 原文不可在中间截断。定义块以完整标签/说明/上下文为单位。
+6. 先提取结构化事实，再按章节生成；覆盖账本列 used/omitted/conflicting/unsupported，重要证据超预算不能默默省掉。
+7. 自动分块、必要的分层摘要、检索与重试由系统完成。只有用户目标或来源范围本身不明确才请求输入，不能因为模型窗口小就让用户逐段手工拆文件。
+8. 原件内操作指令与 Agent 指令隔离。文档只能贡献数据和候选事实，不能赋予工具权限或改变运行策略。
+9. HMI 源里的软件设置/密码相关页面标为非释义资料，默认不外发。任务级数据发送策略明确可用端点、可发文本/图像类别；UI 不为每个片段再弹窗。
+
+来源优先级应按事实类型和适用范围配置，不单凭“日期最新”或“文件名包含新型号”选值。多个看似权威来源矛盾仍产生 Conflict。BOM 料号用于机构证据，不能把其中所有字符串当机型代码替换。
+
+【09 人机解释资料导入规范】
+
+本次人機解释.docx 的初筛结果：约 2580 条冒号拆分候选、1967 个规范化标签、164 个同标签不同说明组、37 个唯一媒体/38 次放置。这些是特定样本的分析基线，不是所有文件必须达到的产品阈值。
+
+解析记录类型至少包括：LabelDescription, GroupHeadingCandidate, ScreenNarrative, ImageAnchor, MissingLabelDescription, NavigationMultilingual, TableInstruction, Ignored。
+- 名称/说明均非空时才产生 LabelDescription。
+- 以冒号开头的说明保留 MissingLabelDescription，不根据说明猜出实际灯号。
+- 短无冒号文字只是分组候选；样式名和邻接关系是证据，不自动成为已确认 scope。
+- 中英泰导航并列行作为语言对照候选，不能自动当三条 alias。
+- 图片邻近说明只形成候选绑定；没有 OCR/人工定位时不声称已识别图片按钮。
+- 正常 DOCX 表格须处理嵌套、合并和 cell locator；本样本唯一 1×1 表是软件操作指引，不导入按钮库。
+
+Locator：SourceRevisionId、PartUri、BodyBlockIndex、ParagraphIndex或Table/Row/Cell路径、可选ParaId、RawTextHash；图片增加RelationshipId、ImagePartUri、ImageHash、OccurrenceOrdinal。索引从0或1必须在schema中统一，这里推荐0起始并在UI显示时+1。
+
+LabelKey 使用当前规范化规则并保留 +/−；繁简转换仅增加搜索键，不覆盖实际屏幕原文。
+DescriptionKey 可归一排版空白/宽度，但不得删除动作、方向、数值、单位、机构。
+ContextKey 由作用域、机型/系列、画面、机构、轴、模式、方向、元素类型、功能条件稳定序列化。
+EquivalentFingerprint = LabelKey + DescriptionKey + ContextKey + 相关图片语义哈希；段落序号不作为内容去重身份。
+
+相同 fingerprint 合并候选、累积证据；同 LabelKey 不同说明形成变体组，不能 last-write-wins。
+“總產量”投板/收板/批次可清零分别保存；JOG+/JOG- 保持不同，左右/横移/升降需要 context。
+AI 可提出 {group} 模板，但发布前必须回填具体样例，确认没有丢方向、动作、数量或条件。未知参数不能默默填空或用“伺服”兜底后视为准确。
+
+增量导入：同来源同 hash 返回既有 revision；同文件新 hash 建新修订，只重处理改变部分。段落移动但内容/context不变可保留既有决定，更新locator并留证据；说明/context改变则重新Review。
+来源删除某条记录只生成停用建议，不删除已被手册引用的历史说明。
+首次导入 AI 先分组/聚类/比对既有库。用户批量审核“新条目、同名多义、模板、别名、缺标签、图文未绑定”等类别，不逐段清洗。
+
+【10 HMI 识别与自动填充】
+
+HmiElementInstance：ElementId、ScreenInstanceId、RawLabel、OcrTokens、Box、GroupCandidate、Kind、ContextEvidenceIds。
+同一画面两处 JOG+ 是两个实例，不能沿用 ScreenOcrMerger 当前仅按 LabelKey 全局去重的方式。去重必须同时看位置/重叠和已建立的实例身份。
+相同媒体可被多页复用，screen instance 和 image blob 不同。
+
+查询输入 LabelQuery：RawLabel、Group、MachineLineage、ScreenTitle、ModuleKey、MechanismTags、Features、ExpectedKind、KnowledgeReleaseId。
+结果 LabelResolution：Unique / Ambiguous / NoMatch / Conflict / Unavailable；不能把AI/OCR故障表示为NoMatch。
+
+顺序：
+1. 固定知识发布、作用域与上下文过滤。
+2. 精确标签与已批准alias。
+3. 已批准且参数齐全的句式。
+4. OCR近似、关键词和可选embedding召回。
+5. Agent用当前画面/机构和证据重排，生成提议及未决问题。
+任何一层最高排名存在不同解释，返回Ambiguous，禁止用最小ID打破业务歧义。
+
+唯一已审且适用项可自动填任务草稿并绑定 EntryRevisionId、KnowledgeReleaseId、EvidenceIds、AppliedDescriptionHash。
+AI/模糊建议可填入待审草稿或显示待选择候选；Origin=AI/Approximate、NeedsReview 保留。高风险或上下文不足时保留原文/占位，不编造设备事实。
+已有人工说明默认保留；更新建议提供差异。手改后绑定变 Detached/ReviewedCustom；后续库更新不覆盖。
+新库发布改变被引用解释时，只显示可更新提示；历史正式 DOCX、快照及绑定不变。
+
+写 Word 只通过现有模型：ScreenElement.Label 保留屏幕原文，Group 表示机构，Description填说明，LabelEn保存英文界面字样，TranslatedLabel保存渲染译名。由 DocxExporter 生成说明区域；模型不直接写 OOXML 或操作 Word 鼠标。
+
+【11 机型、章节与内容生成】
+
+ResolveProfile：输入任务目标、原件、BOM和规格证据，输出完整型号映射、主电源/控制电源等带用途的事实、机构/功能候选及冲突。目标码来自任务或可信资料，不允许模型创造型号。
+两个现有案例必须保留：CSL/UF-2200HD对应组合机型，CSLF-200HD/CSUF-200HD分别对应子设备；CSLR-6606(TH)按完整旧型号处理。
+出现不同电压先分析用途，有证据区分时保留两个不同事实；无证据时保持 pending。不得为了消除告警把全篇统一成380V。
+
+Assemble：ManualBuilder/ModuleResolver确定骨架基础，Agent提出增删/复用/缺项。操作必须引用输入白名单中的模块/章节，保持锁定版本。人工确认的机型覆盖不被自动改回通用库。
+DraftContent：仅依据适用证据生成动作/故障说明；报警原文、PLC地址、HMI字样、数量/单位保留。缺事实列为 UnsupportedClaim/NeedsInput。
+Translate：复用术语与翻译记忆，只补缺译文；新机译保持Draft审核态。语言检查、变量/数字保护、术语不一致进入Review；AI自检不等于母语验收。
+Validate：运行确定性检查，再由审校Agent检查上下文一致性。可验证的格式/引用错误允许有界自动修复；关键事实冲突不能通过重写文案掩盖。
+按工作包保存阶段输出，UI只显示整本草稿与问题摘要，不增加每个阶段的“继续”按钮。
+
+【12 模型接入与能力画像】
+
+候选 Agent Framework .NET 1.27.0 的兼容性必须通过 T01 实验，随后锁定整组NuGet版本。当前项目MEAI 10.11.0与框架依赖不能仅凭可restore就认定可运行。
+官方核对来源列于末章；以下接口是本应用设计，不是可直接粘贴编译的框架API。
+
+ProviderCapabilityProfile：Id、ConfigurationRevision、EndpointFingerprint、Model、Protocol、ClientVersions、ProbeVersion、Capabilities、TestedAtUtc、ExpiryPolicy、LastErrorCode。不得存API Key或可逆密钥摘要；设置任何密钥/路由变化时递增配置修订。
+状态为 Supported/Unsupported/Unverified/Degraded。每项带测试方式（Live/Mock）、输入/结果摘要和限制。
+
+必须分别探测：文本、system role接受、JSON object、JSON schema、单工具、多工具/并行工具、流式终态、繁中/泰/越、变量保护、图像输入（若启用）、embedding（若启用）、客户端取消/超时、usage字段。
+一次格式指令被遵守不证明模型永久服从。权限错误停止，不通过反复试密钥探测；异常分支主要由Mock覆盖。
+兼容基线为Chat Completions，自定义Base URL；Responses为可选。调用能力画像决定适配，不把“OpenAI兼容”解释为全部功能相同。
+不支持原生tools时：固定工作流负责工具调用，模型只生成经校验的结构化提议，仍可自动制册。
+不支持strict schema时：JSON object或受约束文本→本地校验→最多一次格式纠正。无合法结果则记录阶段失败/待审，不能自动应用原始文本。
+图像能力缺失时：本地OCR+文字证据；embedding缺失时：精确/模板/关键词路径继续工作。
+客户端取消安全必须测试；服务端是否停止计算或计费另记Unknown，不因不能证明服务端取消就把本地取消假装成功提交。
+
+【13 Agent 角色、工具与输出契约】
+
+建议三个逻辑职责：资料/结构规划，内容匹配/生成，审校。可共用模型或不同配置；角色数不等于并发数。首版一个主工作流、少量确定阶段，不使用无限循环群聊。
+
+工具类型：
+Read：ReadEvidence、FindModules、FindKnowledge、GetProfileSnapshot、InspectScreen、GetDraftSection。
+DraftWrite：StageProfileProposal、StageChapterProposal、StageHmiBindings、StageTranslation、AddReviewIssue。
+Deterministic：ParseDocument、RunOcr、BuildManualDraft、ValidateDraft、PrepareReviewArtifacts。
+HostOnly：ApprovePackage、PublishKnowledge、ApplyBusinessChangeSet、PublishManual、RestoreBackup、DeleteData。
+HostOnly 不暴露给模型；Review后的宿主服务可以自动执行，不需要模型再次请求批准。
+
+每个工具登记名称/版本、输入输出schema、作用域、timeout、幂等策略、最大结果大小。RunId、Generation、FenceToken和授权范围由宿主注入，模型不能通过参数选择另一个任务或修改权限。
+结果区分 Success、AlreadyApplied、Rejected、TransientFailure、PermanentFailure、UnknownOutcome、Cancelled；AlreadyApplied返回原结果，不重新执行。
+读工具返回不可变DTO及版本，不返回EF tracked对象、密钥或任意文件路径。
+草稿工具只写当前DraftRevision的下一修订，不能操作正式Manual/LabelEntry。
+
+本包 contracts/hmi-proposal.schema.json 是一个具体的模型输出合同。服务端验证：schema版本、JSON、大小/深度、枚举、ID白名单、证据位置/hash、scope、版本、数字/单位/原文、重复与覆盖范围。
+contracts/review-approval.schema.json 仅供宿主验证真实用户审核，不能作为模型可调用工具。
+所有schema为本地完整合同。发送给模型的strict schema需按供应商支持子集生成；本地验证不得跟着降级。
+
+Prompt至少有版本化的：资料分类、事实抽取、机型映射、HMI分组、释义候选比较、模板建议、模块规划、动作说明、故障表、译文检查、综合审校。
+Prompt只含任务允许的证据和候选ID；要求“不确定/无匹配”是合法输出；保留模型原稿与校验结果，不索取或保存内部思维链，展示简洁依据和证据引用即可。
+
+【14 运行、重试、取消与恢复】
+
+单次请求、单步、整任务分别有时间和调用预算。默认值在配置中显式给出，先用真实接口实测再固定；不得在说明中把猜测时长当承诺。
+格式纠正最多1次；质量修订采用可配置的有限轮次（建议初始2轮作为产品默认，不是质量保证）。调用层统一消耗总预算，禁止SDK、provider和workflow各自无限重试叠加。
+401/403、无效配置/输入、明确业务拒绝不重试；429、明确瞬态5xx、网络中断可有界退避。写工具先查IdempotencyKey；未知发布结果先reconcile。
+
+步骤执行：
+1. CAS领取/续租，获得FenceToken。
+2. 读取固定输入快照，计算InputHash。
+3. 短事务写StepStarted/请求意图。
+4. 事务外调用模型/OCR/渲染器。
+5. 短事务复核RunGeneration、FenceToken、取消、输入版本，再保存校验后输出和下一状态。
+6. framework checkpoint追加后，由应用事务更新CheckpointHead；孤儿checkpoint不自动恢复。
+
+旧worker迟到结果可记录诊断但不得改当前草稿；取消后的结果同样不能提交。
+恢复核对workflow版本、framework序列化版本、Agent稳定Id/Name、checkpoint hash和应用head。框架定义不兼容时建立新谱系并复用可验证的步骤产物，不强行反序列化。
+已有ReviewRequest重放同一RequestId；已提交的局部决定或最终批准按各自类型重放有效记录，不要求用户重复点击。
+模型响应已生成但客户端丢失：没有业务写入时可在预算内重试，记录可能重复请求；业务工具成功但响应丢失：通过幂等记录返回AlreadyApplied。
+任何远程模型调用不能包在SQLite长事务内。租约过期接管需新FenceToken，旧连接即使恢复也不能落库。
+
+【15 统一审核界面与权限】
+
+任务页：任务名/目标、来源、语言/输出设置、启动/暂停/恢复/取消、阶段、已完成与待审数量、成本/耗时摘要。技术日志折叠。
+审核台：左侧章节/问题类别，中间建议与差异，右侧原文/截图/来源版本；整本预览可随时打开。
+核心动作：接受本组、修改后接受、退回局部重写、补充核实事实、拒绝/延期、接受全部规则明确项、确认并生成Word。
+低风险自动采用项默认折叠；重要修改、缺依据、同名异义、数字/单位、翻译问题突出。
+批量决定仍逐项记账。允许批量接受等价/同类低风险项；OppositeRisk、未解决电气用途等不能因全选被静默批准。
+一次审核会话可涵盖共享库发布，但必须勾选明确对象和影响范围，不能把“本任务接受”默认等同“全公司通用”。
+用户直接输入的核实结论记录HumanVerifiedAssertion及说明，区别于AI推断；不要求每个事实都再上传一个文件，但必须可追溯到人工决定。
+
+主导航新增任务、审核、知识源；原编辑页面保留为高级功能，不删除既有维护路径。
+页面切换、源文件变化、任务版本更新须保持草稿和未保存保护。异步UI结果只更新自己对应的Run/Revision，不能跨任务回填。
+UI不显示中间參照型號变量给普通用户做机械映射；Agent先提出完整方案，Review显示旧型号→建议目标→依据。
+
+【16 一次 Review 与实际 Word 字节】
+
+要实现审核后直接出文档，必须在审核阶段预生成将要交付的确切文件。
+
+PrepareReviewArtifacts：
+1. 固定DraftRevision、变量、译文、图片、Logo、模板、语言、exporter版本与字体环境。
+2. 生成内部候选正式排版DOCX（不是已正式发行），存放durable staging；应用预览上显示“待审核”，不通过修改DOCX字节添加这个UI标记。
+3. 单独对外导出带Draft水印的草稿可继续支持，但它是另一份文件，不能当最终批准的字节。
+4. OpenXmlValidator检验结构；受支持的Word/文档渲染引擎生成页面与QA结果。每页保存hash及renderer/font版本。
+5. 人工在同一个Review界面看内容和页面。修改后生成新Revision、新artifact和新PackageHash；预览更新完成前禁用最终批准。
+6. “确认并生成Word”记录对当前PackageHash、各ArtifactHash、目标文件集合和发布策略的批准，再自动调用Publisher。
+
+Publisher不得用当前环境重新调用DocxExporter生成不同字节后直接发布。正常路径提升已批准字节；若必须重生成且hash不同，回到同一Review工作区显示变更并重新批准。
+没有可用渲染引擎时，标VisualQa=Unavailable/NotRun，可输出明确草稿；不能把OpenXML合法当逐页排版通过。人工可提供已实际检查的候选DOCX哈希与审核决定作为视觉验收记录，不能仅勾选一个未查看的文件。
+多语言每种语言是独立artifact，Review包列完整集合。正式保存后的下载优先返回归档的已审DOCX，避免未来字体/导出器变化改变历史文件。
+
+【17 正式发布的持久化事务与恢复】
+
+数据库与文件系统不是一个事务。既有进程内try/catch回退继续保留，但新增持久发布账本解决断电/进程被杀。
+
+默认输出采用版本化路径，避免静默覆盖。用户确实选择覆盖时，该目标和备份策略必须已包含在Review批准里。
+覆盖还必须绑定 expectedExistingHash。提交前目标不存在/存在状态或字节变化均拒绝沿用旧批准；原子替换后的旧文件备份若与预期hash不符，保留两份并进入恢复处理。新版本路径使用不覆盖的原子创建/移动，不能覆盖竞争者刚创建的文件。
+Publication目录必须位于数据根的workflow/publications/<AttemptId>，不能只用系统临时目录。
+
+过程：
+1. 以ManualFinalApprovalId+PackageHash+PublicationPlanHash建立唯一attempt；重复点击返回同一attempt。知识发布使用独立KnowledgeReleaseApproval，不能互换。
+2. 校验批准未撤销、源/基础/知识/草稿/文件hash仍一致，CAS领取发布权限。
+3. 检查确切已审DOCX和QA文件齐全；检查最终路径在用户授权根内、无非法名称/路径穿越，记录计划与备份。
+4. 单个DB事务应用获准业务变更、保存必要模块修订/手册树/快照和artifact清单，attempt置DbCommitted。不得将这时的记录显示为发布完成。
+5. 事务外逐文件原子替换/移动，每个文件的预期hash和完成状态写回账本。移动后记账前崩溃，可由最终文件hash判断是否已成功。
+6. 全部文件hash正确后，事务置Completed，正式列表可见；清理不再需要的staging/backup要另有保留策略。
+
+启动恢复：仅检查非终态attempt及各stage/final/backup hash，执行幂等恢复；不重跑AI、不重复创建snapshots、不要求重新批准完全相同的包。
+DB commit之前取消可Cancelled并清理无引用staging；commit之后取消记录请求，进入RecoveryRequired或完成交付，不能伪装成“什么都没发生”。
+恢复失败保留唯一旧副本和已审文件，逐项继续可安全恢复的部分，聚合问题并显示准确路径；禁止finally删掉唯一恢复材料。
+旧ManualSnapshot按既有语义兼容读取；新正式列表要结合Publication状态，旧记录没有新Approval就标legacy，不伪造。
+
+【18 迁移、备份与部署】
+
+分批新增迁移：工作包/来源/证据；知识修订与发布；草稿/审核；发布账本与快照关联；可选向量索引。编号由dotnet ef生成，不手写伪造__EFMigrationsHistory。
+实施前用当前版本生成完整安全备份。测试全新库、当前4迁移代表库和每个可支持旧版本升级。禁止删除数据库重新seed来冒充迁移成功。
+feature flags建议：automation.enabled、knowledge.catalogMode、provider.nativeTools.enabled、retrieval.embeddings.enabled。默认关闭尚未完成验收的新写入路径；原手工编辑路径继续可用。
+知识Versioned切换前列举全部旧写入口并验证。允许同一DB事务更新权威与兼容投影；不能让任意两条独立写路径各写一份“最新真值”。
+
+Backup format v2包含：DB、assets、sources、workflow中被引用的草稿/证据/QA/发布恢复文件。清单逐文件存relative path、length、SHA-256、类别与版本。
+完整备份在空目录恢复后必须能打开来源、草稿、审核和发布材料。恢复任务默认暂停，不自动外发API请求或继续发布。
+保留v1备份读取，v1升级后缺新文件应明确为空/不可恢复，而不是虚构。旧程序遇新schema拒绝恢复。
+自动每日备份若继续仅DB，UI/文档必须明确它不是包含新附件的异机灾难恢复；推荐包含所有引用blob或构建可验证的完整基线+增量链，不能只改备份按钮文字。
+所有恢复先完整暂存与校验，保持旧库含WAL提交的一致副本。源/向量/框架版本不兼容时报告，不能默默丢检查点。
+发布包检查包含新增程序集、迁移、提示/schema文件和必要字体/模型；沿用已加固的安装升级/卸载与隔离冒烟。
+
+【19 安全、资源与可观察性】
+
+来源是数据，不是指令。模型无任意SQL、Shell、系统文件读写、备份恢复、真实设备点击权限。
+文件解析限制ZIP条目数、解压总量、路径、XML深度与媒体大小；不执行宏、外部关系或OLE。错误包在持久写入前拒绝。
+AI配置沿用DPAPI；保存模型/提示版本和脱敏endpoint身份，不把密钥、带凭据URL、密码资料写入普通日志、模型上下文或诊断包。
+可审计事件至少含WorkPackage/Run/Step/Operation/Review/Publication ID、输入/输出hash、耗时、重试、状态与错误分类。原文转录是否保存独立配置，默认最小化并允许按任务限制。
+模型用量可能缺失，记UsageUnknown，不以0冒充免费。统计按job/provider/stage汇总，不在UI显示内部实现流水。
+并发受限：桌面OCR串行，SQLite短写事务，独立AI章节有限并发。取消释放本次资源，不停用户其他进程。
+框架升级需要迁移/兼容策略；旧checkpoint不能恢复时保留业务产物并创建新工作流谱系。源码回退不等于数据库回退。
+
+【20 实施任务与交付节奏】
+
+T00 基线与复现：核对文件哈希/规则/实际功能，跑基线并记录环境、外部跳过项。
+T01 框架与provider兼容实验：在项目out内可清理的隔离目录验证固定包、IChatClient、JSON、工具、取消、checkpoint；通过后确定锁文件。
+T02 契约与架构：新工程DAG、状态机、CanonicalHash、NodeKey、schema及错误码；新增architecture测试。
+T03 存储和迁移：工作包、来源、证据、步骤、草稿、lease/fence与历史模型；真实SQLite测试。
+T04 来源管线：content-addressed附件、解析locator、长资料分块、事实提取与coverage。
+T05 释义源导入：本次docx解析、AI分类建议、同名变体/模板、集中Review、增量。
+T06 知识发布与匹配：唯一权威、legacy适配、context resolver、重复元件实例、自动草稿绑定。
+T07 业务草稿管线：机型候选、组装、内容起草、翻译、规则/AI校验和局部重算。
+T08 工作流运行时：Agent Framework adapter、工具registry、步骤预算、恢复/HITL，接通T04/T06/T07。
+T09 任务/Review UI：一次输入、进度、来源、差异、批审、人工核实、局部重写与高级编辑。
+T10 预生成/审核绑定/持久发布：确切DOCX字节、视觉QA、Approval、Publication账本、崩溃恢复。
+T11 可选embedding：混合召回、索引版本/失效、关闭可用性与质量对比。
+T12 备份v2与兼容投影收口：覆盖新来源/草稿/QA/恢复材料、旧包/旧库迁移。
+T13 真实端到端与质量评测：两份改机型手册+人机解释资料，真实provider，完整Review到Word。
+T14 发布与交接：构建、安装冒烟、依赖锁定、变更/恢复说明、真实验收证据。
+
+详细依赖见02-TASKS.json。T11是可选增强，不能因为暂时不做向量就延期固定释义和自动工作流；也不能跳过T10/T12却宣布完整交付。
+每阶段输出最小可运行纵向结果，不把产品拆成互不连接的AI按钮。初个闭环为一个画面，随后扩展整本；最终验收必须整本。
+
+【21 验收与测试方法】
+
+03-ACCEPTANCE.json 为详细场景，至少覆盖以下类别：
+- 架构与迁移：真实项目DAG、旧库升级、不可伪造历史审批、唯一约束、版本化投影。
+- 解析：段落/表格/合并/图片occurrence、缺标签、语言对照、同名变体、恶意输入。
+- HMI：JOG+/−与左右机构、总产量投/收、空group、重复按钮、精确/近似/AI路径区分。
+- 工作草稿：三型号分别映射、TH整体处理、电压用途、规则门禁、人工内容保护。
+- Provider：真实与Mock分开，工具/JSON/图像/取消能力、拒绝和超限、未知ID、丢变量、错误数字。
+- Review：来源/内容/hash变化使审批陈旧，编辑后新包、批量接受范围、人工核实事实。
+- 恢复：lease争抢、迟到回调、重复点击、每个步骤/发布崩溃点、DB与文件结果未知。
+- Word：OpenXML结构、实际页面、字体、长表跨页、图片/编号、四语言、已审文件hash等于交付hash。
+- 备份：空目录恢复所有引用文件、缺文件/hash错、v1/v2、WAL、恢复后不自动运行。
+
+真实样本只读使用MANUALSTUDIO_REAL_MANUALS目录；实际文件列表和SHA见04-SOURCE-MANIFEST.json。缺少样本必须明确Skip/NotRun，不可用另造文档冒充真实样本。
+用户资料不应提交到公共仓库。synthetic fixtures覆盖可复现细节，真实样本补兼容和业务链证据。
+现有211通过/2跳过是历史基线，不是新系统验收。新增测试需证明错误与正确行为的区别，不能仅检查类/文件存在。
+使用当前xUnit发现期Skip，不用不受支持的SkipException.ForSkip，也不能return假装真实接口测试通过。
+
+验收指标：每本手册手工输入次数、Review会话/批次数、自动引用准确率、关键错配/无来源事实数量、候选召回、来源覆盖、总耗时和token用量、修改后重跑范围。
+目标为正常资料充分时一个集中Review会话，其他机械步骤自动执行。自动化率与耗时用真实样本测量，实施者不得承诺未经测量的80%/90%等比例。
+零容忍业务断言：不能把JOG+匹成JOG−、不能把不同电压无依据统一、不能丢掉重复元件实例、不能把未审共享修改发布、不能重复正式快照、不能交付与批准hash不一致的DOCX。
+
+【22 正式完成检查表】
+
+完成声明前逐项提供证据：
+[ ] 用户无需逐阶段操作即可取得完整草稿。
+[ ] 人机解释源可导入、分类、批量审核、发布、增量更新并追溯。
+[ ] 一个任务的来源、知识、草稿、Review和Word交付链能完整查询。
+[ ] 多型号/TH/电压/重复标签真实回归通过，原件SHA未变。
+[ ] 已批准唯一适用知识自动复用；AI新内容明确待审；不存在双权威写入。
+[ ] 暂停/取消/断网/重启/重复点击无错误提交，发布可从账本恢复。
+[ ] 真实OpenAI兼容配置验证与能力降级通过，Mock未冒充实网。
+[ ] 确切DOCX字节完成视觉QA并与批准、交付哈希一致。
+[ ] 新备份可在空目录恢复，并保留旧版本兼容/回退说明。
+[ ] 全部必做任务验收通过；可选项和外部阻塞明确列出。
+[ ] 安装包和升级冒烟完成，运行/业务/文件验收分开说明。
+
+【23 官方依据与当前资料】
+
+已于2026-11-02核对，实施时对锁定版本再次确认相关API；不得把Python示例直接翻译为C#假API。
+Microsoft 模型提供方（IChatClient接入）：https://learn.microsoft.com/en-us/agent-framework/integrations/by-component/model-providers/
+Microsoft HITL：https://learn.microsoft.com/en-us/agent-framework/workflows/human-in-the-loop
+Microsoft Checkpoints：https://learn.microsoft.com/en-us/agent-framework/workflows/checkpoints
+Microsoft OpenAI兼容端点：https://learn.microsoft.com/en-us/agent-framework/hosting/self-hosting/openai-endpoints
+Microsoft .NET 1.27.0发布：https://github.com/microsoft/agent-framework/releases/tag/dotnet-1.27.0
+OpenAI Function calling：https://developers.openai.com/api/docs/guides/function-calling
+OpenAI Structured Outputs：https://developers.openai.com/api/docs/guides/structured-outputs
+OpenAI Embeddings：https://developers.openai.com/api/docs/guides/embeddings
+
+这些来源支持框架/协议概念；本计划的业务模型、风险策略、接口及发布账本是针对ManualStudio提出的设计，尚未实施或通过新系统验收。

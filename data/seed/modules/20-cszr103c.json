@@ -1,0 +1,1187 @@
+[
+  {
+    "key": "motion.flow",
+    "title": "動作流程圖",
+    "type": "Image",
+    "scope": "Machine",
+    "sortOrder": 200,
+    "blocks": [
+      {
+        "type": "notice",
+        "level": "Caution",
+        "text": "【待確認】此流程圖沿用舊機型 CSZR-1102L 的「機台吸板動作時序圖」，請確認是否適用於 {型號}。"
+      },
+      {
+        "type": "image",
+        "asset": "cszr103c-flow.png",
+        "caption": "機台動作流程圖",
+        "widthPercent": 60
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "motion.description",
+    "title": "動作說明",
+    "type": "Text",
+    "scope": "Machine",
+    "sortOrder": 210,
+    "blocks": [
+      {
+        "type": "notice",
+        "level": "Caution",
+        "text": "【待確認】本節內容沿用舊機型 CSZR-1102L（置載盆、吸板等），請依 {型號} 的實際動作修訂。"
+      },
+      {
+        "type": "subheading",
+        "text": "置載盆平臺"
+      },
+      {
+        "type": "paragraph",
+        "text": "啟動後，置載盆平臺若無載盆會下降至定位，等待送入載盆。送入後按下上升鈕，置載盆平臺上升至定位開始取板。台車必須確實推入定位，載盆平臺牙叉才會上升。"
+      },
+      {
+        "type": "subheading",
+        "text": "輸送機構動作"
+      },
+      {
+        "type": "paragraph",
+        "text": "啟動後開始輸送，當取板並移至輸送側後輸送會停止並拍板（須選擇拍板），拍板完成後繼續輸送。設定選擇拍板（預設）時以中心拍板方式拍板；設定選擇拍板及序列時以序列拍板方式拍板；選擇不拍板時輸送不會停止。選擇邊跑邊拍 OFF（預設）時，輸送會暫停待拍板完成再啟動；選擇邊跑邊拍 ON 時，輸送與拍板同時動作。"
+      },
+      {
+        "type": "subheading",
+        "text": "空載盆平臺"
+      },
+      {
+        "type": "paragraph",
+        "text": "啟動時空載盆平臺無動作。當設定選擇載盆交換時，完板後載盆送至空框側，空載盆平臺會上升承接載盆，承接完成後下降等待下一個載盆。選擇不交換載盆時，空載盆平臺無動作。"
+      },
+      {
+        "type": "subheading",
+        "text": "橫移機構動作"
+      },
+      {
+        "type": "paragraph",
+        "text": "啟動後，當置載盆平臺上升至定位，手臂開始取板；取板成功後橫移送至輸送側並放板。設定選擇完板光電（預設）時會判斷盆內是否完板；設定選擇完板片數判斷完板時，請確認盆內片數與設定數量相符。選擇掉板開啟時，會偵測取板成功後在橫移過程中是否掉板。取板氣壓缸皆在上定位時橫移才能移動。"
+      },
+      {
+        "type": "subheading",
+        "text": "警報不停機"
+      },
+      {
+        "type": "list",
+        "ordered": true,
+        "items": [
+          "置框、空框上升保護",
+          "拍板馬達異常",
+          "置載盆缺料",
+          "空載盆擋桿未定位",
+          "橫移掉板",
+          "開門保護",
+          "置框、空框下降保護",
+          "省電模式（輸送側無板兩分鐘後啟動）"
+        ]
+      },
+      {
+        "type": "subheading",
+        "text": "警報停機"
+      },
+      {
+        "type": "list",
+        "ordered": true,
+        "items": [
+          "出料卡板",
+          "機構未定位",
+          "置框、空框馬達上升、下降異常",
+          "置框、空框馬達上、下極限",
+          "相序異常",
+          "板厚異常",
+          "吸板失敗"
+        ]
+      },
+      {
+        "type": "subheading",
+        "text": "啟動條件"
+      },
+      {
+        "type": "list",
+        "ordered": true,
+        "items": [
+          "手臂在上定位",
+          "門窗關閉",
+          "無警報停機訊息"
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.switching",
+    "title": "畫面切換",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 110,
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": "人機介面畫面上方為功能選單列，觸摸對應按鍵即可切換到各功能畫面。"
+      },
+      {
+        "type": "screen",
+        "asset": "cszr103c-menu-bar.png",
+        "elements": [
+          {
+            "label": "SAA 標誌",
+            "kind": "Navigation",
+            "description": "任何時候按此處可回到歡迎畫面。"
+          },
+          {
+            "label": "自動畫面",
+            "kind": "Navigation",
+            "description": "任何時候按此鍵可回到自動運行控制畫面。"
+          },
+          {
+            "label": "手動畫面",
+            "kind": "Navigation",
+            "description": "在停止狀態下按此鍵可進入手動畫面。"
+          },
+          {
+            "label": "參數畫面",
+            "kind": "Navigation",
+            "description": "在停止狀態下按此鍵可進入參數設定畫面。"
+          },
+          {
+            "label": "擴張畫面",
+            "kind": "Navigation",
+            "description": "按此鍵可進入擴張畫面（異常履歷、I/O 監控、維修服務資訊）。"
+          },
+          {
+            "label": "English",
+            "kind": "Toggle",
+            "description": "按此鍵可將人機介面切換為英文顯示。"
+          },
+          {
+            "label": "日期時間",
+            "kind": "Display",
+            "description": "顯示目前的日期與時間。"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.auto",
+    "title": "自動畫面",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 120,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-auto.jpg",
+        "elements": [
+          {
+            "label": "設備狀態",
+            "kind": "Display",
+            "description": "此處顯示目前設備的運行狀態。"
+          },
+          {
+            "label": "總產量",
+            "kind": "Display",
+            "description": "此處顯示目前收板的總量，按「清除」可使數值歸零。"
+          },
+          {
+            "label": "單位產量",
+            "kind": "Display",
+            "description": "此處顯示目前的單位產量，按「清除」可使數值歸零。"
+          },
+          {
+            "label": "NG產量",
+            "kind": "Display",
+            "description": "此處顯示目前的 NG 產量，按「清除」可使數值歸零。"
+          },
+          {
+            "label": "空載收tray產量",
+            "kind": "Display",
+            "description": ""
+          },
+          {
+            "label": "放板時間",
+            "kind": "Display",
+            "description": "此處可查看放板時間。"
+          },
+          {
+            "label": "料號選擇",
+            "kind": "Navigation",
+            "description": "按此鍵可進入料號選擇頁面。"
+          },
+          {
+            "label": "料號設定",
+            "kind": "Navigation",
+            "description": "按此鍵可進入料號設定頁面。"
+          },
+          {
+            "label": "板寬",
+            "kind": "Display",
+            "description": "此處顯示所選料號預設的板件寬度。"
+          },
+          {
+            "label": "板長",
+            "kind": "Display",
+            "description": "此處顯示所選料號預設的板件長度。"
+          },
+          {
+            "label": "整機回原",
+            "kind": "Button",
+            "description": "按此鍵可使整機回到原點位置。"
+          },
+          {
+            "label": "四軸回原點",
+            "kind": "Button",
+            "description": "按此鍵可使四軸手臂回到原點。"
+          },
+          {
+            "label": "四軸夾爪解除",
+            "kind": "Button",
+            "description": "按此鍵可解除四軸夾爪。"
+          },
+          {
+            "label": "橫移夾爪解除",
+            "kind": "Button",
+            "description": "按此鍵可解除橫移夾爪。"
+          },
+          {
+            "label": "置載強制完tray",
+            "kind": "Button",
+            "description": "按此鍵可強制置載平臺完 tray。"
+          },
+          {
+            "label": "空載強制滿tray",
+            "kind": "Button",
+            "description": "按此鍵可強制空載平臺滿 tray。"
+          },
+          {
+            "label": "ROBOT原點位置",
+            "kind": "Lamp",
+            "description": "此處指示燈亮表示 Robot 位於原點位置。"
+          },
+          {
+            "label": "ROBOT準備就緒",
+            "kind": "Lamp",
+            "description": "此處為 Robot 是否準備就緒的訊號燈，準備 OK 時燈亮。"
+          },
+          {
+            "label": "ROBOT心跳",
+            "kind": "Lamp",
+            "description": "此處顯示本設備與 Robot 的通訊心跳狀態。"
+          },
+          {
+            "label": "放板信號",
+            "kind": "Lamp",
+            "description": "此處顯示放板訊號的狀態。【待確認】原手冊描述為「可模擬放板訊號」。"
+          },
+          {
+            "label": "自動",
+            "kind": "Button",
+            "description": "按此鍵可開啟自動模式。"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.manual-1",
+    "title": "手動畫面一（輸送機構）",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 130,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-manual-1.jpg",
+        "elements": [
+          {
+            "label": "機構選單（畫面左側）",
+            "kind": "Navigation",
+            "description": "按左側的「輸送機構」～「機器人機構」可切換到各機構的手動畫面；按「自動」可切換到自動模式。"
+          },
+          {
+            "label": "輸送主速",
+            "kind": "Button",
+            "description": "按此鍵可使輸送馬達切換到主速運轉。",
+            "group": "拍板區"
+          },
+          {
+            "label": "輸送換速",
+            "kind": "Button",
+            "description": "按此鍵可使輸送馬達切換到換速運轉。",
+            "group": "拍板區"
+          },
+          {
+            "label": "輸送反轉",
+            "kind": "Button",
+            "description": "按此鍵可使輸送馬達反轉。",
+            "group": "拍板區"
+          },
+          {
+            "label": "拍板",
+            "kind": "Button",
+            "description": "按此鍵可執行拍板動作。",
+            "group": "拍板區"
+          },
+          {
+            "label": "上頂",
+            "kind": "Button",
+            "description": "按此鍵可使上頂氣壓缸動作。",
+            "group": "拍板區"
+          },
+          {
+            "label": "過橋輸送上升",
+            "kind": "Button",
+            "description": "按此鍵可使過橋輸送上升。",
+            "group": "拍板區"
+          },
+          {
+            "label": "過橋輸送下降",
+            "kind": "Button",
+            "description": "按此鍵可使過橋輸送下降。",
+            "group": "拍板區"
+          },
+          {
+            "label": "除靜電",
+            "kind": "Button",
+            "description": "按此鍵可啟動除靜電。",
+            "group": "拍板區"
+          },
+          {
+            "label": "輸送主速",
+            "kind": "Button",
+            "description": "按此鍵可使組合區輸送馬達切換到主速運轉。",
+            "group": "組合區"
+          },
+          {
+            "label": "輸送換速",
+            "kind": "Button",
+            "description": "按此鍵可使組合區輸送馬達切換到換速運轉。",
+            "group": "組合區"
+          },
+          {
+            "label": "輸送反轉",
+            "kind": "Button",
+            "description": "按此鍵可使組合區輸送馬達反轉。",
+            "group": "組合區"
+          },
+          {
+            "label": "支撐氣缸上升",
+            "kind": "Button",
+            "description": "按此鍵可使支撐氣壓缸上升。",
+            "group": "組合區"
+          },
+          {
+            "label": "支撐氣缸下降",
+            "kind": "Button",
+            "description": "按此鍵可使支撐氣壓缸下降。",
+            "group": "組合區"
+          },
+          {
+            "label": "檔板氣缸-伸",
+            "kind": "Button",
+            "description": "按此鍵可使擋板氣壓缸伸出。",
+            "group": "組合區"
+          },
+          {
+            "label": "檔板氣缸-縮",
+            "kind": "Button",
+            "description": "按此鍵可使擋板氣壓缸縮回。",
+            "group": "組合區"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.manual-2",
+    "title": "手動畫面二（橫移機構）",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 140,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-manual-2.jpg",
+        "elements": [
+          {
+            "label": "當前位置",
+            "kind": "Display",
+            "description": "此處顯示橫移伺服目前的位置（mm）。",
+            "group": "橫移伺服"
+          },
+          {
+            "label": "手動速度",
+            "kind": "Input",
+            "description": "此處設定橫移伺服的手動運轉速度（%）。",
+            "group": "橫移伺服"
+          },
+          {
+            "label": "JOG+",
+            "kind": "Button",
+            "description": "按此鍵可使橫移伺服 JOG 前進。",
+            "group": "橫移伺服"
+          },
+          {
+            "label": "JOG-",
+            "kind": "Button",
+            "description": "按此鍵可使橫移伺服 JOG 後退。",
+            "group": "橫移伺服"
+          },
+          {
+            "label": "原點複歸",
+            "kind": "Button",
+            "description": "按此鍵可使橫移伺服執行原點復歸（原點校正）動作。",
+            "group": "橫移伺服"
+          },
+          {
+            "label": "原點",
+            "kind": "Button",
+            "description": "按此鍵可使橫移伺服移動到原點位置。",
+            "group": "橫移伺服"
+          },
+          {
+            "label": "取tray位",
+            "kind": "Button",
+            "description": "按此鍵可使橫移伺服移動到取 tray 位置。",
+            "group": "橫移伺服"
+          },
+          {
+            "label": "放tray位",
+            "kind": "Button",
+            "description": "按此鍵可使橫移伺服移動到放 tray 位置。",
+            "group": "橫移伺服"
+          },
+          {
+            "label": "當前位置",
+            "kind": "Display",
+            "description": "此處顯示升降伺服目前的位置（mm）。",
+            "group": "升降伺服1"
+          },
+          {
+            "label": "手動速度",
+            "kind": "Input",
+            "description": "此處設定升降伺服的手動運轉速度（%）。",
+            "group": "升降伺服1"
+          },
+          {
+            "label": "JOG+",
+            "kind": "Button",
+            "description": "按此鍵可使升降伺服1 JOG 前進。",
+            "group": "升降伺服1"
+          },
+          {
+            "label": "JOG-",
+            "kind": "Button",
+            "description": "按此鍵可使升降伺服1 JOG 後退。",
+            "group": "升降伺服1"
+          },
+          {
+            "label": "原點複歸",
+            "kind": "Button",
+            "description": "按此鍵可使升降伺服1執行原點復歸（原點校正）動作。",
+            "group": "升降伺服1"
+          },
+          {
+            "label": "原點",
+            "kind": "Button",
+            "description": "按此鍵可使升降伺服1移動到原點位置。",
+            "group": "升降伺服1"
+          },
+          {
+            "label": "放tray位",
+            "kind": "Button",
+            "description": "按此鍵可使升降伺服移動到放 tray 位置。",
+            "group": "升降伺服1"
+          },
+          {
+            "label": "下頁",
+            "kind": "Navigation",
+            "description": "按此鍵可切換到下一頁。【待確認】下一頁內容未收錄於原手冊。"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.manual-3",
+    "title": "手動畫面三（空載機構）",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 150,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-manual-3.jpg",
+        "elements": [
+          {
+            "label": "左當前位置",
+            "kind": "Display",
+            "description": "此處顯示空載伺服左目前的位置（mm）。"
+          },
+          {
+            "label": "右當前位置",
+            "kind": "Display",
+            "description": "此處顯示空載伺服右目前的位置（mm）。"
+          },
+          {
+            "label": "手動速度",
+            "kind": "Input",
+            "description": "此處設定空載伺服的手動運轉速度（%）。"
+          },
+          {
+            "label": "JOG+",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服左 JOG 前進。",
+            "group": "空載伺服左"
+          },
+          {
+            "label": "JOG-",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服左 JOG 後退。",
+            "group": "空載伺服左"
+          },
+          {
+            "label": "原點複歸",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服左執行原點復歸（原點校正）動作。",
+            "group": "空載伺服左"
+          },
+          {
+            "label": "原點",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服左移動到原點位置。",
+            "group": "空載伺服左"
+          },
+          {
+            "label": "對接位",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服左移動到與台車對接的位置。",
+            "group": "空載伺服左"
+          },
+          {
+            "label": "JOG+",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服右 JOG 前進。",
+            "group": "空載伺服右"
+          },
+          {
+            "label": "JOG-",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服右 JOG 後退。",
+            "group": "空載伺服右"
+          },
+          {
+            "label": "原點複歸",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服右執行原點復歸（原點校正）動作。",
+            "group": "空載伺服右"
+          },
+          {
+            "label": "原點",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服右移動到原點位置。",
+            "group": "空載伺服右"
+          },
+          {
+            "label": "對接位",
+            "kind": "Button",
+            "description": "按此鍵可使空載伺服右移動到與台車對接的位置。",
+            "group": "空載伺服右"
+          },
+          {
+            "label": "左右整tray",
+            "kind": "Button",
+            "description": "按此鍵可使左右整 tray 氣壓缸動作。",
+            "group": "空載氣缸"
+          },
+          {
+            "label": "前大整tray",
+            "kind": "Button",
+            "description": "按此鍵可使前大整 tray 氣壓缸動作。",
+            "group": "空載氣缸"
+          },
+          {
+            "label": "牙叉-伸",
+            "kind": "Button",
+            "description": "按此鍵可使牙叉伸出。",
+            "group": "空載氣缸"
+          },
+          {
+            "label": "牙叉-縮",
+            "kind": "Button",
+            "description": "按此鍵可使牙叉縮回。",
+            "group": "空載氣缸"
+          },
+          {
+            "label": "輸送主速",
+            "kind": "Button",
+            "description": "按此鍵可使空載輸送馬達切換到主速運轉。",
+            "group": "空載氣缸"
+          },
+          {
+            "label": "輸送換速",
+            "kind": "Button",
+            "description": "按此鍵可使空載輸送馬達切換到換速運轉。",
+            "group": "空載氣缸"
+          },
+          {
+            "label": "聯動關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可關閉聯動功能。",
+            "group": "空載氣缸"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.manual-4",
+    "title": "手動畫面四（暫存機構）",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 160,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-manual-4.jpg",
+        "elements": [
+          {
+            "label": "左右整tray",
+            "kind": "Button",
+            "description": "按此鍵可使左右整 tray 氣壓缸動作。"
+          },
+          {
+            "label": "導引氣缸",
+            "kind": "Button",
+            "description": "按此鍵可使導引氣壓缸動作。"
+          },
+          {
+            "label": "升降氣缸上",
+            "kind": "Button",
+            "description": "按此鍵可使升降氣壓缸上升。"
+          },
+          {
+            "label": "升降氣缸中間",
+            "kind": "Button",
+            "description": "按此鍵可使升降氣壓缸移動到中間位置。"
+          },
+          {
+            "label": "升降氣缸原點",
+            "kind": "Button",
+            "description": "按此鍵可使升降氣壓缸回到原點位置。"
+          },
+          {
+            "label": "臺車扣鎖-扣",
+            "kind": "Button",
+            "description": "按此鍵可使台車扣鎖扣上。"
+          },
+          {
+            "label": "臺車扣鎖-開",
+            "kind": "Button",
+            "description": "按此鍵可解除台車扣鎖。"
+          },
+          {
+            "label": "檔板氣缸-伸",
+            "kind": "Button",
+            "description": "按此鍵可使擋板氣壓缸伸出。"
+          },
+          {
+            "label": "檔板氣缸-縮",
+            "kind": "Button",
+            "description": "按此鍵可使擋板氣壓缸縮回。"
+          },
+          {
+            "label": "輸送換速",
+            "kind": "Button",
+            "description": "按此鍵可使暫存輸送馬達切換到換速運轉。"
+          },
+          {
+            "label": "輸送主速",
+            "kind": "Button",
+            "description": "按此鍵可使暫存輸送馬達切換到主速運轉。"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.manual-5",
+    "title": "手動畫面五（置載機構）",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 170,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-manual-5.jpg",
+        "elements": [
+          {
+            "label": "左當前位置",
+            "kind": "Display",
+            "description": "此處顯示置載伺服左目前的位置（mm）。"
+          },
+          {
+            "label": "右當前位置",
+            "kind": "Display",
+            "description": "此處顯示置載伺服右目前的位置（mm）。"
+          },
+          {
+            "label": "手動速度",
+            "kind": "Input",
+            "description": "此處設定置載伺服的手動運轉速度（%）。"
+          },
+          {
+            "label": "JOG+",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服左 JOG 前進。",
+            "group": "置載伺服左"
+          },
+          {
+            "label": "JOG-",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服左 JOG 後退。",
+            "group": "置載伺服左"
+          },
+          {
+            "label": "原點複歸",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服左執行原點復歸（原點校正）動作。",
+            "group": "置載伺服左"
+          },
+          {
+            "label": "原點",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服左移動到原點位置。",
+            "group": "置載伺服左"
+          },
+          {
+            "label": "對接位",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服左移動到與台車對接的位置。",
+            "group": "置載伺服左"
+          },
+          {
+            "label": "JOG+",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服右 JOG 前進。",
+            "group": "置載伺服右"
+          },
+          {
+            "label": "JOG-",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服右 JOG 後退。",
+            "group": "置載伺服右"
+          },
+          {
+            "label": "原點複歸",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服右執行原點復歸（原點校正）動作。",
+            "group": "置載伺服右"
+          },
+          {
+            "label": "原點",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服右移動到原點位置。",
+            "group": "置載伺服右"
+          },
+          {
+            "label": "對接位",
+            "kind": "Button",
+            "description": "按此鍵可使置載伺服右移動到與台車對接的位置。",
+            "group": "置載伺服右"
+          },
+          {
+            "label": "左右整tray",
+            "kind": "Button",
+            "description": "按此鍵可使左右整 tray 氣壓缸動作。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "前大整tray",
+            "kind": "Button",
+            "description": "按此鍵可使前大整 tray 氣壓缸動作。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "扣tray氣缸-扣",
+            "kind": "Button",
+            "description": "按此鍵可使扣 tray 氣壓缸扣上。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "扣tray氣缸-開",
+            "kind": "Button",
+            "description": "按此鍵可使扣 tray 氣壓缸打開。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "臺車扣鎖-扣",
+            "kind": "Button",
+            "description": "按此鍵可使台車扣鎖扣上。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "臺車扣鎖-開",
+            "kind": "Button",
+            "description": "按此鍵可解除台車扣鎖。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "牙叉-伸",
+            "kind": "Button",
+            "description": "按此鍵可使牙叉伸出。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "牙叉-縮",
+            "kind": "Button",
+            "description": "按此鍵可使牙叉縮回。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "升降氣缸上",
+            "kind": "Button",
+            "description": "按此鍵可使升降氣壓缸上升。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "升降氣缸下",
+            "kind": "Button",
+            "description": "按此鍵可使升降氣壓缸下降。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "輸送主速",
+            "kind": "Button",
+            "description": "按此鍵可使置載輸送馬達切換到主速運轉。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "輸送換速",
+            "kind": "Button",
+            "description": "按此鍵可使置載輸送馬達切換到換速運轉。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "導引氣缸",
+            "kind": "Button",
+            "description": "按此鍵可使導引氣壓缸動作。",
+            "group": "置載氣缸"
+          },
+          {
+            "label": "聯動關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可關閉聯動功能。",
+            "group": "置載氣缸"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.manual-6",
+    "title": "手動畫面六（機器人機構）",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 180,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-manual-6.jpg",
+        "elements": [
+          {
+            "label": "勾爪氣缸-張",
+            "kind": "Button",
+            "description": "按此鍵可使勾爪氣壓缸張開。"
+          },
+          {
+            "label": "勾爪氣缸-夾",
+            "kind": "Button",
+            "description": "按此鍵可使勾爪氣壓缸夾緊。"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.param-1",
+    "title": "參數設定一（功能畫面一）",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 190,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-param-1.jpg",
+        "elements": [
+          {
+            "label": "片數滿Tray關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可開啟或關閉 Tray 片數滿板功能。"
+          },
+          {
+            "label": "片數預警關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可開啟或關閉片數預警功能。"
+          },
+          {
+            "label": "片數完板關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可開啟或關閉片數完板功能。"
+          },
+          {
+            "label": "拍板關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可開啟或關閉拍板功能。"
+          },
+          {
+            "label": "四軸掉框檢知關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可開啟或關閉四軸掉框檢知功能。"
+          },
+          {
+            "label": "模組掉框檢知關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可開啟或關閉模組掉框檢知功能。"
+          },
+          {
+            "label": "靜電吹氣關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可開啟或關閉靜電吹氣功能。"
+          },
+          {
+            "label": "讀碼關閉",
+            "kind": "Toggle",
+            "description": "按此鍵可開啟或關閉讀碼功能。"
+          },
+          {
+            "label": "光電拍板",
+            "kind": "Toggle",
+            "description": "按此鍵可切換光電拍板模式。"
+          },
+          {
+            "label": "下頁",
+            "kind": "Navigation",
+            "description": "按此鍵可切換到下一頁。"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.param-3",
+    "title": "參數設定二（功能畫面三）",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 195,
+    "blocks": [
+      {
+        "type": "notice",
+        "level": "Note",
+        "text": "【待確認】原手冊未收錄「功能畫面二」，請補充截圖與說明。"
+      },
+      {
+        "type": "paragraph",
+        "text": "此頁面用於設定詳細的生產時間參數與數量。"
+      },
+      {
+        "type": "screen",
+        "asset": "cszr103c-param-3.jpg",
+        "elements": [
+          {
+            "label": "組合區到位延時",
+            "kind": "Input",
+            "description": "此處設定組合區到位延時時間（S）。"
+          },
+          {
+            "label": "拍板區到位延時",
+            "kind": "Input",
+            "description": "此處設定拍板區到位延時時間（S）。"
+          },
+          {
+            "label": "氣缸異常時間",
+            "kind": "Input",
+            "description": "此處設定氣壓缸動作逾時判定為異常的時間（S）。"
+          },
+          {
+            "label": "置載完ray數量",
+            "kind": "Input",
+            "description": "此處設定置載完 tray 的數量（PCS）。"
+          },
+          {
+            "label": "空載滿tray數量",
+            "kind": "Input",
+            "description": "此處設定空載滿 tray 的數量（PCS）。"
+          },
+          {
+            "label": "空載滿Tray距離",
+            "kind": "Input",
+            "description": "此處設定空載滿 tray 的距離（mm）。"
+          },
+          {
+            "label": "拍板夾板時間",
+            "kind": "Input",
+            "description": "此處設定拍板夾板時間（S）。"
+          },
+          {
+            "label": "積板時間",
+            "kind": "Input",
+            "description": "此處設定積板時間（S）。"
+          },
+          {
+            "label": "省電模式時間",
+            "kind": "Input",
+            "description": "此處設定進入省電模式的時間（S）。"
+          },
+          {
+            "label": "置載完tray預警數量",
+            "kind": "Input",
+            "description": "此處設定置載完 tray 的預警數量（PCS）。"
+          },
+          {
+            "label": "空載滿tray預警數量",
+            "kind": "Input",
+            "description": "此處設定空載滿 tray 的預警數量（PCS）。"
+          },
+          {
+            "label": "上頁",
+            "kind": "Navigation",
+            "description": "按此鍵可回到上一頁。"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "hmi.extension",
+    "title": "擴張畫面",
+    "type": "Screen",
+    "scope": "Machine",
+    "sortOrder": 198,
+    "blocks": [
+      {
+        "type": "screen",
+        "asset": "cszr103c-extension.jpg",
+        "elements": [
+          {
+            "label": "輕微異常履歷",
+            "kind": "Navigation",
+            "description": "按此鍵可進入輕微異常履歷頁面。"
+          },
+          {
+            "label": "致命異常履歷",
+            "kind": "Navigation",
+            "description": "按此鍵可進入致命異常履歷頁面。"
+          },
+          {
+            "label": "I/O監控",
+            "kind": "Navigation",
+            "description": "按此鍵可進入 I/O 監控頁面。"
+          },
+          {
+            "label": "維修服務資訊",
+            "kind": "Navigation",
+            "description": "按此鍵可進入維修服務資訊頁面。"
+          }
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  },
+  {
+    "key": "fault.messages",
+    "title": "故障訊息原因及處理方法",
+    "type": "FaultTable",
+    "scope": "Machine",
+    "sortOrder": 310,
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": "下表列出機台發生問題時的故障訊息及處理方法，但此表並不一定包含所有故障及解決方法。"
+      },
+      {
+        "type": "notice",
+        "level": "Note",
+        "text": "【待確認】第 3、4 項（吸盤、吸板）沿用舊機型 CSZR-1102L，本機型 BOM 中沒有吸盤機構，請確認是否刪除。"
+      },
+      {
+        "type": "table",
+        "header": [
+          "項目",
+          "故障訊息",
+          "處理方式"
+        ],
+        "rows": [
+          [
+            "1",
+            "手臂橫移伺服前極限",
+            "檢查手臂橫移伺服前極限感測器是否 OFF。\n請以手動方式將手臂橫移後退，並確認定位是否正確。"
+          ],
+          [
+            "2",
+            "手臂橫移伺服後極限",
+            "檢查手臂橫移伺服後極限感測器是否 OFF。\n請以手動方式將手臂橫移前進，並確認定位是否正確。"
+          ],
+          [
+            "3",
+            "吸盤昇降無動作",
+            "檢查氣源是否正常。\n檢查定位感測器是否正常或在定位上。\n檢查氣壓缸是否正常輸出或動作。\n檢查 PLC 輸出是否動作。"
+          ],
+          [
+            "4",
+            "吸板失敗率高",
+            "檢查真空電磁閥是否正常，管路是否破裂、漏氣。\n檢查吸盤嘴是否破損或掉落。"
+          ],
+          [
+            "5",
+            "出料輸送馬達無動作",
+            "檢查控制迴路是否正常（保險絲、控制器、繼電器等）。\n檢查機構是否異常（皮帶鬆脫、止付螺絲或其他螺絲鬆脫甚至掉落等）。"
+          ],
+          [
+            "6",
+            "拍板馬達無動作",
+            "檢查控制迴路是否正常（保險絲、控制器、繼電器等）。"
+          ],
+          [
+            "7",
+            "拍板時間過久",
+            "檢查光纖或光電感測器：\n使用光纖的機型：確認光纖是否斷裂，調整光纖放大器的強度，並確認夾板時間是否設定過久。\n使用光電感測器的機型：調整光電感測器的強度。"
+          ],
+          [
+            "8",
+            "上頂或擋板無法動作",
+            "檢查氣源是否正常。\n檢查管路是否折損、破裂。\n檢查機械結構是否正常。"
+          ],
+          [
+            "9",
+            "昇降馬達無法動作",
+            "檢查極限開關是否正常。\n檢查電源相序是否正確。"
+          ]
+        ],
+        "columnWeights": [
+          8,
+          27,
+          65
+        ]
+      }
+    ],
+    "machine": "CSZR-103C"
+  }
+]

@@ -1,0 +1,133 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:model="using:ManualStudio.Core.Model"
+             xmlns:views="using:ManualStudio.Desktop.Views"
+             x:Class="ManualStudio.Desktop.Views.ReferenceImportView"
+             x:DataType="vm:ReferenceImportViewModel">
+
+    <DockPanel Margin="16">
+        <!-- Source, target and options -->
+        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,10">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button Content="← 返回" Command="{Binding BackCommand}" />
+                <TextBlock Classes="h1" Text="参照旧手册导入" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="要模仿某本旧手册时才上传那一本。系统会拆出章节、画面、表格和图片，每一节可选择改用模块库中已有的内容、导入为本机型模块或收录为内建模块。检测到的旧型号会在读取后逐项映射；不同的电源或气压值保留原文，等待人工核对。" />
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto,220" RowDefinitions="Auto,Auto,Auto" IsEnabled="{Binding !IsBusy}">
+                <Grid.Styles>
+                    <Style Selector="TextBlock">
+                        <Setter Property="VerticalAlignment" Value="Center" />
+                        <Setter Property="Margin" Value="0,0,8,6" />
+                    </Style>
+                    <Style Selector="TextBox, ComboBox, Button">
+                        <Setter Property="Margin" Value="0,0,12,6" />
+                    </Style>
+                </Grid.Styles>
+                <TextBlock Text="旧手册" />
+                <TextBox Grid.Column="1" Text="{Binding FilePath}" PlaceholderText="选择 .doc 或 .docx" IsEnabled="{Binding !IsBusy}" />
+                <Button Grid.Column="2" Content="选择…" Command="{Binding BrowseCommand}" IsEnabled="{Binding !IsBusy}" />
+                <TextBlock Grid.Column="3" Text="目标机型" />
+                <ComboBox Grid.Column="4" ItemsSource="{Binding Machines}" SelectedItem="{Binding TargetMachine}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="model:Machine">
+                            <TextBlock>
+                                <Run Text="{Binding Code}" FontWeight="SemiBold" />
+                                <Run Text=" " />
+                                <Run Text="{Binding Name}" />
+                            </TextBlock>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Grid.Row="1" Text="新手册名称" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ManualTitle}" />
+                <TextBlock Grid.Row="1" Grid.Column="3" Text="手册编号" />
+                <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding ManualNo}" />
+                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="4" Orientation="Horizontal" Spacing="16">
+                    <CheckBox Content="简体转台湾繁体" IsChecked="{Binding ConvertToTaiwan}" IsEnabled="{Binding !IsBusy}" />
+                    <CheckBox Content="检测型号／电源／气压" IsChecked="{Binding DetectVariables}" IsEnabled="{Binding !IsBusy}" />
+                    <CheckBox Content="用旧手册的值补齐机型空白变量" IsChecked="{Binding FillVariables}" />
+                    <Button Content="读取" Command="{Binding ReadCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}" />
+                </StackPanel>
+            </Grid>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
+            <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
+            <Border Classes="panel" IsVisible="{Binding HasModelMappings}" IsEnabled="{Binding !IsBusy}">
+                <StackPanel Spacing="5">
+                    <TextBlock Text="旧型号映射" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                               Text="填写 {型號} 表示使用目标机型代码，也可以直接填写具体型号。检测到多个旧型号时不会自动合并，请逐项确认。" />
+                    <Grid ColumnDefinitions="220,24,*">
+                        <TextBlock Text="旧型号" Classes="muted" FontSize="11" />
+                        <TextBlock Grid.Column="2" Text="新型号" Classes="muted" FontSize="11" />
+                    </Grid>
+                    <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ModelMappings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ModelMappingRowViewModel">
+                                    <Grid ColumnDefinitions="220,24,*" RowDefinitions="Auto,Auto" Margin="0,1">
+                                        <TextBlock Text="{Binding Original}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding Original}" />
+                                        <TextBlock Grid.Column="1" Text="→" HorizontalAlignment="Center" />
+                                        <TextBox Grid.Column="2" Text="{Binding Replacement}" PlaceholderText="{Binding Hint}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Validation}" Foreground="#B45309" FontSize="11"
+                                                   IsVisible="{Binding HasValidation}" TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0" IsVisible="{Binding HasDocument}">
+            <Button Content="生成手册" Command="{Binding CreateCommand}" Classes="accent" IsEnabled="{Binding CanCreate}" />
+            <Button Content="能改用模块库的都改用" Command="{Binding UseLibraryEverywhereCommand}" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,4,*" IsVisible="{Binding HasDocument}" IsEnabled="{Binding !IsBusy}">
+            <!-- Sections and decisions -->
+            <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ImportRowViewModel">
+                        <Grid ColumnDefinitions="*,280" Margin="{Binding Indent, Converter={x:Static views:ReferenceImportView.IndentMargin}}">
+                            <StackPanel Spacing="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <Border Classes="badge" Background="#DBEAFE"><TextBlock Text="{Binding TypeLabel}" /></Border>
+                                    <TextBlock Text="{Binding Summary}" FontSize="11" Classes="muted" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction}"
+                                      HorizontalAlignment="Stretch" FontSize="12" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="#E5E7EB" />
+            <!-- Preview of the selected section and findings -->
+            <DockPanel Grid.Column="2" Margin="10,0,0,0">
+                <Border DockPanel.Dock="Bottom" Classes="panel" Margin="0,8,0,0" MaxHeight="160">
+                    <ScrollViewer>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="检测结果 / 待核对事项" FontWeight="SemiBold" FontSize="12" />
+                            <ItemsControl ItemsSource="{Binding Findings}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+                <TextBlock DockPanel.Dock="Top" Classes="h2" Text="内容预览（转换后）" Margin="0,0,0,6" />
+                <ScrollViewer>
+                    <views:BlocksPreview DataContext="{Binding PreviewBlocks}" />
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

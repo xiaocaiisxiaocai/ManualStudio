@@ -1,0 +1,133 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:model="using:ManualStudio.Core.Model"
+             xmlns:jobs="using:ManualStudio.Automation.Contracts.Jobs"
+             xmlns:sources="using:ManualStudio.Automation.Contracts.Sources"
+             xmlns:sys="using:System"
+             xmlns:local="using:ManualStudio.Desktop"
+             x:Class="ManualStudio.Desktop.Views.AutomationTaskView"
+             x:DataType="vm:AutomationTaskViewModel">
+
+    <Grid RowDefinitions="Auto,*" Margin="20">
+        <StackPanel Spacing="4" Margin="0,0,0,12">
+            <TextBlock Classes="h1" Text="制册任务" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="选择目标机型与资料，一次启动后系统自动解析、组装、填写 HMI 释义、起草、翻译和自检；人员只在统一 Review 中做判断。" />
+            <TextBlock Foreground="#2563EB" TextWrapping="Wrap" Text="{Binding Status}" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnDefinitions="360,16,*">
+            <Border Classes="panel" Padding="10">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="2,0,2,8">
+                        <TextBlock Classes="h2" Text="任务列表" />
+                    </StackPanel>
+                    <ListBox ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="jobs:WorkPackageSummary">
+                                <StackPanel Spacing="2" Margin="2,4">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                    <TextBlock Classes="muted" FontSize="12">
+                                        <Run Text="{Binding Status}" />
+                                        <Run Text=" · " />
+                                        <Run Text="{Binding CurrentStage}" />
+                                        <Run Text=" · 问题 " />
+                                        <Run Text="{Binding OpenIssueCount}" />
+                                    </TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Button DockPanel.Dock="Bottom" Content="打开该任务" Margin="0,8,0,0"
+                            Command="{Binding OpenTaskCommand}" CommandParameter="{Binding SelectedTask}" />
+                </DockPanel>
+            </Border>
+
+            <ScrollViewer Grid.Column="2">
+                <StackPanel Spacing="10">
+                    <Border Classes="panel" Padding="14">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="h2" Text="1. 建立任务" />
+                            <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                                <TextBlock Text="任务名称" />
+                                <TextBox Grid.Column="2" Text="{Binding Name}" PlaceholderText="例如：CSLF-200HC 自动制册" />
+                                <TextBlock Grid.Row="1" Margin="0,6,0,0" Text="目标机型" />
+                                <ComboBox Grid.Row="1" Grid.Column="2" Margin="0,6,0,0" ItemsSource="{Binding Machines}"
+                                          SelectedItem="{Binding SelectedMachine}" HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="model:Machine">
+                                            <TextBlock><Run Text="{Binding Code}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Name}" /></TextBlock>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Grid.Row="2" Margin="0,6,0,0" Text="手册编号" />
+                                <TextBox Grid.Row="2" Grid.Column="2" Margin="0,6,0,0" Text="{Binding ManualNo}" PlaceholderText="正式审核文件必须绑定编号" />
+                                <TextBlock Grid.Row="3" Margin="0,6,0,0" Text="骨架" />
+                                <ComboBox Grid.Row="3" Grid.Column="2" Margin="0,6,0,0" ItemsSource="{Binding Templates}"
+                                          SelectedItem="{Binding SelectedTemplate}" HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="model:ManualTemplate">
+                                            <TextBlock Text="{Binding Name}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </Grid>
+                            <Button Content="建立任务" Command="{Binding CreateTaskCommand}" HorizontalAlignment="Left" Classes="accent" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="panel" Padding="14">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="h2" Text="2. 添加资料" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="可添加旧手册、规格、BOM、PLC 注释、报警表、截图、HMI 文本表或人机解释 DOCX。原件只读，系统保存内容寻址修订。" />
+                            <Grid ColumnDefinitions="*,130,12,120" RowDefinitions="Auto,Auto">
+                                <TextBox Text="{Binding SourcePath}" PlaceholderText="资料文件完整路径" />
+                                <ComboBox Grid.Column="1" Margin="8,0,0,0" ItemsSource="{Binding SourceRoles}"
+                                          SelectedItem="{Binding SelectedSourceRole}" />
+                                <Button Grid.Column="3" Content="添加资料" Command="{Binding AddSourceCommand}" />
+                            </Grid>
+                            <ListBox ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" MaxHeight="140">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="jobs:SourceRevisionSummary">
+                                        <TextBlock FontSize="12">
+                                            <Run Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                                            <Run Text=" · " /><Run Text="{Binding Role}" />
+                                            <Run Text=" · r" /><Run Text="{Binding RevisionNo}" />
+                                            <Run Text=" · " /><Run Text="{Binding BlobHash}" />
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="panel" Padding="14">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="h2" Text="3. 自动生成与审核" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="开始 AI 生成" Command="{Binding StartCommand}" IsEnabled="{Binding !IsBusy}" Classes="accent" />
+                                <Button Content="准备审核并打开" Command="{Binding PrepareReviewCommand}" IsEnabled="{Binding !IsBusy}" />
+                            </StackPanel>
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="生成过程中不会为每次工具调用弹窗；缺资料会集中列为问题，其他可完成部分继续。最终批准前会检查确切 DOCX 与逐页视觉核验记录。" />
+                            <TextBlock Text="阶段" FontWeight="SemiBold" Margin="0,6,0,0" />
+                            <ItemsControl ItemsSource="{Binding StepLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="sys:String"><TextBlock Text="{Binding}" FontSize="12" /></DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="问题" FontWeight="SemiBold" Margin="0,6,0,0" />
+                            <ItemsControl ItemsSource="{Binding IssueLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="sys:String"><TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" /></DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

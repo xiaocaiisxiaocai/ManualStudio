@@ -1,0 +1,148 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="36c28c0f-014e-43a7-8477-627cb3b39788" name="SAC@DESKTOP-J0A3S8S 2026-11-02 23:03:50" runUser="DESKTOP-J0A3S8S\SAC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-11-02T23:03:50.7597504-08:00" queuing="2026-11-02T23:03:50.7597512-08:00" start="2026-11-02T23:03:49.3558108-08:00" finish="2026-11-02T23:03:50.8075882-08:00" />
+  <TestSettings name="default" id="7e7a1138-f0f0-472e-acef-01cc9f192650">
+    <Deployment runDeploymentRoot="SAC_DESKTOP-J0A3S8S_2026-11-02_23_03_50" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="89192063-1ea0-43b7-afea-ef6a1c1fb06e" testId="bb672a39-04fe-3c10-e94a-bd819153eaf9" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;hmi-proposal.valid.json&quot;, kind: HmiProposal, expectedValid: True)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0009599" startTime="2026-11-02T23:03:50.7400979-08:00" endTime="2026-11-02T23:03:50.7401244-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="89192063-1ea0-43b7-afea-ef6a1c1fb06e" />
+    <UnitTestResult executionId="9e29da0b-f0c3-4470-9f48-2d6c9a0490d5" testId="0e949886-9b7c-799a-ecf2-2c7c2b8f0a06" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;review-approval.wrong-subject.invalid.json&quot;, kind: ReviewApproval, expectedValid: False)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0073568" startTime="2026-11-02T23:03:50.7399494-08:00" endTime="2026-11-02T23:03:50.7399782-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="9e29da0b-f0c3-4470-9f48-2d6c9a0490d5" />
+    <UnitTestResult executionId="59106558-9f9e-44f0-8d5a-493db12b0b28" testId="bbe790fc-728b-070b-15e2-d3226390a6bf" testName="ManualStudio.Tests.AutomationContractTests.Canonical_hash_uses_nfc_without_trimming_or_case_folding" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0016327" startTime="2026-11-02T23:03:50.7403706-08:00" endTime="2026-11-02T23:03:50.7403983-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="59106558-9f9e-44f0-8d5a-493db12b0b28" />
+    <UnitTestResult executionId="76c15f85-1b34-4897-a38a-a9695aeb93ad" testId="6e714aab-2916-c402-248a-41bf0eb2a95d" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;hmi-proposal.forged-approval.invalid.json&quot;, kind: HmiProposal, expectedValid: False)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0071304" startTime="2026-11-02T23:03:50.7028172-08:00" endTime="2026-11-02T23:03:50.7098714-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="76c15f85-1b34-4897-a38a-a9695aeb93ad" />
+    <UnitTestResult executionId="1794c150-6343-40ba-9a10-792a138d11df" testId="63a13507-34f9-694f-8abe-73ea9b21af60" testName="ManualStudio.Tests.AutomationContractTests.Schema_rejects_extra_fields_and_unknown_schema_version" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0031314" startTime="2026-11-02T23:03:50.7402713-08:00" endTime="2026-11-02T23:03:50.7402996-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="1794c150-6343-40ba-9a10-792a138d11df" />
+    <UnitTestResult executionId="42306b87-fa34-4de7-aa2d-1a0fb53a24b8" testId="bbc0ddd5-4b1d-ac26-1a17-2fb760fcb67c" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;publication-manifest.valid.json&quot;, kind: PublicationManifest, expectedValid: True)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0214023" startTime="2026-11-02T23:03:50.6814688-08:00" endTime="2026-11-02T23:03:50.7026618-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="42306b87-fa34-4de7-aa2d-1a0fb53a24b8" />
+    <UnitTestResult executionId="03f187dd-79e8-4a5e-9ff5-01bf975c762d" testId="6839ae3f-7caf-ed4a-8cb4-d023985f1643" testName="ManualStudio.Tests.AutomationContractTests.Node_identity_survives_database_id_rewrite_but_detects_content_change" computerName="DESKTOP-J0A3S8S" duration="00:00:00.1441631" startTime="2026-11-02T23:03:50.2636978-08:00" endTime="2026-11-02T23:03:50.4117840-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="03f187dd-79e8-4a5e-9ff5-01bf975c762d" />
+    <UnitTestResult executionId="4da08c4b-db34-4a03-b44f-c5f65129561b" testId="f1de460f-ab9e-738c-23c1-c09216890f54" testName="ManualStudio.Tests.ArchitectureTests.Host_only_tools_are_never_read_or_draft_tools" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0073736" startTime="2026-11-02T23:03:50.3207393-08:00" endTime="2026-11-02T23:03:50.3208756-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="4da08c4b-db34-4a03-b44f-c5f65129561b" />
+    <UnitTestResult executionId="b33bf5cd-5424-49d4-b373-693bf8a6b5bf" testId="277952e8-d82f-e0f0-2b61-46cfad06ff18" testName="ManualStudio.Tests.AutomationContractTests.Canonical_hash_is_independent_of_dictionary_order_and_number_scale" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0128190" startTime="2026-11-02T23:03:50.7432459-08:00" endTime="2026-11-02T23:03:50.7547185-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b33bf5cd-5424-49d4-b373-693bf8a6b5bf" />
+    <UnitTestResult executionId="a5287b1e-48d8-42ad-a4c7-048c7921692e" testId="8316cf6f-2329-d568-ffda-5d24622698a4" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;provider-capability.valid.json&quot;, kind: ProviderCapability, expectedValid: True)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.2646327" startTime="2026-11-02T23:03:50.4166342-08:00" endTime="2026-11-02T23:03:50.6811700-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a5287b1e-48d8-42ad-a4c7-048c7921692e" />
+    <UnitTestResult executionId="3ade8e4c-f904-46c4-9cbf-c4564d856c66" testId="8b728bea-7d85-d9a0-c6c1-ca4d134057b8" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;review-approval.valid.json&quot;, kind: ReviewApproval, expectedValid: True)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0009091" startTime="2026-11-02T23:03:50.7400255-08:00" endTime="2026-11-02T23:03:50.7400530-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="3ade8e4c-f904-46c4-9cbf-c4564d856c66" />
+    <UnitTestResult executionId="15ab7dcd-db0c-4cdd-a071-7d97b77db2a7" testId="77f3b02b-5c9f-00b0-4aea-888065b108f3" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;review-artifacts.valid.json&quot;, kind: ReviewArtifacts, expectedValid: True)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0068304" startTime="2026-11-02T23:03:50.7398531-08:00" endTime="2026-11-02T23:03:50.7398867-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="15ab7dcd-db0c-4cdd-a071-7d97b77db2a7" />
+    <UnitTestResult executionId="2e126974-acb2-4546-ad4e-901a699c0c14" testId="94bedf02-1c0c-7b55-ee8a-b9a0d1851c60" testName="ManualStudio.Tests.ArchitectureTests.Layer_boundaries_are_enforced_by_project_references" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0291212" startTime="2026-11-02T23:03:50.2620711-08:00" endTime="2026-11-02T23:03:50.3015279-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2e126974-acb2-4546-ad4e-901a699c0c14" />
+    <UnitTestResult executionId="d2756498-206d-4a7d-ac76-2884e9b410d4" testId="dc863a4d-fb78-008f-1eae-62f98f47c20d" testName="ManualStudio.Tests.AutomationContractTests.Canonical_hash_rejects_duplicate_keys_after_normalization" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0008805" startTime="2026-11-02T23:03:50.7430781-08:00" endTime="2026-11-02T23:03:50.7431229-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d2756498-206d-4a7d-ac76-2884e9b410d4" />
+    <UnitTestResult executionId="ec0917d0-5c0a-4350-9149-a23024ac46f0" testId="a9288f86-116a-6fc2-a60d-3a1b5b7a06bb" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;hmi-proposal.missing-entry.invalid.json&quot;, kind: HmiProposal, expectedValid: False)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0009078" startTime="2026-11-02T23:03:50.7401683-08:00" endTime="2026-11-02T23:03:50.7401948-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ec0917d0-5c0a-4350-9149-a23024ac46f0" />
+    <UnitTestResult executionId="d75be673-ec50-437b-8f8c-3bf4f0df36dd" testId="e8fe3636-f9b4-f9a5-56fa-bcf7d9284026" testName="ManualStudio.Tests.AutomationContractTests.Node_identity_reuses_keys_only_for_same_path_and_fingerprint" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0047904" startTime="2026-11-02T23:03:50.7404620-08:00" endTime="2026-11-02T23:03:50.7408889-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d75be673-ec50-437b-8f8c-3bf4f0df36dd" />
+    <UnitTestResult executionId="747ac5c8-5982-495f-a217-94900196ed89" testId="ea064280-81e2-2c95-b55f-f41d601fdef8" testName="ManualStudio.Tests.ArchitectureTests.Contracts_do_not_reference_ai_ui_or_persistence_packages" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0012891" startTime="2026-11-02T23:03:50.3224216-08:00" endTime="2026-11-02T23:03:50.3225100-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="747ac5c8-5982-495f-a217-94900196ed89" />
+    <UnitTestResult executionId="1864c3f3-78a4-4f27-8f1f-49f9fa23dcb5" testId="6d6b59ee-5d74-142f-bd8f-809176c7d9fc" testName="ManualStudio.Tests.ArchitectureTests.Project_dependency_graph_has_no_cycles" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0036174" startTime="2026-11-02T23:03:50.3220817-08:00" endTime="2026-11-02T23:03:50.3221821-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="1864c3f3-78a4-4f27-8f1f-49f9fa23dcb5" />
+    <UnitTestResult executionId="c5bb20ce-7d87-4c6e-9a7a-b6ec286e8b8a" testId="1ac89d1b-4604-7ec8-f93a-6c3fad1c59de" testName="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;knowledge-approval.valid.json&quot;, kind: KnowledgeApproval, expectedValid: True)" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0038230" startTime="2026-11-02T23:03:50.7395033-08:00" endTime="2026-11-02T23:03:50.7395614-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c5bb20ce-7d87-4c6e-9a7a-b6ec286e8b8a" />
+    <UnitTestResult executionId="761cdba7-a309-4db5-bbcb-4b2cc591495c" testId="7c1d1470-68bf-5e2f-7f3f-74604ef3c440" testName="ManualStudio.Tests.AutomationContractTests.Canonical_hash_preserves_array_order_and_changes_with_semantic_fields" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0045385" startTime="2026-11-02T23:03:50.4121099-08:00" endTime="2026-11-02T23:03:50.4164042-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="761cdba7-a309-4db5-bbcb-4b2cc591495c" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;review-approval.wrong-subject.invalid.json&quot;, kind: ReviewApproval, expectedValid: False)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="0e949886-9b7c-799a-ecf2-2c7c2b8f0a06">
+      <Execution id="9e29da0b-f0c3-4470-9f48-2d6c9a0490d5" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;publication-manifest.valid.json&quot;, kind: PublicationManifest, expectedValid: True)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="bbc0ddd5-4b1d-ac26-1a17-2fb760fcb67c">
+      <Execution id="42306b87-fa34-4de7-aa2d-1a0fb53a24b8" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Node_identity_reuses_keys_only_for_same_path_and_fingerprint" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="e8fe3636-f9b4-f9a5-56fa-bcf7d9284026">
+      <Execution id="d75be673-ec50-437b-8f8c-3bf4f0df36dd" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Node_identity_reuses_keys_only_for_same_path_and_fingerprint" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;review-approval.valid.json&quot;, kind: ReviewApproval, expectedValid: True)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="8b728bea-7d85-d9a0-c6c1-ca4d134057b8">
+      <Execution id="3ade8e4c-f904-46c4-9cbf-c4564d856c66" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;hmi-proposal.valid.json&quot;, kind: HmiProposal, expectedValid: True)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="bb672a39-04fe-3c10-e94a-bd819153eaf9">
+      <Execution id="89192063-1ea0-43b7-afea-ef6a1c1fb06e" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;provider-capability.valid.json&quot;, kind: ProviderCapability, expectedValid: True)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="8316cf6f-2329-d568-ffda-5d24622698a4">
+      <Execution id="a5287b1e-48d8-42ad-a4c7-048c7921692e" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Canonical_hash_is_independent_of_dictionary_order_and_number_scale" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="277952e8-d82f-e0f0-2b61-46cfad06ff18">
+      <Execution id="b33bf5cd-5424-49d4-b373-693bf8a6b5bf" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Canonical_hash_is_independent_of_dictionary_order_and_number_scale" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;review-artifacts.valid.json&quot;, kind: ReviewArtifacts, expectedValid: True)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="77f3b02b-5c9f-00b0-4aea-888065b108f3">
+      <Execution id="15ab7dcd-db0c-4cdd-a071-7d97b77db2a7" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;hmi-proposal.forged-approval.invalid.json&quot;, kind: HmiProposal, expectedValid: False)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="6e714aab-2916-c402-248a-41bf0eb2a95d">
+      <Execution id="76c15f85-1b34-4897-a38a-a9695aeb93ad" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Canonical_hash_rejects_duplicate_keys_after_normalization" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="dc863a4d-fb78-008f-1eae-62f98f47c20d">
+      <Execution id="d2756498-206d-4a7d-ac76-2884e9b410d4" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Canonical_hash_rejects_duplicate_keys_after_normalization" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ArchitectureTests.Layer_boundaries_are_enforced_by_project_references" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="94bedf02-1c0c-7b55-ee8a-b9a0d1851c60">
+      <Execution id="2e126974-acb2-4546-ad4e-901a699c0c14" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ArchitectureTests" name="Layer_boundaries_are_enforced_by_project_references" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;knowledge-approval.valid.json&quot;, kind: KnowledgeApproval, expectedValid: True)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="1ac89d1b-4604-7ec8-f93a-6c3fad1c59de">
+      <Execution id="c5bb20ce-7d87-4c6e-9a7a-b6ec286e8b8a" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Canonical_hash_uses_nfc_without_trimming_or_case_folding" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="bbe790fc-728b-070b-15e2-d3226390a6bf">
+      <Execution id="59106558-9f9e-44f0-8d5a-493db12b0b28" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Canonical_hash_uses_nfc_without_trimming_or_case_folding" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Node_identity_survives_database_id_rewrite_but_detects_content_change" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="6839ae3f-7caf-ed4a-8cb4-d023985f1643">
+      <Execution id="03f187dd-79e8-4a5e-9ff5-01bf975c762d" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Node_identity_survives_database_id_rewrite_but_detects_content_change" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ArchitectureTests.Project_dependency_graph_has_no_cycles" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="6d6b59ee-5d74-142f-bd8f-809176c7d9fc">
+      <Execution id="1864c3f3-78a4-4f27-8f1f-49f9fa23dcb5" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ArchitectureTests" name="Project_dependency_graph_has_no_cycles" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Schema_rejects_extra_fields_and_unknown_schema_version" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="63a13507-34f9-694f-8abe-73ea9b21af60">
+      <Execution id="1794c150-6343-40ba-9a10-792a138d11df" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Schema_rejects_extra_fields_and_unknown_schema_version" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Handoff_examples_obey_embedded_schemas(file: &quot;hmi-proposal.missing-entry.invalid.json&quot;, kind: HmiProposal, expectedValid: False)" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="a9288f86-116a-6fc2-a60d-3a1b5b7a06bb">
+      <Execution id="ec0917d0-5c0a-4350-9149-a23024ac46f0" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Handoff_examples_obey_embedded_schemas" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationContractTests.Canonical_hash_preserves_array_order_and_changes_with_semantic_fields" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="7c1d1470-68bf-5e2f-7f3f-74604ef3c440">
+      <Execution id="761cdba7-a309-4db5-bbcb-4b2cc591495c" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationContractTests" name="Canonical_hash_preserves_array_order_and_changes_with_semantic_fields" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ArchitectureTests.Contracts_do_not_reference_ai_ui_or_persistence_packages" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="ea064280-81e2-2c95-b55f-f41d601fdef8">
+      <Execution id="747ac5c8-5982-495f-a217-94900196ed89" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ArchitectureTests" name="Contracts_do_not_reference_ai_ui_or_persistence_packages" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ArchitectureTests.Host_only_tools_are_never_read_or_draft_tools" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="f1de460f-ab9e-738c-23c1-c09216890f54">
+      <Execution id="4da08c4b-db34-4a03-b44f-c5f65129561b" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ArchitectureTests" name="Host_only_tools_are_never_read_or_draft_tools" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="bb672a39-04fe-3c10-e94a-bd819153eaf9" executionId="89192063-1ea0-43b7-afea-ef6a1c1fb06e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="0e949886-9b7c-799a-ecf2-2c7c2b8f0a06" executionId="9e29da0b-f0c3-4470-9f48-2d6c9a0490d5" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="bbe790fc-728b-070b-15e2-d3226390a6bf" executionId="59106558-9f9e-44f0-8d5a-493db12b0b28" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="6e714aab-2916-c402-248a-41bf0eb2a95d" executionId="76c15f85-1b34-4897-a38a-a9695aeb93ad" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="63a13507-34f9-694f-8abe-73ea9b21af60" executionId="1794c150-6343-40ba-9a10-792a138d11df" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="bbc0ddd5-4b1d-ac26-1a17-2fb760fcb67c" executionId="42306b87-fa34-4de7-aa2d-1a0fb53a24b8" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="6839ae3f-7caf-ed4a-8cb4-d023985f1643" executionId="03f187dd-79e8-4a5e-9ff5-01bf975c762d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="f1de460f-ab9e-738c-23c1-c09216890f54" executionId="4da08c4b-db34-4a03-b44f-c5f65129561b" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="277952e8-d82f-e0f0-2b61-46cfad06ff18" executionId="b33bf5cd-5424-49d4-b373-693bf8a6b5bf" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="8316cf6f-2329-d568-ffda-5d24622698a4" executionId="a5287b1e-48d8-42ad-a4c7-048c7921692e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="8b728bea-7d85-d9a0-c6c1-ca4d134057b8" executionId="3ade8e4c-f904-46c4-9cbf-c4564d856c66" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="77f3b02b-5c9f-00b0-4aea-888065b108f3" executionId="15ab7dcd-db0c-4cdd-a071-7d97b77db2a7" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="94bedf02-1c0c-7b55-ee8a-b9a0d1851c60" executionId="2e126974-acb2-4546-ad4e-901a699c0c14" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="dc863a4d-fb78-008f-1eae-62f98f47c20d" executionId="d2756498-206d-4a7d-ac76-2884e9b410d4" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="a9288f86-116a-6fc2-a60d-3a1b5b7a06bb" executionId="ec0917d0-5c0a-4350-9149-a23024ac46f0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="e8fe3636-f9b4-f9a5-56fa-bcf7d9284026" executionId="d75be673-ec50-437b-8f8c-3bf4f0df36dd" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="ea064280-81e2-2c95-b55f-f41d601fdef8" executionId="747ac5c8-5982-495f-a217-94900196ed89" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="6d6b59ee-5d74-142f-bd8f-809176c7d9fc" executionId="1864c3f3-78a4-4f27-8f1f-49f9fa23dcb5" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1ac89d1b-4604-7ec8-f93a-6c3fad1c59de" executionId="c5bb20ce-7d87-4c6e-9a7a-b6ec286e8b8a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="7c1d1470-68bf-5e2f-7f3f-74604ef3c440" executionId="761cdba7-a309-4db5-bbcb-4b2cc591495c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="列表中未列出的结果" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="所有已加载的结果" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="20" executed="20" passed="20" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.4+50e68bbb8b (64-bit .NET 10.0.14)&#xD;
+[xUnit.net 00:00:00.12]   Discovering: ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.23]   Discovered:  ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.26]   Starting:    ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.79]   Finished:    ManualStudio.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

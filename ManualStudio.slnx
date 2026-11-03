@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ManualStudio.AI/ManualStudio.AI.csproj" />
+    <Project Path="src/ManualStudio.Assembly/ManualStudio.Assembly.csproj" />
+    <Project Path="src/ManualStudio.Automation/ManualStudio.Automation.csproj" />
+    <Project Path="src/ManualStudio.Automation.Contracts/ManualStudio.Automation.Contracts.csproj" />
+    <Project Path="src/ManualStudio.Capture/ManualStudio.Capture.csproj" />
+    <Project Path="src/ManualStudio.Core/ManualStudio.Core.csproj" />
+    <Project Path="src/ManualStudio.Data/ManualStudio.Data.csproj" />
+    <Project Path="src/ManualStudio.Desktop/ManualStudio.Desktop.csproj" />
+    <Project Path="src/ManualStudio.Export/ManualStudio.Export.csproj" />
+    <Project Path="src/ManualStudio.Import/ManualStudio.Import.csproj" />
+    <Project Path="src/ManualStudio.Language/ManualStudio.Language.csproj" />
+    <Project Path="src/ManualStudio.Ocr/ManualStudio.Ocr.csproj" />
+    <Project Path="src/ManualStudio.Review/ManualStudio.Review.csproj" />
+    <Project Path="src/ManualStudio.Translation/ManualStudio.Translation.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ManualStudio.Tests/ManualStudio.Tests.csproj" />
+  </Folder>
+</Solution>

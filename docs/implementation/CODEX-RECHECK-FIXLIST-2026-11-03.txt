@@ -1,0 +1,138 @@
+操作手册项目修复复核清单 — 2026-11-03
+项目：D:\Temp\操作手册
+范围：请以当前源码为准；保留已修好的原始场景。不要将本报告的隔离探针结果视为生产或 Word 视觉验收。
+
+结论：本轮修复有效，上次8组原始复现均修正或拦截；仍未完成全部契约，尤其没有真正接通AI起草/补译与Review后可靠交付。
+构建：0警告、0错误。常规测试296通过；另一次真实资料补测2通过，不能简单相加为独立用例总数。
+
+建议顺序：
+1. R02/R03/R04/R07：先保证交付字节、来源版本和释义/元件实例正确。
+2. R05/R06/R08：打通拒绝、修改、重写、待确认的集中Review闭环。
+3. R01/R13：接入真正AI业务执行与恢复机制，避免只有阶段名称和哈希图。
+4. R09/R10/R11/R12：补齐恢复完整性、事实冲突和知识来源范围。
+
+[R01] P1 新流程仍未调用模型进行起草或补译
+证据级别：Static
+位置：src/ManualStudio.Data/Automation/AutomationRuntime.cs:297
+问题：DraftContentAsync只统计现有草稿节点/内容块，TranslateAsync只读取翻译记忆；运行时没有IAgentRuntime/IChatClient依赖。Framework图在业务步骤前执行的是哈希函数，不是这些业务步骤。
+影响：界面仍称AI生成，但缺失章节、说明或译文不会由Agent生成。配置好接口也不能使当前调用链自动产生这些内容。
+修复与验收方向：把模型、工具和输出校验接入实际阶段；用可计数provider spy证明调用及输出真的写入新草稿。未执行的能力明确显示不可用。
+
+[R02] P1 实时变量更新能放行仍缺值的旧 Word
+证据级别：Reproduced
+位置：src/ManualStudio.Data/Publication/ReviewPublicationService.cs:487
+问题：准备包的DOCX已经冻结，但批准时用实时Machine/设置/译文重新计算ReleaseGate，未证明本次检查结果对应已准备字节。
+已观察：准备包有variable.missing；之后补机型变量但不重建Word，发布返回成功，交付文件仍含【待填：MISSING_VARIABLE】。
+修复与验收方向：门禁与渲染输入、字节绑定到同一不可变快照；影响渲染的数据变化时使包过期并重新生成。
+复现入口：out/codex-ai-review-probes/Program.cs → live_variable_unlocks_old_word
+
+[R03] P1 来源变化后旧审核包仍可发布
+证据级别：Reproduced
+位置：src/ManualStudio.Data/Publication/ReviewPublicationService.cs:434
+问题：只检查当前草稿头，未比较任务当前SourceSetHash/来源修订集合与草稿固定输入。
+已观察：新增来源后SourceSetHash已改变，未Build第二草稿，旧包仍发布成功。
+修复与验收方向：准备、视觉确认、最终应用均核对固定输入/来源/base版本；来源变化触发相关包Stale。
+复现入口：out/codex-ai-review-probes/Program.cs → source_changed_without_rebuilding
+
+[R04] P1 一个元件实例的修改会影响另一节点；重复画面还可能写库失败
+证据级别：Reproduced
+位置：src/ManualStudio.Data/Automation/DraftBuildService.cs:218
+问题：说明修改字典只按ElementId索引，忽略已经解析出的NodeKey/BlockId；绑定唯一约束也只有DraftRevisionId+ElementId。库模块重复引用会共享这些内容GUID。
+已观察：只编辑1个operation，两个节点的说明都变为ONLY_FIRST_NODE_SHOULD_CHANGE；两次引用同一空说明画面时还触发ElementKnowledgeBindings唯一约束异常。
+修复与验收方向：用(DraftRevisionId,NodeKey,BlockId,ElementId)定位实例、存绑定和应用操作；迁移唯一索引并覆盖重复引用/拷贝覆盖场景。
+复现入口：out/codex-ai-review-probes/Program.cs → same_element_id_cross_node_edit / duplicate_screen_module_build
+
+[R05] P1 低风险拒绝或编辑后，界面无法应用决定
+证据级别：Reproduced
+位置：src/ManualStudio.Desktop/ViewModels/ReviewWorkspaceViewModel.cs:34
+问题：CanApplyDecisions根据是否存在高风险项判断，未根据Rejected/AcceptedEdited未应用决定判断。
+已观察：operationWasLowRisk=true，已记录Rejected，但applyButtonEnabled=false。后端同时禁止未应用决定发布。
+修复与验收方向：由服务返回需要物化的决定状态，或按实际操作状态计算；新增点击Reject/Edit→Apply→新包→发布的UI全流程测试。
+复现入口：out/codex-ai-review-probes/Program.cs → low_risk_reject_apply_button
+
+[R06] P1 请求重写只作废旧包，没有启动下一轮
+证据级别：Reproduced
+位置：src/ManualStudio.Data/Publication/ReviewPublicationService.cs:398
+问题：RequestRevision只MarkStale并记事件，返回旧RunHandle；任务仍AwaitingReview，StartFirstRun不接受该状态。
+已观察：rewriteAccepted=true，但任务仍AwaitingReview，restartAccepted=false，旧包已经过期。
+修复与验收方向：在同一命令中建立合法的新generation/运行并带入修改要求，或转为明确可恢复状态；UI进入新任务进度，不停在过期包。
+复现入口：out/codex-ai-review-probes/Program.cs → rewrite_request_cannot_restart
+
+[R07] P1 机构专属释义仍可能被旧路径当通用说明
+证据级别：Reproduced
+位置：src/ManualStudio.Data/Services/LabelService.cs:43
+问题：ReleaseMatcher过滤所有带context项后若为空，会回退到扁平兼容表；该表里的首个context投影没有匹配约束。
+已观察：请求手臂機構的JOG+，新版catalog返回NoMatch，但旧LabelMatcher返回了右列横移伺服说明。
+修复与验收方向：活动权威存在时不得回退到无范围投影；给OCR/填说明入口传完整context并直接使用统一resolver。
+复现入口：out/codex-ai-review-probes/Program.cs → context_only_release_falls_back_to_unscoped_label
+
+[R08] P2 待确认项接受后仍卡住，编辑ResolveIssue也未实现
+证据级别：Reproduced + Static
+位置：src/ManualStudio.Data/Publication/ReleaseGate.cs:76
+问题：DraftValidator和ManualRenderer对同一pending生成不同文本/身份；确认匹配依赖NodeKey或完整消息文本。ResolveIssue的AcceptEdited又不在真正内容操作列表中。
+已观察：逐项Accept并给出理由后仍review.blocked；operation是简体提示，剩余门禁是另一条繁体提示。本轮没有证实普通Accept可直接放行pending。
+修复与验收方向：使用稳定IssueId并统一确认身份；确认/编辑产生明确内容修订及新字节，保留原正式门禁，不靠翻译后的提示文本比较。
+复现入口：out/codex-ai-review-probes/Program.cs → pending_plain_accept
+
+[R09] P2 自动备份恢复只核对引用存在，不核对字节
+证据级别：Reproduced
+位置：src/ManualStudio.Data/BackupManifestRestore.cs:235
+问题：DB-only恢复预检SourceBlob/staged DOCX等主要使用File.Exists或hash文件名匹配，没有计算实际SHA-256。
+已观察：保留路径但追加改坏已准备DOCX，恢复仍成功；文件hash与批准hash不同。
+修复与验收方向：按恢复数据库中的引用逐文件检查实际长度/hash，坏引用在数据库切换前拒绝；完整恢复也做同样的引用闭环验证。
+复现入口：out/codex-ai-review-probes/Program.cs → database_only_restore_accepts_corrupted_bytes
+
+[R10] P2 电压抽取受中文相邻字符影响，冲突进入Review前又被整轮拒绝
+证据级别：Reproduced
+位置：src/ManualStudio.Automation.Contracts/Stages/EvidencePipeline.cs:223
+问题：正则V后使用Unicode词边界，使AC220V电源中的220漏识别。两值被识别时ResolveProfile又直接Failed，无法留给统一Review。
+已观察：两行含220/380但V紧接中文时profile facts=1且无冲突；加分隔空白后任务Failed、停ResolveProfile且草稿数0。
+修复与验收方向：按工业数值/单位边界抽取，补中文紧邻回归；可审查冲突应进入隔离草稿/集中Review或WaitingForInput，继续无依赖章节。
+复现入口：out/codex-ai-review-probes/Program.cs → voltage_regex_misses_adjacent_chinese / voltage_conflict_never_reaches_review
+
+[R11] P2 知识决定回读未按当前来源收敛，可能夹带其他任务的发布项
+证据级别：Static
+位置：src/ManualStudio.Desktop/ViewModels/KnowledgeSourceViewModel.cs:192
+问题：分组列表有来源过滤，但决定回读只使用publishableOnly=true，随后将全局_decisionIds全部准备/批准/发布；没有明确跨来源选择。
+修复与验收方向：决定关联SourceRevision/ImportRun，按选定来源查询；跨来源发布需显式选择和范围汇总，不从全局待发布集合隐式取值。
+
+[R12] P2 共享候选来源关系、批审与定位仍未完整
+证据级别：Static
+位置：src/ManualStudio.Data/Knowledge/KnowledgeImportService.cs:143
+问题：共享fingerprint仍通过单一ImportRunId重指；两来源共有定义时更新一侧会错标。Split/Merge只是明确拒绝，仍没有批量等价审核；表格文字逐cell证据和OLE遗漏标记也未完整。
+修复与验收方向：建立候选↔来源多对多；覆盖两来源增量；实现或明确保留未完成的批审能力，并完善cell/OLE完整性。
+
+[R13] P2 长任务与业务检查点恢复仍未闭环
+证据级别：Static
+位置：src/ManualStudio.Automation/Runtime/FrameworkWorkflowAdapter.cs:139
+问题：Framework图只处理哈希，与业务foreach分离；租约没有步骤执行中heartbeat，预取消在try外；provider只有一项Live能力仍可能激活。
+修复与验收方向：把业务执行器接入真正workflow或明确以应用账本为唯一恢复机制；补长步骤续租、取消和按功能校验必需能力的测试。
+
+已修复保护：
+1. 装配/解析失败不再伪装成功送审。
+2. 含缺值/待确认的原始场景被拦截。
+3. 拒绝决定未应用时不能直接发布。
+4. 先完成审核再填写视觉确认已可执行。
+5. 新草稿产生后，旧审核包不能发布。
+6. 数据库自动备份恢复保留现有 workflow 文件。
+7. 增量发布保留旧条目，固定旧知识版本查询有效。
+8. 篡改 staging snapshot.json 不再污染正式历史。
+
+必要验收：
+- 保持现有常规测试与原始8个复现保护通过。
+- 为每个运行复现增加独立的语义断言，避免只检查状态码。
+- 用受控模型替身验证调用计数、输入证据、输出落稿、失败/重试；真实提供商单独验证，不能用替身代替连通性证据。
+- 审核后的内容、渲染输入、门禁结果、交付文件hash必须绑定同一不可变版本。
+- 同一模块多次引用、跨机构同名元件、两来源共享候选要作为验收场景。
+- Review 中拒绝/修改/重写均应产生合法的下一状态；不能要求用户绕到旧流程手动补救。
+- 真实手册Word打开与分页、表格、图片、字体、术语正确性另做人工视觉验收；本轮没有完成这一项。
+
+证据文件：
+docs/implementation/CODEX-RECHECK-2026-11-03.html
+docs/implementation/CODEX-RECHECK-2026-11-03.json
+out/codex-ai-review-probes/observations-20261103.json
+out/test-results/codex-recheck-20261103-local.trx
+out/test-results/codex-recheck-20261103-real-samples.trx
+
+本次审查未修改产品源码，未调用真实AI，未改正式业务库和原始资料。
+

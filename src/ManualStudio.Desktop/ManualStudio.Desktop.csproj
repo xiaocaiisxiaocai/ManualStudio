@@ -1,0 +1,58 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ManualStudio</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- PaddleOCR ships Windows x64 natives only; skipping other platforms' native libraries saves ~500 MB. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <!-- Precompiled release package: warm start about 3.5 s instead of 7 s, for ~70 MB more. -->
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+    <!-- The builtin library is imported into an empty database on first start. -->
+    <Content Include="..\..\data\seed\**\*" LinkBase="seed" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Leave out of the release package: native debug symbols (~100 MB) and OpenCV's video plugin (OCR reads still images only). -->
+  <Target Name="TrimPublishFiles" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb' or $([System.String]::Copy('%(Filename)').StartsWith('opencv_videoio_ffmpeg'))" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.4" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ManualStudio.Core\ManualStudio.Core.csproj" />
+    <ProjectReference Include="..\ManualStudio.Assembly\ManualStudio.Assembly.csproj" />
+    <ProjectReference Include="..\ManualStudio.Export\ManualStudio.Export.csproj" />
+    <ProjectReference Include="..\ManualStudio.Data\ManualStudio.Data.csproj" />
+    <ProjectReference Include="..\ManualStudio.Language\ManualStudio.Language.csproj" />
+    <ProjectReference Include="..\ManualStudio.Review\ManualStudio.Review.csproj" />
+    <ProjectReference Include="..\ManualStudio.Ocr\ManualStudio.Ocr.csproj" />
+    <ProjectReference Include="..\ManualStudio.Import\ManualStudio.Import.csproj" />
+    <ProjectReference Include="..\ManualStudio.Translation\ManualStudio.Translation.csproj" />
+    <ProjectReference Include="..\ManualStudio.AI\ManualStudio.AI.csproj" />
+    <ProjectReference Include="..\ManualStudio.Capture\ManualStudio.Capture.csproj" />
+    <ProjectReference Include="..\ManualStudio.Automation\ManualStudio.Automation.csproj" />
+    <ProjectReference Include="..\ManualStudio.Automation.Contracts\ManualStudio.Automation.Contracts.csproj" />
+  </ItemGroup>
+</Project>

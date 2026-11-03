@@ -1,0 +1,171 @@
+{
+  "series": [
+    "TRAY收放板機"
+  ],
+  "settings": {
+    "var.公司名稱": "迅得機械（東莞）有限公司",
+    "var.公司地址": "廣東省東莞市東部工業園常平園區第三工業小區",
+    "var.公司電話": "+86-769-83552928",
+    "var.公司傳真": "+86-769-83557087",
+    "var.公司郵箱": "SALES@Sac-Symtek.com",
+    "export.logo": "builtin-logo-saa.png"
+  },
+  "machines": [
+    {
+      "code": "CSZR-103C",
+      "name": "TRAY式雙工位收放板機",
+      "series": "TRAY收放板機",
+      "variables": {
+        "電源": "3相 380V 50Hz",
+        "氣壓": "0.6 MPa",
+        "PLC型號": "三菱 FX5U-80MT/ES",
+        "伺服型號": "匯川 SV630P"
+      },
+      "features": [
+        "Robot",
+        "匯川伺服",
+        "讀碼",
+        "除靜電",
+        "拍板"
+      ],
+      "mechanisms": [
+        "機架機構",
+        "Tray 入出機構（空＋滿）",
+        "Tray 升降機構（空＋滿）",
+        "組合輸送機構",
+        "四軸手臂取 TRAY 機構",
+        "Tray 取放機構",
+        "板件輸送機構",
+        "定位機構",
+        "NG 暫存機構",
+        "板件讀碼機構",
+        "空壓機構"
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "name": "標準操作說明書",
+      "description": "依 CSZR-103C 手冊整理的標準章節結構。",
+      "nodes": [
+        {
+          "kind": "Module",
+          "moduleKey": "front.about",
+          "numbered": false
+        },
+        {
+          "kind": "Chapter",
+          "title": "安全與預防",
+          "children": [
+            {
+              "kind": "Module",
+              "moduleKey": "safety.basic"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "safety.system"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "safety.touchscreen"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "spec.basic"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "terms.definitions"
+            }
+          ]
+        },
+        {
+          "kind": "Chapter",
+          "title": "動作概述",
+          "children": [
+            {
+              "kind": "Module",
+              "moduleKey": "motion.flow"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "motion.description"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "operation.precautions"
+            }
+          ]
+        },
+        {
+          "kind": "Chapter",
+          "title": "人機介面操作說明",
+          "children": [
+            {
+              "kind": "Module",
+              "moduleKey": "hmi.switching"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "hmi.overview"
+            },
+            {
+              "kind": "Slot",
+              "slotType": "Screen"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "hmi.alarm-history"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "hmi.io-monitor"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "hmi.service-info"
+            }
+          ]
+        },
+        {
+          "kind": "Chapter",
+          "title": "故障訊息及排除方法",
+          "children": [
+            {
+              "kind": "Module",
+              "moduleKey": "fault.messages"
+            },
+            {
+              "kind": "Module",
+              "moduleKey": "fault.signal-light"
+            },
+            {
+              "kind": "Slot",
+              "slotType": "VendorDoc"
+            }
+          ]
+        },
+        {
+          "kind": "Chapter",
+          "title": "維護與保養",
+          "children": [
+            {
+              "kind": "Module",
+              "moduleKey": "maintenance.general"
+            }
+          ]
+        },
+        {
+          "kind": "Chapter",
+          "title": "耗材清單",
+          "children": [
+            {
+              "kind": "Slot",
+              "slotType": "Bom"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:content="using:ManualStudio.Core.Content"
+             xmlns:local="using:ManualStudio.Desktop"
+             x:Class="ManualStudio.Desktop.Views.BlocksPreview"
+             x:DataType="x:Object">
+    <!-- Read-only rendering of a list of blocks (DataContext = the blocks). -->
+    <ItemsControl ItemsSource="{Binding}">
+        <ItemsControl.DataTemplates>
+            <DataTemplate DataType="content:ParagraphBlock">
+                <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,2" />
+            </DataTemplate>
+            <DataTemplate DataType="content:SubheadingBlock">
+                <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Margin="0,6,0,2" TextWrapping="Wrap" />
+            </DataTemplate>
+            <DataTemplate DataType="content:ListBlock">
+                <ItemsControl ItemsSource="{Binding Items}" Margin="12,2,0,2">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding Converter={x:Static local:Converters.Bullet}}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </DataTemplate>
+            <DataTemplate DataType="content:TableBlock">
+                <Border BorderBrush="#D1D5DB" BorderThickness="1" Padding="6" Margin="0,4">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Header, Converter={x:Static local:Converters.JoinCells}}" FontWeight="SemiBold" />
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:Object">
+                                    <TextBlock Text="{Binding Converter={x:Static local:Converters.JoinCells}}" TextWrapping="Wrap" FontSize="12" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+            <DataTemplate DataType="content:ImageBlock">
+                <StackPanel Margin="0,4">
+                    <Image Source="{Binding Asset, Converter={x:Static local:Converters.AssetBitmap}}" MaxHeight="360"
+                           HorizontalAlignment="Left" Stretch="Uniform" />
+                    <TextBlock Text="{Binding Caption}" Classes="muted" FontSize="12" />
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate DataType="content:NoticeBlock">
+                <Border Background="{Binding Level, Converter={x:Static local:Converters.NoticeBackground}}" Padding="8" Margin="0,4" CornerRadius="3">
+                    <TextBlock TextWrapping="Wrap">
+                        <Run Text="{Binding Level, Converter={x:Static local:Converters.NoticeLabel}}" FontWeight="SemiBold" />
+                        <Run Text="  " />
+                        <Run Text="{Binding Text}" />
+                    </TextBlock>
+                </Border>
+            </DataTemplate>
+            <DataTemplate DataType="content:ScreenBlock">
+                <StackPanel Margin="0,4" Spacing="4">
+                    <Image Source="{Binding Asset, Converter={x:Static local:Converters.AssetBitmap}}" MaxHeight="400"
+                           HorizontalAlignment="Left" Stretch="Uniform" />
+                    <TextBlock Text="{Binding Caption}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding Elements}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="content:ScreenElement">
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,1">
+                                    <Run Text="{Binding Group}" Foreground="#6B7280" />
+                                    <Run Text="{Binding Label}" FontWeight="SemiBold" />
+                                    <Run Text="：" />
+                                    <Run Text="{Binding Description}" />
+                                </TextBlock>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </DataTemplate>
+        </ItemsControl.DataTemplates>
+    </ItemsControl>
+</UserControl>

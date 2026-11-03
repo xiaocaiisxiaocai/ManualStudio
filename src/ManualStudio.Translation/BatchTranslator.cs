@@ -1,0 +1,106 @@
+using ManualStudio.Core.Diagnostics;
+using ManualStudio.Core.Model;
+using Microsoft.Extensions.Logging;
+
+namespace ManualStudio.Translation;
+
+/// <summary>Machine translation service; texts are HTML prepared by <see cref="HtmlProtection"/>.</summary>
+public interface ITranslationProvider
+{
+    string Name { get; }
+
+    Task<IReadOnlyList<string>> TranslateAsync(IReadOnlyList<string> html, string sourceLanguage, string targetLanguage,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>Read and write access to the translation memory.</summary>
+public interface ITranslationMemory
+{
+    TranslationEntry? Get(string source, string language);
+    void Put(string source, string language, string text, TranslationStatus status, string origin);
+}
+
+public enum TranslationRoute
+{
+    /// <summary>Chinese straight to each language.</summary>
+    Direct,
+
+    /// <summary>Chinese to English, then English to Thai and Vietnamese; English can be reviewed in-house first.</summary>
+    EnglishPivot,
+}
+
+public sealed record TranslationProgress(string Language, int Done, int Total);
+
+public sealed record BatchResult(IReadOnlyDictionary<string, int> Translated, int Characters);
+
+/// <summary>
+/// Translates the source texts that have no translation yet. Existing translations (draft or reviewed) are never overwritten,
+/// so every sentence is sent once and human edits survive re-runs.
+/// </summary>
+public sealed class BatchTranslator(ITranslationProvider provider, ITranslationMemory memory, IReadOnlyList<Term> terms)
+{
+    private const int MaxSegmentsPerRequest = 100;
+    private const int MaxCharactersPerRequest = 20_000;
+
+    public async Task<BatchResult> TranslateMissingAsync(IReadOnlyList<string> sources, IReadOnlyList<string> languages,
+        TranslationRoute route, IProgress<TranslationProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var protectedTerms = TermTools.DoNotTranslate(terms);
+        var translated = new Dictionary<string, int>();
+        var characters = 0;
+        var ordered = languages.OrderBy(l => l == ManualLanguages.English ? 0 : 1).ToList();
+        var needEnglishFirst = route == TranslationRoute.EnglishPivot && ordered.Any(l => l != ManualLanguages.English);
+
+        if (needEnglishFirst && !ordered.Contains(ManualLanguages.English))
+            ordered.Insert(0, ManualLanguages.English);
+
+        foreach (var language in ordered)
+        {
+            var missing = sources.Distinct().Where(s => memory.Get(s, language) is null).ToList();
+            var viaEnglish = route == TranslationRoute.EnglishPivot && language != ManualLanguages.English;
+            var pending = missing.Select(s => (Source: s, Input: viaEnglish ? memory.Get(s, ManualLanguages.English)?.Text : s))
+                .Where(p => p.Input is not null)
+                .ToList();
+            var done = 0;
+            progress?.Report(new TranslationProgress(language, 0, pending.Count));
+
+            foreach (var chunk in Chunks(pending.Select(p => (p.Source, Html: HtmlProtection.ToHtml(p.Input!, protectedTerms))).ToList()))
+            {
+                var results = await provider.TranslateAsync(chunk.Select(c => c.Html).ToList(),
+                    viaEnglish ? ManualLanguages.English : ManualLanguages.Source, language, cancellationToken);
+                if (results.Count != chunk.Count)
+                    throw new InvalidOperationException($"{provider.Name} 返回了 {results.Count} 条译文，应为 {chunk.Count} 条。");
+                for (var i = 0; i < chunk.Count; i++)
+                    memory.Put(chunk[i].Source, language, HtmlProtection.FromHtml(results[i]), TranslationStatus.Draft,
+                        viaEnglish ? $"{provider.Name}（經英文）" : provider.Name);
+                characters += chunk.Sum(c => c.Html.Length);
+                done += chunk.Count;
+                progress?.Report(new TranslationProgress(language, done, pending.Count));
+            }
+            if (languages.Contains(language))
+                translated[language] = done;
+        }
+        AppLog.For("Translation").LogInformation("机器翻译完成（{Provider}，{Route}）：{Counts}，共 {Characters} 字符", provider.Name, route,
+            string.Join("，", translated.Select(t => $"{t.Key} {t.Value} 句")), characters);
+        return new BatchResult(translated, characters);
+    }
+
+    private static IEnumerable<List<(string Source, string Html)>> Chunks(List<(string Source, string Html)> items)
+    {
+        var chunk = new List<(string, string)>();
+        var size = 0;
+        foreach (var item in items)
+        {
+            if (chunk.Count > 0 && (chunk.Count >= MaxSegmentsPerRequest || size + item.Html.Length > MaxCharactersPerRequest))
+            {
+                yield return chunk;
+                chunk = [];
+                size = 0;
+            }
+            chunk.Add(item);
+            size += item.Html.Length;
+        }
+        if (chunk.Count > 0)
+            yield return chunk;
+    }
+}

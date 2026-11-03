@@ -1,0 +1,159 @@
+应用接口细化草案
+本文件补充主计划。这里的名称全部是拟新增的 ManualStudio 应用契约，不是已存在代码，也不是 Agent Framework SDK 的可编译示例。
+
+1. 公共结果与调用范围
+
+CommandResult<T>：Status, Value?, ErrorCode?, Message?, RetryAfter?, CurrentVersion?, RecoveryReference?。
+Status：Success / AlreadyApplied / Rejected / Conflict / TransientFailure / PermanentFailure / UnknownOutcome / Cancelled。
+查询无记录返回明确NotFound；不可用/OCR失败/AI失败不返回空集合冒充“没有匹配”。
+
+RunScope（宿主建立，不从LLM参数反序列化）：
+WorkPackageId, RunId, RunGeneration, FenceToken, StepId, ActorContext, SourceSetHash, DraftRevisionId, KnowledgeReleaseId, CancellationToken。
+
+ActorContext：Human / Workflow / Migration / Recovery，加本地身份及会话ID。
+单机Author显示名不是防篡改认证。审计记录实际用户上下文与显示名，不宣传企业级不可抵赖；未来企业认证通过独立adapter替换。
+
+2. 工作包应用服务
+
+CreateTask(CreateTaskCommand) -> WorkPackageSummary
+  command：任务名、目标机型ID或目标配置草案、语言、模板选择、OutputRootId、资料策略。
+  不运行模型、不改正式Machine；创建可编辑任务配置。
+
+AddSource(AddSourceCommand) -> SourceRevisionSummary
+  host UI传允许读取的stream与显示名/角色；模型只取得SourceRevisionId。
+  计算hash、暂存、验证后登记；重复内容返回既有引用，添加来源导致相关任务输入修订。
+
+StartTask(JobId, ExpectedRowVersion) -> RunHandle
+PauseTask(RunId, ExpectedFenceToken) -> RunState
+ResumeTask(JobId, ExpectedInputSnapshotHash) -> RunHandle
+CancelTask(JobId, Reason) -> RunState
+GetTaskStatus(JobId) -> TaskStatusDto
+SubscribeTaskEvents(JobId, afterSequence) -> ordered TaskEvent stream
+
+事件序号持久化，可恢复UI订阅；UI重连不能导致重新执行。状态页显示业务阶段/问题/耗时，不直接显示模型工具内部序列。
+
+3. 来源、证据和检索 ports
+
+ISourceStore.StoreAsync(SourceContent, Policy) -> SourceRevisionRef
+ISourceParser.ParseAsync(SourceRevisionRef, ParserOptions) -> ParsedArtifact
+IEvidenceStore.AppendAnalysisAsync(SourceRevisionId, AnalysisVersion, EvidenceItems) -> AnalysisRevisionRef
+IEvidenceRetriever.QueryAsync(EvidenceQuery, RunScope) -> EvidencePacket
+
+EvidenceQuery：任务允许来源ID、事实类型、机型/机构/语言、关键词、可选语义query、结果预算。
+EvidencePacket：Items、ManifestHash、AvailableCoverage、OmittedItems及理由、ConflictRefs、RetrieverVersion。
+模型不能把query的scope扩大到别的客户/任务或全部磁盘。
+
+ParsedArtifact保存正文/表格/图像occurrences和定位。EvidenceItems追加式记录；重新解析同原件创建新AnalysisVersion，不篡改既有定位。
+ClaimExtractor输出 TypedClaim(value, unit, semanticRole, scope, sourceEvidenceIds, method, unresolvedReason)。
+semanticRole显式区分主电源、控制电源、显示数值等；Unknown不能默认当MainsSupply。
+
+4. 知识来源与发布命令
+
+ImportKnowledgeSource(SourceRevisionId, Options) -> KnowledgeImportRun
+GetKnowledgeReviewGroups(Filter, Cursor, PageSize) -> ReviewGroupPage
+ClassifyKnowledgeCandidates(CandidateIds, ExpectedVersions) -> ClassificationBatch
+SubmitKnowledgeDecision(GroupId, ExpectedVersion, Action, ApprovedValue?, Scope?, Reason?) -> KnowledgeCandidateDecisionRef
+PrepareKnowledgeRelease(KnowledgeCandidateDecisionIds, ExpectedActiveReleaseId) -> KnowledgeReleasePreview
+ApproveKnowledgeRelease(PreviewId, PreviewHash, DecisionManifestHash, ExpectedActiveReleaseId, ActorContext) -> KnowledgeReleaseApprovalRef
+PublishKnowledgeRelease(KnowledgeReleaseApprovalId, ExpectedActiveReleaseId) -> KnowledgeReleaseRef
+
+Action包括：LinkExisting、ApproveVariant、ApproveTemplate、AddAlias、SplitVariants、MergeEquivalent、Reject、Defer、Deprecate。
+ApproveTemplate带完整参数定义、必填/默认策略和回填样例。参数为空时不能默默丢掉机构词；不允许靠默认词伪装精确匹配。
+
+LinkExisting不改被链接说明，只增加证据绑定。兼容LabelEntry投影的更新必须与权威发布在同一DB事务中完成。
+知识批准有独立不可变KnowledgeReleaseApproval及撤销记录，不能引用手册ReviewOperationDecision或ManualFinalApproval。高级人工“保存并发布”在同一宿主动作中创建candidate decision、preview及Origin=ManualEdit的知识批准；不得另建隐式批准路径。
+首版知识发布以完整release清单引用immutable revisions，可复用未变revision；无需复制全部说明正文。
+
+5. 释义解析合同
+
+LabelQuery：RawLabel、ElementInstanceId、ScreenInstanceId、MachineLineageSnapshot、ScreenTitle、ModuleKey、Group、MechanismTags、FeatureSet、ExpectedKind、KnowledgeReleaseId。
+ApplicabilityMatch：Yes / No / Unknown。
+Context未知不等于不匹配。如果更具体候选的适用性Unknown，不能随意退回通用条目并标Unique；除非该通用条目显式允许当前未知范围且无动作风险。
+
+LabelResolution：
+- Unique：EntryRevisionId或PatternRevisionId、MatchKind、BoundParameters、Description、EvidenceRefs、适用条件证明。
+- Ambiguous：Candidates、MissingContext、RiskCodes。
+- NoMatch：已检查范围及召回方式，区别于服务故障。
+- Conflict：同级知识冲突/反义风险/版本异常。
+- Unavailable：OCR/索引/提供方不可用；附可用降级结果。
+
+MatchKind：Exact / ApprovedAlias / ApprovedPattern / OcrApproximate / Semantic / AiDraft。
+Unique也不自动等于Approved。Origin/Verification/ReviewRequirement共同决定能否AutoAcceptedForDraft。
+
+方向规则的边界：JOG+不能被误配为JOG-，左右/取放不应因相似度合并。某轴JOG+的真实物理运动如与一般措辞相反，可凭明确证据和人工核实建立限定范围的例外；记录规则裁决，不全局关闭校验，也不把规则当作设备物理真理。
+
+6. 草稿命令
+
+IDraftStore.LoadAsync(DraftRevisionId) -> immutable DraftSnapshot
+IDraftService.AppendProposalAsync(RunScope, ProposalEnvelope) -> DraftRevisionRef
+IDraftService.ApplyUserEditsAsync(DraftRevisionId, ExpectedHash, EditOperations, ActorContext) -> DraftRevisionRef
+IDraftValidator.ValidateAsync(DraftRevisionId, Policy) -> ValidationReport
+IDraftRenderer.RenderAsync(DraftRevisionId, ExportPlan) -> RenderedDocumentSet
+
+ProposalEnvelope：SchemaVersion、InputManifestHash、Stage、Payload、OutputHash、ProviderProfileId、PromptVersion、ToolVersions。
+Proposal不携带有效审批或最终路径权限。具体HMI payload见contracts/hmi-proposal.schema.json。
+保存失败返回明确错误，输入DraftSnapshot不被原地修改。缓存命中只复用相同输入hash/策略/模型或规则版本的成功输出。
+
+ChangeOperation Kind建议：MapModel、SetProfileFact、AddChapter、MoveNode、RemoveNode、UseLibraryModule、CreateLocalModule、ReplaceBlock、FillElementDescription、BindElementKnowledge、AddTranslation、ResolveIssue。
+每种操作有独立typed payload和validator，不以任意JSONPatch/SQL作为模型通用写工具。
+删除/替换人工内容必须展示before/after；节点目标以NodeKey为准，应用前重验BaseManualHash。
+
+7. Runtime与工具接口
+
+IWorkflowEngineAdapter.StartAsync(WorkflowDefinition, RunScope, InputSnapshot) -> WorkflowHandle
+IWorkflowEngineAdapter.ResumeAsync(CheckpointRef, RunScope) -> WorkflowHandle
+IAgentRuntime.InvokeAsync(ModelTurnRequest, ProviderProfile, CancellationToken) -> ModelTurnResult
+IToolDispatcher.ExecuteAsync(ToolRequest, RunScope) -> ToolExecutionResult
+IRunRepository.TryAcquireLeaseAsync(RunId, WorkerId, ExpectedVersion) -> RunLease?
+IRunRepository.TryCommitStepAsync(RunScope, StepOutput, ExpectedInputHash) -> CommandResult
+
+WorkflowDefinition、WorkflowHandle、CheckpointRef是本应用包装；adapter内部才使用核实后的Framework API。
+ModelTurnResult包含终止原因、原输出/校验输出、usage或UsageUnknown、request id、错误类别，区分拒绝、截断、取消和传输失败。
+宿主登记工具Read/DraftWrite/Deterministic/HostOnly等级；模型不提供IdempotencyKey，宿主从业务意图、输入版本、工具和规范参数生成。
+
+8. Review和发布接口
+
+PrepareReviewAsync(DraftRevisionId, ExpectedHash, ExportPlan) -> ReviewPackageRef
+GetReviewPackage(ReviewPackageId) -> ReviewWorkspaceDto
+ReviewOperations(ReviewPackageId, ExpectedHash, Decisions, ActorContext) -> ReviewOperationDecisionRefs + updated ReviewState
+RequestRevision(ReviewPackageId, OperationIds, UserInstruction) -> RunHandle
+RecordVerifiedFact(ReviewPackageId, Fact, Scope, Reason, EvidenceIds) -> HumanVerifiedAssertionRef
+ApproveAndPublishAsync(HostApprovalCommand, ActorContext) -> ManualFinalApprovalRef + PublicationAttemptRef
+GetPublicationStatus(AttemptId) -> PublicationStatusDto
+ReconcilePublicationAsync(AttemptId, ExpectedVersion, RecoveryPolicy) -> PublicationStatusDto
+
+ApproveAndPublish是用户一次点击对应的应用命令。它先验证当前审核包与所有阻断，再持久记录ManualFinalApproval和唯一attempt；UI随后订阅进度，不再向用户逐文件询问。Reject、局部Accept、旧package、已撤销批准均不能建立attempt。
+HostApprovalCommand必须绑定contracts/review-approval.schema.json的字段，ActorContext仍以宿主真实会话为准，不信任客户端自填actorId。
+发布只提升确切已审核字节，Manifest见contracts/publication-manifest.schema.json。
+
+哈希计算顺序：
+1. 每个候选DOCX、页面/QA报告的hash。
+2. contracts/review-artifacts.schema.json 对应的 PreparedArtifactManifestHash（不含批准信息）。
+3. PublicationPlanHash：输出根ID、语言/格式、final relative path、覆盖策略、expectedExistingHash；不含ReviewPackageHash或AttemptId。
+4. ReviewPackageHash：draft/change/evidence/knowledge/validation/PreparedArtifactManifestHash/PublicationPlanHash。
+5. HostApproval与PublicationManifest引用这些既有hash；它们不再反向进入步骤2/3/4。
+stagedRelativePath相对应用数据根，finalRelativePath相对OutputRootId指向的授权根；不能混用。
+ReviewPackage与PublicationAttempt都保存准备清单和发布计划的hash及不可变blob引用。PublicationArtifact区分ApprovedArtifactHash与ExpectedExistingState/ExpectedExistingHash；恢复不能根据现场路径重新推导原授权。
+
+本文件与schema命名对应：review-approval.schema.json仅表示ManualFinalApproval；KnowledgeReleaseApproval按上述专用接口落库。两种批准可在同一审核会话中分别操作，但互不授权。知识发布是独立事务/批次，不默认成为每本手册发布的必经动作。
+
+9. 标准错误码最小集
+
+source.unsupported / source.changed / source.invalid / source.restricted / source.parse-failed
+evidence.missing / evidence.hash-mismatch / evidence.coverage-incomplete / fact.conflict
+knowledge.ambiguous / knowledge.missing-context / knowledge.opposite-risk / knowledge.stale / knowledge.alias-conflict
+provider.authentication / provider.rate-limited / provider.unavailable / provider.capability-unverified
+model.refused / model.incomplete / model.invalid-json / model.invalid-reference / model.literal-changed
+run.lease-lost / run.cancelled / run.budget-exceeded / run.checkpoint-incompatible / run.unknown-outcome
+draft.stale / review.conflict / review.revoked / review.package-mismatch / review.blocked
+publication.path-conflict / publication.artifact-mismatch / publication.db-committed / publication.recovery-required
+backup.incomplete / backup.hash-mismatch / backup.unsupported-version
+
+错误码用于分支，面向用户的Message用简明中文。日志保留脱敏技术详情。不能按字符串包含“失败”来决定重试或是否完成。
+
+10. 接口完成标准
+
+每个写命令都有范围、expected version、幂等或明确重复语义、成功后置条件、失败/取消边界。
+每个异步回调有RunGeneration/FenceToken与输入版本。
+每个查询能区分无数据、歧义、不可用和权限拒绝。
+每个正式输出能追溯到具体Review、Draft、Evidence、KnowledgeRelease与artifact hash。

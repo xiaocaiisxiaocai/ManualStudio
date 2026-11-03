@@ -1,0 +1,116 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:data="using:ManualStudio.Data.Services"
+             x:Class="ManualStudio.Desktop.Views.TranslationView"
+             x:DataType="vm:TranslationViewModel">
+
+    <UserControl.Resources>
+        <!-- One language cell: editable translation, reviewed flag, term warning; background shows the status. -->
+        <DataTemplate x:Key="CellTemplate" x:DataType="vm:TranslationCellViewModel">
+            <Border Background="{Binding Background}" Padding="4,3">
+                <StackPanel Spacing="2">
+                    <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="28" FontSize="12"
+                             Background="Transparent" BorderThickness="0,0,0,1" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <CheckBox IsChecked="{Binding Reviewed}" Content="已审核" FontSize="11" MinHeight="0" Padding="2,0" />
+                        <TextBlock Text="{Binding TermWarning}" FontSize="11" Foreground="#B45309" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TermWarning}" />
+                    </StackPanel>
+                    <SelectableTextBlock Text="{Binding AiNote}" FontSize="11" Foreground="#7C3AED" TextWrapping="Wrap"
+                                         IsVisible="{Binding HasAiNote}" />
+                    <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasSuggestion}">
+                        <TextBlock Text="{Binding SuggestionText}" FontSize="11" Foreground="#6B7280" TextWrapping="Wrap"
+                                   ToolTip.Tip="{Binding SuggestionSource}" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="采用" Command="{Binding UseSuggestionCommand}" Classes="small" Margin="4,0,0,0"
+                                ToolTip.Tip="填入这个译文作为草稿，再按原文的差别修改" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+            <TextBlock Classes="h1" Text="翻译" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="每句只翻译一次：相同的句子在所有手册中共用译文（翻译记忆）。底色：红＝未翻译，黄＝机器翻译草稿／未审核，绿＝已审核。画面文字只翻译「译名」，手册中仍显示屏幕原文。BOM 料号与品名不翻译。" />
+            <Grid ColumnDefinitions="Auto,320,Auto,160,*">
+                <TextBlock Text="手册" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Manuals}" SelectedItem="{Binding SelectedManual}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="data:ManualSummary">
+                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Grid.Column="2" Text="显示" VerticalAlignment="Center" Margin="16,0,8,0" />
+                <ComboBox Grid.Column="3" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" HorizontalAlignment="Stretch" />
+                <TextBox Grid.Column="4" Text="{Binding Search}" PlaceholderText="搜索原文或译文" Margin="12,0,0,0" />
+            </Grid>
+            <WrapPanel>
+                <WrapPanel.Styles>
+                    <Style Selector="Button">
+                        <Setter Property="Margin" Value="0,0,6,4" />
+                    </Style>
+                </WrapPanel.Styles>
+                <Button Content="保存修改" Command="{Binding SaveCommand}" Classes="accent" />
+                <Button Content="机器翻译未译句子（Google）" Command="{Binding MachineTranslateCommand}" IsEnabled="{Binding !IsBusy}" />
+                <Button Content="整份 Word 翻译…" Command="{Binding TranslateDocumentCommand}" IsEnabled="{Binding !IsBusy}"
+                        ToolTip.Tip="选一份 .docx 整份翻译，另存为译文副本：样式、表格、图片、页眉页脚都保留，只替换文字。也可以翻不是本软件导出的 Word。" />
+                <Button Content="AI 检查译文…" Command="{Binding CheckWithAiCommand}" IsEnabled="{Binding !IsBusy}"
+                        ToolTip.Tip="由大模型对照原文检查漏译、误译、数值错误、变量被改动、术语未按术语库" />
+                <Button Content="采用相似句译文" Command="{Binding UseAllSuggestionsCommand}"
+                        ToolTip.Tip="原文改了一点而没有译文的句子，填入最相似句子的译文作为草稿" />
+                <Button Content="当前列表标为已审核…" Command="{Binding MarkReviewedCommand}" />
+                <Button Content="导出审核表（Excel）" Command="{Binding ExportReviewCommand}" />
+                <Button Content="导入审核表" Command="{Binding ImportReviewCommand}" />
+                <Button Content="刷新" Command="{Binding RefreshCommand}" />
+            </WrapPanel>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
+            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                  GridLinesVisibility="All" HeadersVisibility="Column" IsReadOnly="True">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="原文（台灣繁體）" Width="2*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="vm:SegmentRowViewModel">
+                            <StackPanel Margin="6,4" Spacing="2">
+                                <SelectableTextBlock Text="{Binding Source}" TextWrapping="Wrap" FontSize="12" />
+                                <TextBlock FontSize="10" Classes="muted" TextTrimming="CharacterEllipsis">
+                                    <Run Text="{Binding KindLabel}" />
+                                    <Run Text=" · " />
+                                    <Run Text="{Binding Location}" />
+                                </TextBlock>
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="English" Width="2*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="vm:SegmentRowViewModel">
+                            <ContentControl Content="{Binding En}" ContentTemplate="{StaticResource CellTemplate}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="ภาษาไทย" Width="2*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="vm:SegmentRowViewModel">
+                            <ContentControl Content="{Binding Th}" ContentTemplate="{StaticResource CellTemplate}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="Tiếng Việt" Width="2*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="vm:SegmentRowViewModel">
+                            <ContentControl Content="{Binding Vi}" ContentTemplate="{StaticResource CellTemplate}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

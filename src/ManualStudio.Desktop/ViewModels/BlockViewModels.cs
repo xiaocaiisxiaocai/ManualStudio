@@ -1,0 +1,703 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ManualStudio.AI;
+using ManualStudio.Core.Content;
+using ManualStudio.Core.Model;
+using ManualStudio.Core.Text;
+using ManualStudio.Desktop.Services;
+using ManualStudio.Language;
+using ManualStudio.Ocr;
+
+namespace ManualStudio.Desktop.ViewModels;
+
+/// <summary>Editable form of one <see cref="Block"/>. Any property change marks the owning editor dirty.</summary>
+public abstract partial class BlockViewModel : ViewModelBase
+{
+    protected BlockViewModel(ModuleEditorViewModel owner, Block block)
+    {
+        Owner = owner;
+        Id = block.Id;
+        ConditionText = block.Condition?.ToString() ?? "";
+    }
+
+    public ModuleEditorViewModel Owner { get; }
+    public Guid Id { get; }
+    public abstract string Kind { get; }
+
+    [ObservableProperty]
+    public partial string ConditionText { get; set; }
+
+    public Block ToBlock()
+    {
+        var block = Build();
+        block.Id = Id;
+        block.Condition = Condition.Parse(ConditionText);
+        return block;
+    }
+
+    protected abstract Block Build();
+
+    /// <summary>Properties that only describe the editor's view state; changing them must not mark the module dirty.</summary>
+    private static readonly HashSet<string> ViewOnlyProperties =
+        ["Preview", "SelectedElement", "IsRecognizing", "OcrStatus", "HasCandidates", "Summary", "ImageWidth", "ImageHeight", "Located"];
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is null || !ViewOnlyProperties.Contains(e.PropertyName))
+            Owner.MarkDirty();
+    }
+
+    [RelayCommand]
+    private void MoveUp() => Owner.Move(this, -1);
+
+    [RelayCommand]
+    private void MoveDown() => Owner.Move(this, 1);
+
+    [RelayCommand]
+    private void Remove() => Owner.Remove(this);
+
+    public static BlockViewModel From(ModuleEditorViewModel owner, Block block) => block switch
+    {
+        ParagraphBlock b => new ParagraphBlockViewModel(owner, b),
+        SubheadingBlock b => new SubheadingBlockViewModel(owner, b),
+        ListBlock b => new ListBlockViewModel(owner, b),
+        TableBlock b => new TableBlockViewModel(owner, b),
+        ImageBlock b => new ImageBlockViewModel(owner, b),
+        NoticeBlock b => new NoticeBlockViewModel(owner, b),
+        ScreenBlock b => new ScreenBlockViewModel(owner, b),
+        _ => throw new NotSupportedException(block.GetType().Name),
+    };
+
+    protected Bitmap? LoadBitmap(string? asset)
+    {
+        if (!Owner.Services.Assets.Exists(asset))
+            return null;
+        try
+        {
+            return new Bitmap(Owner.Services.Assets.GetPath(asset!));
+        }
+        catch (Exception ex)
+        {
+            UiLog.Failure(ex);
+            return null;
+        }
+    }
+}
+
+public sealed partial class ParagraphBlockViewModel(ModuleEditorViewModel owner, ParagraphBlock block) : BlockViewModel(owner, block)
+{
+    public override string Kind => "段落";
+
+    [ObservableProperty]
+    public partial string Text { get; set; } = block.Text;
+
+    protected override Block Build() => new ParagraphBlock { Text = Text };
+}
+
+public sealed partial class SubheadingBlockViewModel(ModuleEditorViewModel owner, SubheadingBlock block) : BlockViewModel(owner, block)
+{
+    public override string Kind => "小标题";
+
+    [ObservableProperty]
+    public partial string Text { get; set; } = block.Text;
+
+    protected override Block Build() => new SubheadingBlock { Text = Text };
+}
+
+public sealed partial class ListBlockViewModel(ModuleEditorViewModel owner, ListBlock block) : BlockViewModel(owner, block)
+{
+    public override string Kind => "列表";
+
+    [ObservableProperty]
+    public partial bool Ordered { get; set; } = block.Ordered;
+
+    /// <summary>One item per line.</summary>
+    [ObservableProperty]
+    public partial string ItemsText { get; set; } = string.Join(Environment.NewLine, block.Items);
+
+    protected override Block Build() => new ListBlock
+    {
+        Ordered = Ordered,
+        Items = ItemsText.Split('\n').Select(l => l.TrimEnd('\r').Trim()).Where(l => l.Length > 0).ToList(),
+    };
+}
+
+/// <summary>
+/// Tables are edited as text: one row per line, cells separated by <c>|</c> or tabs (so rows pasted from Excel work),
+/// and <c>↵</c> marks a line break inside a cell.
+/// </summary>
+public sealed partial class TableBlockViewModel(ModuleEditorViewModel owner, TableBlock block) : BlockViewModel(owner, block)
+{
+    public const string CellBreak = "↵";
+
+    public override string Kind => "表格";
+
+    [ObservableProperty]
+    public partial string HeaderText { get; set; } = FormatRow(block.Header);
+
+    [ObservableProperty]
+    public partial string RowsText { get; set; } = string.Join(Environment.NewLine, block.Rows.Select(FormatRow));
+
+    [ObservableProperty]
+    public partial string WeightsText { get; set; } = block.ColumnWeights is null ? "" : string.Join(' ', block.ColumnWeights);
+
+    public string Summary => $"{RowsText.Split('\n').Count(l => l.Trim().Length > 0)} 行";
+
+    partial void OnRowsTextChanged(string value) => OnPropertyChanged(nameof(Summary));
+
+    private static string FormatRow(IEnumerable<string> cells) =>
+        string.Join(" | ", cells.Select(c => c.Replace("\r\n", "\n").Replace("\n", CellBreak)));
+
+    private static List<string> ParseRow(string line)
+    {
+        var cells = line.Contains('\t') ? line.Split('\t') : line.Split('|');
+        return cells.Select(c => c.Trim().Replace(CellBreak, "\n")).ToList();
+    }
+
+    protected override Block Build()
+    {
+        var weights = WeightsText.Split([' ', ',', '，'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => int.TryParse(w, out var n) ? n : 0)
+            .ToList();
+        return new TableBlock
+        {
+            Header = HeaderText.Trim().Length == 0 ? [] : ParseRow(HeaderText),
+            Rows = RowsText.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0).Select(ParseRow).ToList(),
+            ColumnWeights = weights.Count > 0 ? weights : null,
+        };
+    }
+}
+
+public sealed partial class ImageBlockViewModel : BlockViewModel
+{
+    public ImageBlockViewModel(ModuleEditorViewModel owner, ImageBlock block) : base(owner, block)
+    {
+        Asset = block.Asset;
+        Caption = block.Caption ?? "";
+        WidthPercent = block.WidthPercent;
+        Preview = LoadBitmap(Asset);
+    }
+
+    public override string Kind => "图片";
+
+    [ObservableProperty]
+    public partial string Asset { get; set; }
+
+    [ObservableProperty]
+    public partial string Caption { get; set; }
+
+    [ObservableProperty]
+    public partial int WidthPercent { get; set; }
+
+    [ObservableProperty]
+    public partial Bitmap? Preview { get; set; }
+
+    [RelayCommand]
+    private async Task ChangeImage()
+    {
+        if (await Owner.Services.Dialogs.PickImageAsync() is not { } path)
+            return;
+        Asset = Owner.Services.Assets.Import(path);
+        Preview = LoadBitmap(Asset);
+    }
+
+    protected override Block Build() => new ImageBlock
+    {
+        Asset = Asset,
+        Caption = string.IsNullOrWhiteSpace(Caption) ? null : Caption,
+        WidthPercent = Math.Clamp(WidthPercent, 10, 100),
+    };
+}
+
+public sealed partial class NoticeBlockViewModel : BlockViewModel
+{
+    public NoticeBlockViewModel(ModuleEditorViewModel owner, NoticeBlock block) : base(owner, block)
+    {
+        Text = block.Text;
+        Level = Labels.NoticeLevels.First(c => (NoticeLevel)c.Value == block.Level);
+    }
+
+    public override string Kind => "提示框";
+    public IReadOnlyList<Choice> Levels => Labels.NoticeLevels;
+
+    [ObservableProperty]
+    public partial Choice Level { get; set; }
+
+    [ObservableProperty]
+    public partial string Text { get; set; }
+
+    protected override Block Build() => new NoticeBlock { Level = (NoticeLevel)Level.Value, Text = Text };
+}
+
+/// <summary>A numbered marker drawn over the screenshot preview, at the element's recognized position.</summary>
+public sealed record CalloutViewModel(int Number, double Left, double Top);
+
+public sealed partial class OcrCandidateViewModel(OcrCandidate candidate) : ViewModelBase
+{
+    public OcrCandidate Candidate { get; } = candidate;
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; } = candidate.Recommended;
+
+    [ObservableProperty]
+    public partial string Label { get; set; } = candidate.Label;
+
+    public string Description => Candidate.Suggestion?.Description ?? "（释义库与句式模板都没有，需要手写）";
+    public string Source => Candidate.Ignored ? "忽略列表" : Candidate.Suggestion?.SourceText ?? "无";
+}
+
+public sealed partial class ScreenBlockViewModel : BlockViewModel
+{
+    private const double CalloutRadius = 11;
+    private List<OcrText>? _ocrTexts;
+
+    public ScreenBlockViewModel(ModuleEditorViewModel owner, ScreenBlock block) : base(owner, block)
+    {
+        Asset = block.Asset;
+        Caption = block.Caption ?? "";
+        _ocrTexts = block.OcrTexts?.ToList();
+        Preview = LoadBitmap(Asset);
+        foreach (var element in block.Elements)
+            Elements.Add(new ScreenElementViewModel(this, element));
+        Elements.CollectionChanged += (_, _) =>
+        {
+            Owner.MarkDirty();
+            RefreshCallouts();
+        };
+        Candidates.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasCandidates));
+        RefreshCallouts();
+    }
+
+    public override string Kind => "画面";
+
+    [ObservableProperty]
+    public partial string? Asset { get; set; }
+
+    [ObservableProperty]
+    public partial string Caption { get; set; }
+
+    [ObservableProperty]
+    public partial Bitmap? Preview { get; set; }
+
+    [ObservableProperty]
+    public partial ScreenElementViewModel? SelectedElement { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsRecognizing { get; set; }
+
+    [ObservableProperty]
+    public partial string OcrStatus { get; set; } = "";
+
+    public ObservableCollection<ScreenElementViewModel> Elements { get; } = [];
+    public ObservableCollection<CalloutViewModel> Callouts { get; } = [];
+    public ObservableCollection<OcrCandidateViewModel> Candidates { get; } = [];
+    public bool HasCandidates => Candidates.Count > 0;
+    public double ImageWidth => Preview?.PixelSize.Width ?? 800;
+    public double ImageHeight => Preview?.PixelSize.Height ?? 480;
+
+    public string Summary =>
+        $"{Elements.Count} 个元件，{Elements.Count(e => string.IsNullOrWhiteSpace(e.Description))} 个未写说明，{Elements.Count(e => e.Box is not null)} 个已在截图上定位";
+
+    partial void OnPreviewChanged(Bitmap? value)
+    {
+        OnPropertyChanged(nameof(ImageWidth));
+        OnPropertyChanged(nameof(ImageHeight));
+    }
+
+    internal void ElementChanged()
+    {
+        Owner.MarkDirty();
+        OnPropertyChanged(nameof(Summary));
+    }
+
+    internal void RefreshCallouts()
+    {
+        Callouts.Clear();
+        for (var i = 0; i < Elements.Count; i++)
+            if (Elements[i].Box is { } box)
+                Callouts.Add(new CalloutViewModel(i + 1, Math.Max(0, box.X - CalloutRadius), Math.Max(0, box.Y - CalloutRadius)));
+        OnPropertyChanged(nameof(Summary));
+    }
+
+    [RelayCommand]
+    private async Task ChangeImage()
+    {
+        if (await Owner.Services.Dialogs.PickImageAsync() is not { } path)
+            return;
+        Asset = Owner.Services.Assets.Import(path);
+        Preview = LoadBitmap(Asset);
+        // Positions, recognized text and candidates all belong to the old picture.
+        _ocrTexts = null;
+        foreach (var element in Elements)
+            element.Box = null;
+        Candidates.Clear();
+        OcrStatus = "";
+        RefreshCallouts();
+    }
+
+    /// <summary>Runs OCR on the screenshot: existing elements get their positions, new texts are offered as candidates.</summary>
+    [RelayCommand]
+    private async Task Recognize()
+    {
+        var services = Owner.Services;
+        if (!services.Assets.Exists(Asset))
+        {
+            OcrStatus = "请先选择截图。";
+            return;
+        }
+        IsRecognizing = true;
+        OcrStatus = "识别中…（首次需加载模型，约 10–20 秒）";
+        try
+        {
+            // OCR runs for many seconds; the element list can change meanwhile, so remember what it was.
+            var before = Elements.Select(e => e.Id).ToList();
+            var texts = await services.Ocr.RecognizeAsync(services.Assets.GetPath(Asset!));
+            if (!before.SequenceEqual(Elements.Select(e => e.Id)))
+            {
+                OcrStatus = "识别期间元件有增删，本次结果已丢弃，请重新识别。";
+                return;
+            }
+            _ocrTexts = texts.ToList();
+            var current = Elements.Select(e => e.ToElement()).ToList();
+            foreach (var element in current)
+                element.Box = null;
+            var result = ScreenOcrMerger.Merge(current, texts, services.Labels.Matcher(), Owner.Lineage, services.Settings.OcrIgnore());
+            for (var i = 0; i < Elements.Count; i++)
+                Elements[i].Box = result.Elements[i].Box;
+            Candidates.Clear();
+            foreach (var candidate in result.Candidates)
+                Candidates.Add(new OcrCandidateViewModel(candidate));
+            RefreshCallouts();
+            ElementChanged();
+            OcrStatus = $"识别到 {texts.Count} 处文字：{result.Located} 个元件已定位；{result.Candidates.Count(c => !c.Ignored)} 个新文字待确认（已勾选），{result.Candidates.Count(c => c.Ignored)} 个在忽略列表中。";
+        }
+        catch (Exception ex)
+        {
+            UiLog.Failure(ex);
+            OcrStatus = "识别失败：" + ex.Message;
+        }
+        finally
+        {
+            IsRecognizing = false;
+        }
+    }
+
+    [RelayCommand]
+    private void AddCandidates()
+    {
+        foreach (var candidate in Candidates.Where(c => c.IsSelected).ToList())
+        {
+            var element = ScreenOcrMerger.ToElement(candidate.Candidate);
+            element.Label = candidate.Label.Trim();
+            Elements.Add(new ScreenElementViewModel(this, element));
+            Candidates.Remove(candidate);
+        }
+        ElementChanged();
+    }
+
+    /// <summary>Selected texts go to the OCR ignore list so they are never offered again (logo, menu bar…).</summary>
+    [RelayCommand]
+    private void IgnoreCandidates()
+    {
+        var selected = Candidates.Where(c => c.IsSelected).ToList();
+        var settings = Owner.Services.Settings;
+        settings.SetOcrIgnore(settings.OcrIgnore().Concat(selected.Select(c => c.Label)));
+        foreach (var candidate in selected)
+            Candidates.Remove(candidate);
+    }
+
+    [RelayCommand]
+    private void ClearCandidates() => Candidates.Clear();
+
+    /// <summary>Fills empty descriptions from the label library and sentence templates.</summary>
+    [RelayCommand]
+    private void FillDescriptions()
+    {
+        var matcher = Owner.Services.Labels.Matcher();
+        var filled = 0;
+        foreach (var element in Elements.Where(e => string.IsNullOrWhiteSpace(e.Description) && e.Label.Trim().Length > 0))
+        {
+            if (matcher.Suggest(element.Label, element.Group, Owner.Lineage) is not { } suggestion)
+                continue;
+            element.Description = suggestion.Description;
+            if ((ElementKind)element.Kind.Value == ElementKind.Button)
+                element.Kind = Labels.ElementKinds.First(c => (ElementKind)c.Value == suggestion.Kind);
+            if (string.IsNullOrWhiteSpace(element.LabelEn) && suggestion.LabelEn is { } english)
+                element.LabelEn = english;
+            filled++;
+        }
+        var missing = Elements.Count(e => string.IsNullOrWhiteSpace(e.Description));
+        OcrStatus = $"已按释义库填写 {filled} 个说明" + (missing > 0 ? $"，还有 {missing} 个需要手写。" : "。");
+    }
+
+    /// <summary>
+    /// Asks the model for descriptions of elements that the label library could not explain. Drafts carry 【待確認】,
+    /// so they are reported before export and cannot be collected into the library until confirmed.
+    /// </summary>
+    [RelayCommand]
+    private async Task DraftDescriptionsWithAi()
+    {
+        var services = Owner.Services;
+        var missing = Elements.Count(e => string.IsNullOrWhiteSpace(e.Description) && e.Label.Trim().Length > 0);
+        if (missing == 0)
+        {
+            OcrStatus = "所有元件都已有说明。";
+            return;
+        }
+        IsRecognizing = true;
+        OcrStatus = $"AI 正在为 {missing} 个元件起草说明…";
+        try
+        {
+            var screen = (ScreenBlock)ToBlock();
+            var title = Caption.Trim().Length > 0 ? Caption.Trim() : Owner.Title;
+            var drafts = await services.Ai.DraftLabelsAsync(Owner.Lineage?.Machine.Id, title, screen);
+            var filled = 0;
+            foreach (var draft in drafts)
+            {
+                if (Elements.FirstOrDefault(e => e.Label.Trim() == draft.Label && string.IsNullOrWhiteSpace(e.Description)) is not { } element)
+                    continue;
+                element.Description = draft.Description;
+                if (draft.Kind is { } kind && (ElementKind)element.Kind.Value == ElementKind.Button)
+                    element.Kind = Labels.ElementKinds.First(c => (ElementKind)c.Value == kind);
+                filled++;
+            }
+            OcrStatus = $"AI 起草了 {filled} 个说明（带【待確認】），请核对后删除标记；{missing - filled} 个未起草。";
+        }
+        catch (Exception ex) when (AiErrors.IsExpected(ex))
+        {
+            UiLog.Failure(ex);
+            OcrStatus = "AI 起草失败：" + AiErrors.Describe(ex);
+        }
+        finally
+        {
+            IsRecognizing = false;
+        }
+    }
+
+    /// <summary>Adds the selected element's explanation to the label library, checking for existing and similar entries first.</summary>
+    [RelayCommand]
+    private async Task CollectSelected()
+    {
+        if (SelectedElement is not { } element || element.Label.Trim().Length == 0 || element.Description.Trim().Length == 0)
+        {
+            OcrStatus = "请先在表格中选中一个写好说明的元件。";
+            return;
+        }
+        if (InlineText.HasPendingMarker(element.Description))
+        {
+            OcrStatus = "说明中还有【待確認】，确认无误并删除标记后才能收录到释义库。";
+            return;
+        }
+        var services = Owner.Services;
+        var dialogs = services.Dialogs;
+        var description = LabelMatcher.Generalize(element.Description.Trim(), element.Group);
+        var lookup = services.Labels.Lookup(element.Label, Owner.Lineage);
+
+        if (lookup.Exact is { } existing)
+        {
+            if (existing.Description == description)
+            {
+                OcrStatus = $"「{element.Label}」已在释义库中，说明相同。";
+                return;
+            }
+            if (!await dialogs.ConfirmAsync("释义库已有此文字", $"「{existing.Label}」现有说明：\n{existing.Description}\n\n改为：\n{description}\n\n旧说明会保留在历史记录中。", "覆盖"))
+                return;
+            existing.Description = description;
+            existing.Kind = (ElementKind)element.Kind.Value;
+            services.Labels.Save(existing, services.Author);
+            OcrStatus = $"已更新释义库「{existing.Label}」。";
+            return;
+        }
+
+        if (lookup.Similar.Count > 0)
+        {
+            var choices = lookup.Similar.Take(3)
+                .Select(s => new Choice($"作为「{s.Label}」的别名（沿用其说明）", s.Id))
+                .Append(new Choice("仍然新增独立条目", 0))
+                .ToList();
+            if (await dialogs.AskAsync("发现相似条目", null, "", $"「{element.Label}」与释义库中的条目很像，可能是同一个按键：", choices) is not { } answer)
+                return;
+            if (answer.Choice is int id && id > 0)
+            {
+                services.Labels.AddAlias(id, element.Label, services.Author);
+                OcrStatus = $"已把「{element.Label}」加为别名。";
+                return;
+            }
+        }
+
+        var scope = await AskScope();
+        if (scope is null)
+            return;
+        services.Labels.Save(new LabelEntry
+        {
+            Label = element.Label.Trim(),
+            LabelEn = string.IsNullOrWhiteSpace(element.LabelEn) ? null : element.LabelEn,
+            Kind = (ElementKind)element.Kind.Value,
+            Description = description,
+            Scope = scope.Value,
+            MachineId = scope == ModuleScope.Machine ? Owner.Lineage?.Machine.Id : null,
+        }, services.Author);
+        OcrStatus = $"已收录「{element.Label}」。";
+    }
+
+    /// <summary>Adds every explained element the library does not know yet; entries that exist or look similar are skipped.</summary>
+    [RelayCommand]
+    private async Task CollectAll()
+    {
+        var services = Owner.Services;
+        var scope = await AskScope();
+        if (scope is null)
+            return;
+        int added = 0, skipped = 0;
+        var pending = Elements.Count(e => InlineText.HasPendingMarker(e.Description));
+        foreach (var element in Elements.Where(e => e.Label.Trim().Length > 0 && e.Description.Trim().Length > 0 && !InlineText.HasPendingMarker(e.Description)))
+        {
+            var lookup = services.Labels.Lookup(element.Label, Owner.Lineage);
+            if (lookup.Exact is not null || lookup.Similar.Count > 0)
+            {
+                skipped++;
+                continue;
+            }
+            services.Labels.Save(new LabelEntry
+            {
+                Label = element.Label.Trim(),
+                LabelEn = string.IsNullOrWhiteSpace(element.LabelEn) ? null : element.LabelEn,
+                Kind = (ElementKind)element.Kind.Value,
+                Description = LabelMatcher.Generalize(element.Description.Trim(), element.Group),
+                Scope = scope.Value,
+                MachineId = scope == ModuleScope.Machine ? Owner.Lineage?.Machine.Id : null,
+            }, services.Author);
+            added++;
+        }
+        OcrStatus = $"已收录 {added} 个新条目；{skipped} 个已存在或有相似条目，未收录（可逐个用「收录所选」处理）"
+            + (pending > 0 ? $"；{pending} 个含【待確認】，确认后再收录。" : "。");
+    }
+
+    private async Task<ModuleScope?> AskScope()
+    {
+        List<Choice> choices = [new Choice("内建（全公司通用）", ModuleScope.Builtin)];
+        if (Owner.Lineage is { } lineage)
+            choices.Add(new Choice($"仅本机型（{lineage.Machine.Code}）", ModuleScope.Machine));
+        var answer = await Owner.Services.Dialogs.AskAsync("收录到释义库", null, "", "适用范围", choices);
+        return answer?.Choice as ModuleScope?;
+    }
+
+    [RelayCommand]
+    private void AddElement()
+    {
+        var index = SelectedElement is null ? Elements.Count : Elements.IndexOf(SelectedElement) + 1;
+        var element = new ScreenElementViewModel(this, new ScreenElement { Group = SelectedElement?.Group });
+        Elements.Insert(index, element);
+        SelectedElement = element;
+        ElementChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveElement()
+    {
+        if (SelectedElement is null)
+            return;
+        var index = Elements.IndexOf(SelectedElement);
+        Elements.Remove(SelectedElement);
+        SelectedElement = Elements.Count == 0 ? null : Elements[Math.Min(index, Elements.Count - 1)];
+        ElementChanged();
+    }
+
+    [RelayCommand]
+    private void MoveElementUp() => MoveElement(-1);
+
+    [RelayCommand]
+    private void MoveElementDown() => MoveElement(1);
+
+    private void MoveElement(int delta)
+    {
+        if (SelectedElement is not { } element)
+            return;
+        var index = Elements.IndexOf(element);
+        var target = index + delta;
+        if (target < 0 || target >= Elements.Count)
+            return;
+        Elements.Move(index, target);
+        SelectedElement = element;
+    }
+
+    protected override Block Build() => new ScreenBlock
+    {
+        Asset = string.IsNullOrWhiteSpace(Asset) ? null : Asset,
+        Caption = string.IsNullOrWhiteSpace(Caption) ? null : Caption,
+        Elements = Elements.Select(e => e.ToElement()).ToList(),
+        OcrTexts = _ocrTexts,
+    };
+}
+
+public sealed partial class ScreenElementViewModel : ViewModelBase
+{
+    private readonly ScreenBlockViewModel _owner;
+    private readonly Guid _id;
+
+    public ScreenElementViewModel(ScreenBlockViewModel owner, ScreenElement element)
+    {
+        _owner = owner;
+        // A new element has no id yet; give it one so elements can be identified while OCR runs.
+        _id = element.Id == Guid.Empty ? Guid.NewGuid() : element.Id;
+        Group = element.Group ?? "";
+        Label = element.Label;
+        LabelEn = element.LabelEn ?? "";
+        Kind = Labels.ElementKinds.First(c => (ElementKind)c.Value == element.Kind);
+        Description = element.Description;
+        Box = element.Box;
+    }
+
+    public IReadOnlyList<Choice> Kinds => Labels.ElementKinds;
+
+    /// <summary>Stable id of the underlying element (used to detect edits while OCR runs).</summary>
+    public Guid Id => _id;
+
+    /// <summary>Position on the screenshot; set by OCR.</summary>
+    [ObservableProperty]
+    public partial PixelBox? Box { get; set; }
+
+    public string Located => Box is null ? "" : "✓";
+
+    partial void OnBoxChanged(PixelBox? value)
+    {
+        OnPropertyChanged(nameof(Located));
+        _owner.RefreshCallouts();
+    }
+
+    [ObservableProperty]
+    public partial string Group { get; set; }
+
+    [ObservableProperty]
+    public partial string Label { get; set; }
+
+    [ObservableProperty]
+    public partial string LabelEn { get; set; }
+
+    [ObservableProperty]
+    public partial Choice Kind { get; set; }
+
+    [ObservableProperty]
+    public partial string Description { get; set; }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        _owner.ElementChanged();
+    }
+
+    public ScreenElement ToElement() => new()
+    {
+        Id = _id,
+        Group = string.IsNullOrWhiteSpace(Group) ? null : Group.Trim(),
+        Label = Label.Trim(),
+        LabelEn = string.IsNullOrWhiteSpace(LabelEn) ? null : LabelEn.Trim(),
+        Kind = (ElementKind)Kind.Value,
+        Description = Description.Trim(),
+        Box = Box,
+    };
+}

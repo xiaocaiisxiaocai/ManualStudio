@@ -1,0 +1,64 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="a66eac1e-bab1-4222-90ba-970ebf67d941" name="SAC@DESKTOP-J0A3S8S 2026-11-02 22:05:36" runUser="DESKTOP-J0A3S8S\SAC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-11-02T22:05:36.8229802-08:00" queuing="2026-11-02T22:05:36.8229807-08:00" start="2026-11-02T22:05:22.6470789-08:00" finish="2026-11-02T22:05:39.2332056-08:00" />
+  <TestSettings name="default" id="4ae9579d-557f-4d7f-a963-55ec5adeb42b">
+    <Deployment runDeploymentRoot="SAC_DESKTOP-J0A3S8S_2026-11-02_22_05_36" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="1c16476d-907c-4764-8bc0-53f947a11c75" testId="074a98cb-adc5-5a07-65e8-31e219ee3bba" testName="ManualStudio.Tests.AutomationStorageTests.Database_rejects_updates_and_deletes_of_append_only_rows" computerName="DESKTOP-J0A3S8S" duration="00:00:00.5247243" startTime="2026-11-02T22:05:37.0952568-08:00" endTime="2026-11-02T22:05:37.6181615-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="1c16476d-907c-4764-8bc0-53f947a11c75" />
+    <UnitTestResult executionId="882d2fb8-ede4-44af-bc18-caa981206d61" testId="def938e0-f316-ab55-ee75-ca6a195ddbfc" testName="ManualStudio.Tests.AutomationStorageTests.Duplicate_revision_numbers_and_stale_start_are_rejected" computerName="DESKTOP-J0A3S8S" duration="00:00:05.8179047" startTime="2026-11-02T22:05:31.0666000-08:00" endTime="2026-11-02T22:05:36.7614115-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="882d2fb8-ede4-44af-bc18-caa981206d61" />
+    <UnitTestResult executionId="76eaa950-bf51-4cbf-afc7-b3f588da0145" testId="e26808f9-0429-954c-2b0e-d82016461383" testName="ManualStudio.Tests.AutomationStorageTests.Expired_lease_takeover_bumps_fence_and_rejects_old_worker" computerName="DESKTOP-J0A3S8S" duration="00:00:00.3379248" startTime="2026-11-02T22:05:38.0895260-08:00" endTime="2026-11-02T22:05:38.4274180-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="76eaa950-bf51-4cbf-afc7-b3f588da0145" />
+    <UnitTestResult executionId="bd48e84a-814f-4596-a10d-2975af30540a" testId="59c7afb8-249d-8912-fe06-a946b0a8294c" testName="ManualStudio.Tests.AutomationStorageTests.Task_events_have_ordered_sequences_and_are_queryable" computerName="DESKTOP-J0A3S8S" duration="00:00:00.3308498" startTime="2026-11-02T22:05:36.8048127-08:00" endTime="2026-11-02T22:05:37.0933003-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="bd48e84a-814f-4596-a10d-2975af30540a" />
+    <UnitTestResult executionId="c3a11c63-f647-4d85-86b2-f6b86f0aaf42" testId="9180d476-f594-eca8-2719-c0d1a2cb2773" testName="ManualStudio.Tests.AutomationStorageTests.Migration_adds_workflow_tables_without_losing_existing_rows" computerName="DESKTOP-J0A3S8S" duration="00:00:00.7069178" startTime="2026-11-02T22:05:38.4279638-08:00" endTime="2026-11-02T22:05:39.1346953-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c3a11c63-f647-4d85-86b2-f6b86f0aaf42" />
+    <UnitTestResult executionId="c7181485-6eb9-4766-97a2-6a8a63396a87" testId="a4d72d62-088d-803b-c114-c2d4710dc76d" testName="ManualStudio.Tests.AutomationStorageTests.Step_retry_is_idempotent_and_does_not_change_generation" computerName="DESKTOP-J0A3S8S" duration="00:00:00.4704967" startTime="2026-11-02T22:05:37.6188961-08:00" endTime="2026-11-02T22:05:38.0891717-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c7181485-6eb9-4766-97a2-6a8a63396a87" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="ManualStudio.Tests.AutomationStorageTests.Expired_lease_takeover_bumps_fence_and_rejects_old_worker" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="e26808f9-0429-954c-2b0e-d82016461383">
+      <Execution id="76eaa950-bf51-4cbf-afc7-b3f588da0145" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationStorageTests" name="Expired_lease_takeover_bumps_fence_and_rejects_old_worker" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationStorageTests.Task_events_have_ordered_sequences_and_are_queryable" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="59c7afb8-249d-8912-fe06-a946b0a8294c">
+      <Execution id="bd48e84a-814f-4596-a10d-2975af30540a" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationStorageTests" name="Task_events_have_ordered_sequences_and_are_queryable" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationStorageTests.Database_rejects_updates_and_deletes_of_append_only_rows" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="074a98cb-adc5-5a07-65e8-31e219ee3bba">
+      <Execution id="1c16476d-907c-4764-8bc0-53f947a11c75" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationStorageTests" name="Database_rejects_updates_and_deletes_of_append_only_rows" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationStorageTests.Migration_adds_workflow_tables_without_losing_existing_rows" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="9180d476-f594-eca8-2719-c0d1a2cb2773">
+      <Execution id="c3a11c63-f647-4d85-86b2-f6b86f0aaf42" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationStorageTests" name="Migration_adds_workflow_tables_without_losing_existing_rows" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationStorageTests.Step_retry_is_idempotent_and_does_not_change_generation" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="a4d72d62-088d-803b-c114-c2d4710dc76d">
+      <Execution id="c7181485-6eb9-4766-97a2-6a8a63396a87" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationStorageTests" name="Step_retry_is_idempotent_and_does_not_change_generation" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.AutomationStorageTests.Duplicate_revision_numbers_and_stale_start_are_rejected" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="def938e0-f316-ab55-ee75-ca6a195ddbfc">
+      <Execution id="882d2fb8-ede4-44af-bc18-caa981206d61" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.AutomationStorageTests" name="Duplicate_revision_numbers_and_stale_start_are_rejected" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="074a98cb-adc5-5a07-65e8-31e219ee3bba" executionId="1c16476d-907c-4764-8bc0-53f947a11c75" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="def938e0-f316-ab55-ee75-ca6a195ddbfc" executionId="882d2fb8-ede4-44af-bc18-caa981206d61" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="e26808f9-0429-954c-2b0e-d82016461383" executionId="76eaa950-bf51-4cbf-afc7-b3f588da0145" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="59c7afb8-249d-8912-fe06-a946b0a8294c" executionId="bd48e84a-814f-4596-a10d-2975af30540a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="9180d476-f594-eca8-2719-c0d1a2cb2773" executionId="c3a11c63-f647-4d85-86b2-f6b86f0aaf42" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="a4d72d62-088d-803b-c114-c2d4710dc76d" executionId="c7181485-6eb9-4766-97a2-6a8a63396a87" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="列表中未列出的结果" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="所有已加载的结果" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="6" executed="6" passed="6" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.10] xUnit.net VSTest Adapter v3.1.4+50e68bbb8b (64-bit .NET 10.0.14)&#xD;
+[xUnit.net 00:00:03.54]   Discovering: ManualStudio.Tests&#xD;
+[xUnit.net 00:00:03.91]   Discovered:  ManualStudio.Tests&#xD;
+[xUnit.net 00:00:03.99]   Starting:    ManualStudio.Tests&#xD;
+[xUnit.net 00:00:12.29]   Finished:    ManualStudio.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

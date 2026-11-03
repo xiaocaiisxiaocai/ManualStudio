@@ -1,0 +1,774 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:manualstudio:handoff:provider-capability-v1",
+  "title": "Provider capability profile v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "profileKind",
+    "configurationRevision",
+    "endpointFingerprint",
+    "model",
+    "protocol",
+    "clientVersions",
+    "probeVersion",
+    "capabilities"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "profileKind": {
+      "enum": [
+        "Runtime",
+        "Test"
+      ]
+    },
+    "configurationRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "endpointFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "protocol": {
+      "enum": [
+        "ChatCompletions",
+        "Responses"
+      ]
+    },
+    "clientVersions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "package",
+          "version"
+        ],
+        "properties": {
+          "package": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      },
+      "maxItems": 30
+    },
+    "probeVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "systemRole",
+        "jsonObject",
+        "jsonSchema",
+        "toolCall",
+        "parallelTools",
+        "streaming",
+        "vision",
+        "embedding",
+        "clientCancellation",
+        "serverCancellation",
+        "usage"
+      ],
+      "properties": {
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "systemRole": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "jsonObject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "jsonSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "toolCall": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "parallelTools": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "streaming": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "vision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "embedding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "clientCancellation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "serverCancellation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        },
+        "usage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidenceKind",
+            "testId",
+            "testedAtUtc",
+            "notes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Supported",
+                "Unsupported",
+                "Unverified",
+                "Degraded"
+              ]
+            },
+            "evidenceKind": {
+              "enum": [
+                "Live",
+                "Mock",
+                "None"
+              ]
+            },
+            "testId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "testedAtUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 3000
+            }
+          }
+        }
+      }
+    }
+  },
+  "description": "Runtime中的Supported需真实Live证据；Mock只验证代码分支。此语义约束由应用验证器强制，不能仅依赖JSON schema。"
+}

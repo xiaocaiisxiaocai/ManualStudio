@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "inputManifestHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "knowledgeReleaseId": "11111111-1111-4111-8111-111111111111",
+  "items": [
+    {
+      "elementInstanceId": "22222222-2222-4222-8222-222222222222",
+      "decisionKind": "UseEntry",
+      "entryRevisionId": "33333333-3333-4333-8333-333333333333",
+      "patternRevisionId": null,
+      "proposedDescription": null,
+      "boundParameters": [],
+      "evidenceIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "reason": "示例：当前上下文中只有这一条已发布释义适用。",
+      "issueCodes": [],
+      "approved": true
+    }
+  ],
+  "coverage": {
+    "inputElementIds": [
+      "22222222-2222-4222-8222-222222222222"
+    ],
+    "unresolvedElementIds": []
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "sourcePolicy": "reference-only; source files are NOT included in this handoff package",
+  "environmentVariable": "MANUALSTUDIO_REAL_MANUALS",
+  "directoryHint": "C:\\Users\\SAC\\Downloads\\操作手册制作流程\\操作手册制作流程",
+  "sources": [
+    {
+      "id": "manual-combined",
+      "fileName": "2106683-1 CSL(U)F-2200HD操作說明書改機型CSLF-200HC+CSUF-200HC.doc",
+      "sha256": "4f1b3334af8f15ee356c59accffc20f51ff0ef368976e635c26fa9d2a6a48535",
+      "baseline": {
+        "paragraphs": 219,
+        "rawTables": 6,
+        "images": 32,
+        "sections": 34,
+        "screens": 7,
+        "screenElements": 35,
+        "bomDataRows": [
+          400,
+          137
+        ]
+      },
+      "targetTestMapping": {
+        "CSL/UF-2200HD": "CSLF-200HC+CSUF-200HC",
+        "CSLF-200HD": "CSLF-200HC",
+        "CSUF-200HD": "CSUF-200HC"
+      }
+    },
+    {
+      "id": "manual-single",
+      "fileName": "2106697-1 CSLR-6606（TH）操作說明書改機型CSLR-605C.doc",
+      "sha256": "e91ebc350d7aa509911e1c411a469f7829b54d0bbb9a3561e4f2ff4f6cbdd827",
+      "baseline": {
+        "paragraphs": 206,
+        "rawTables": 6,
+        "images": 24,
+        "sections": 30,
+        "screens": 7,
+        "screenElements": 46,
+        "bomDataRows": [
+          270,
+          65
+        ]
+      },
+      "targetTestMapping": {
+        "CSLR-6606(TH)": "CSLR-605C"
+      }
+    },
+    {
+      "id": "hmi-explanations",
+      "fileName": "人機解释.docx",
+      "sha256": "b817f1869be867d368b01706fc35b23e223c458496d833577ede8e88bb4b2b2e",
+      "baseline": {
+        "topLevelParagraphs": 3231,
+        "nonEmptyTopLevelParagraphs": 2741,
+        "conservativeColonCandidates": 2580,
+        "normalizedLabels": 1967,
+        "sameLabelDifferentDescriptions": 164,
+        "uniqueMedia": 37,
+        "mediaOccurrences": 38
+      },
+      "caveat": "Candidate counts are heuristic for this parser/version, not verified definitions or universal acceptance thresholds"
+    }
+  ],
+  "notes": [
+    "本包不提供设备参数真实性保证；AC220V/380V用途需资料或人工作业确认",
+    "缺文件时真实用例明确跳过，不搜索读取同目录其他业务文件"
+  ]
+}

@@ -1,0 +1,674 @@
+{
+  "ocrIgnore": [
+    "SAA",
+    "Symtek Automation Asia",
+    "SymtekAutomation Asia",
+    "Symtek AutomationAsia",
+    "自動畫面",
+    "手動畫面",
+    "參數畫面",
+    "擴張畫面",
+    "English"
+  ],
+  "labels": [
+    {
+      "label": "開始",
+      "kind": "Button",
+      "description": "按此鍵出現游標，並選中第一條警報訊息。",
+      "labelEn": "START"
+    },
+    {
+      "label": "結束",
+      "kind": "Button",
+      "description": "按此鍵游標消失，結束按鍵輸入操作。",
+      "labelEn": "EXIT"
+    },
+    {
+      "label": "確認",
+      "kind": "Button",
+      "description": "按此鍵表示已確認游標選中的警報訊息。",
+      "labelEn": "ACK"
+    },
+    {
+      "label": "上移",
+      "kind": "Button",
+      "description": "按此鍵將游標向上移動。",
+      "labelEn": "UP"
+    },
+    {
+      "label": "下移",
+      "kind": "Button",
+      "description": "按此鍵將游標向下移動。",
+      "labelEn": "DOWN"
+    },
+    {
+      "label": "X000-X017 … Y140-Y157",
+      "kind": "Navigation",
+      "description": "按此鍵顯示該位址範圍內輸入（X）或輸出（Y）點的狀態。"
+    },
+    {
+      "label": "SAA 標誌",
+      "kind": "Navigation",
+      "description": "任何時候按此處可回到歡迎畫面。"
+    },
+    {
+      "label": "自動畫面",
+      "kind": "Navigation",
+      "description": "任何時候按此鍵可回到自動運行控制畫面。"
+    },
+    {
+      "label": "手動畫面",
+      "kind": "Navigation",
+      "description": "在停止狀態下按此鍵可進入手動畫面。"
+    },
+    {
+      "label": "參數畫面",
+      "kind": "Navigation",
+      "description": "在停止狀態下按此鍵可進入參數設定畫面。"
+    },
+    {
+      "label": "擴張畫面",
+      "kind": "Navigation",
+      "description": "按此鍵可進入擴張畫面（異常履歷、I/O 監控、維修服務資訊）。"
+    },
+    {
+      "label": "English",
+      "kind": "Toggle",
+      "description": "按此鍵可將人機介面切換為英文顯示。"
+    },
+    {
+      "label": "日期時間",
+      "kind": "Display",
+      "description": "顯示目前的日期與時間。"
+    },
+    {
+      "label": "設備狀態",
+      "kind": "Display",
+      "description": "此處顯示目前設備的運行狀態。"
+    },
+    {
+      "label": "總產量",
+      "kind": "Display",
+      "description": "此處顯示目前收板的總量，按「清除」可使數值歸零。"
+    },
+    {
+      "label": "單位產量",
+      "kind": "Display",
+      "description": "此處顯示目前的單位產量，按「清除」可使數值歸零。"
+    },
+    {
+      "label": "NG產量",
+      "kind": "Display",
+      "description": "此處顯示目前的 NG 產量，按「清除」可使數值歸零。"
+    },
+    {
+      "label": "放板時間",
+      "kind": "Display",
+      "description": "此處可查看放板時間。"
+    },
+    {
+      "label": "料號選擇",
+      "kind": "Navigation",
+      "description": "按此鍵可進入料號選擇頁面。"
+    },
+    {
+      "label": "料號設定",
+      "kind": "Navigation",
+      "description": "按此鍵可進入料號設定頁面。"
+    },
+    {
+      "label": "板寬",
+      "kind": "Display",
+      "description": "此處顯示所選料號預設的板件寬度。"
+    },
+    {
+      "label": "板長",
+      "kind": "Display",
+      "description": "此處顯示所選料號預設的板件長度。"
+    },
+    {
+      "label": "整機回原",
+      "kind": "Button",
+      "description": "按此鍵可使整機回到原點位置。"
+    },
+    {
+      "label": "四軸回原點",
+      "kind": "Button",
+      "description": "按此鍵可使四軸手臂回到原點。"
+    },
+    {
+      "label": "四軸夾爪解除",
+      "kind": "Button",
+      "description": "按此鍵可解除四軸夾爪。"
+    },
+    {
+      "label": "橫移夾爪解除",
+      "kind": "Button",
+      "description": "按此鍵可解除橫移夾爪。"
+    },
+    {
+      "label": "置載強制完tray",
+      "kind": "Button",
+      "description": "按此鍵可強制置載平臺完 tray。"
+    },
+    {
+      "label": "空載強制滿tray",
+      "kind": "Button",
+      "description": "按此鍵可強制空載平臺滿 tray。"
+    },
+    {
+      "label": "ROBOT原點位置",
+      "kind": "Lamp",
+      "description": "此處指示燈亮表示 Robot 位於原點位置。"
+    },
+    {
+      "label": "ROBOT準備就緒",
+      "kind": "Lamp",
+      "description": "此處為 Robot 是否準備就緒的訊號燈，準備 OK 時燈亮。"
+    },
+    {
+      "label": "ROBOT心跳",
+      "kind": "Lamp",
+      "description": "此處顯示本設備與 Robot 的通訊心跳狀態。"
+    },
+    {
+      "label": "自動",
+      "kind": "Button",
+      "description": "按此鍵可開啟自動模式。"
+    },
+    {
+      "label": "機構選單（畫面左側）",
+      "kind": "Navigation",
+      "description": "按左側的「輸送機構」～「機器人機構」可切換到各機構的手動畫面；按「自動」可切換到自動模式。"
+    },
+    {
+      "label": "輸送主速",
+      "kind": "Button",
+      "description": "按此鍵可使{group}輸送馬達切換到主速運轉。"
+    },
+    {
+      "label": "輸送換速",
+      "kind": "Button",
+      "description": "按此鍵可使{group}輸送馬達切換到換速運轉。"
+    },
+    {
+      "label": "輸送反轉",
+      "kind": "Button",
+      "description": "按此鍵可使{group}輸送馬達反轉。"
+    },
+    {
+      "label": "拍板",
+      "kind": "Button",
+      "description": "按此鍵可執行拍板動作。"
+    },
+    {
+      "label": "上頂",
+      "kind": "Button",
+      "description": "按此鍵可使上頂氣壓缸動作。"
+    },
+    {
+      "label": "過橋輸送上升",
+      "kind": "Button",
+      "description": "按此鍵可使過橋輸送上升。"
+    },
+    {
+      "label": "過橋輸送下降",
+      "kind": "Button",
+      "description": "按此鍵可使過橋輸送下降。"
+    },
+    {
+      "label": "除靜電",
+      "kind": "Button",
+      "description": "按此鍵可啟動除靜電。"
+    },
+    {
+      "label": "支撐氣缸上升",
+      "kind": "Button",
+      "description": "按此鍵可使支撐氣壓缸上升。"
+    },
+    {
+      "label": "支撐氣缸下降",
+      "kind": "Button",
+      "description": "按此鍵可使支撐氣壓缸下降。"
+    },
+    {
+      "label": "檔板氣缸-伸",
+      "kind": "Button",
+      "description": "按此鍵可使擋板氣壓缸伸出。",
+      "aliases": [
+        "擋板氣缸-伸",
+        "挡板气缸-伸"
+      ]
+    },
+    {
+      "label": "檔板氣缸-縮",
+      "kind": "Button",
+      "description": "按此鍵可使擋板氣壓缸縮回。",
+      "aliases": [
+        "擋板氣缸-縮",
+        "挡板气缸-缩"
+      ]
+    },
+    {
+      "label": "當前位置",
+      "kind": "Display",
+      "description": "此處顯示{group|伺服}目前的位置（mm）。"
+    },
+    {
+      "label": "手動速度",
+      "kind": "Input",
+      "description": "此處設定{group|伺服}的手動運轉速度（%）。"
+    },
+    {
+      "label": "JOG+",
+      "kind": "Button",
+      "description": "按此鍵可使{group|伺服} JOG 前進。"
+    },
+    {
+      "label": "JOG-",
+      "kind": "Button",
+      "description": "按此鍵可使{group|伺服} JOG 後退。"
+    },
+    {
+      "label": "原點複歸",
+      "kind": "Button",
+      "description": "按此鍵可使{group|伺服}執行原點復歸（原點校正）動作。",
+      "aliases": [
+        "原點復歸",
+        "原点复归"
+      ]
+    },
+    {
+      "label": "原點",
+      "kind": "Button",
+      "description": "按此鍵可使{group|伺服}移動到原點位置。"
+    },
+    {
+      "label": "取tray位",
+      "kind": "Button",
+      "description": "按此鍵可使{group|伺服}移動到取 tray 位置。"
+    },
+    {
+      "label": "放tray位",
+      "kind": "Button",
+      "description": "按此鍵可使{group|伺服}移動到放 tray 位置。"
+    },
+    {
+      "label": "對接位",
+      "kind": "Button",
+      "description": "按此鍵可使{group|伺服}移動到與台車對接的位置。"
+    },
+    {
+      "label": "左右整tray",
+      "kind": "Button",
+      "description": "按此鍵可使左右整 tray 氣壓缸動作。"
+    },
+    {
+      "label": "前大整tray",
+      "kind": "Button",
+      "description": "按此鍵可使前大整 tray 氣壓缸動作。"
+    },
+    {
+      "label": "牙叉-伸",
+      "kind": "Button",
+      "description": "按此鍵可使牙叉伸出。"
+    },
+    {
+      "label": "牙叉-縮",
+      "kind": "Button",
+      "description": "按此鍵可使牙叉縮回。"
+    },
+    {
+      "label": "聯動關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可關閉聯動功能。"
+    },
+    {
+      "label": "導引氣缸",
+      "kind": "Button",
+      "description": "按此鍵可使導引氣壓缸動作。"
+    },
+    {
+      "label": "升降氣缸上",
+      "kind": "Button",
+      "description": "按此鍵可使升降氣壓缸上升。"
+    },
+    {
+      "label": "升降氣缸中間",
+      "kind": "Button",
+      "description": "按此鍵可使升降氣壓缸移動到中間位置。"
+    },
+    {
+      "label": "升降氣缸原點",
+      "kind": "Button",
+      "description": "按此鍵可使升降氣壓缸回到原點位置。"
+    },
+    {
+      "label": "臺車扣鎖-扣",
+      "kind": "Button",
+      "description": "按此鍵可使台車扣鎖扣上。"
+    },
+    {
+      "label": "臺車扣鎖-開",
+      "kind": "Button",
+      "description": "按此鍵可解除台車扣鎖。"
+    },
+    {
+      "label": "扣tray氣缸-扣",
+      "kind": "Button",
+      "description": "按此鍵可使扣 tray 氣壓缸扣上。"
+    },
+    {
+      "label": "扣tray氣缸-開",
+      "kind": "Button",
+      "description": "按此鍵可使扣 tray 氣壓缸打開。"
+    },
+    {
+      "label": "升降氣缸下",
+      "kind": "Button",
+      "description": "按此鍵可使升降氣壓缸下降。"
+    },
+    {
+      "label": "勾爪氣缸-張",
+      "kind": "Button",
+      "description": "按此鍵可使勾爪氣壓缸張開。"
+    },
+    {
+      "label": "勾爪氣缸-夾",
+      "kind": "Button",
+      "description": "按此鍵可使勾爪氣壓缸夾緊。"
+    },
+    {
+      "label": "片數滿Tray關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可開啟或關閉 Tray 片數滿板功能。"
+    },
+    {
+      "label": "片數預警關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可開啟或關閉片數預警功能。"
+    },
+    {
+      "label": "片數完板關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可開啟或關閉片數完板功能。"
+    },
+    {
+      "label": "拍板關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可開啟或關閉拍板功能。"
+    },
+    {
+      "label": "四軸掉框檢知關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可開啟或關閉四軸掉框檢知功能。"
+    },
+    {
+      "label": "模組掉框檢知關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可開啟或關閉模組掉框檢知功能。"
+    },
+    {
+      "label": "靜電吹氣關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可開啟或關閉靜電吹氣功能。"
+    },
+    {
+      "label": "讀碼關閉",
+      "kind": "Toggle",
+      "description": "按此鍵可開啟或關閉讀碼功能。"
+    },
+    {
+      "label": "光電拍板",
+      "kind": "Toggle",
+      "description": "按此鍵可切換光電拍板模式。"
+    },
+    {
+      "label": "下頁",
+      "kind": "Navigation",
+      "description": "按此鍵可切換到下一頁。"
+    },
+    {
+      "label": "組合區到位延時",
+      "kind": "Input",
+      "description": "此處設定組合區到位延時時間（S）。"
+    },
+    {
+      "label": "拍板區到位延時",
+      "kind": "Input",
+      "description": "此處設定拍板區到位延時時間（S）。"
+    },
+    {
+      "label": "氣缸異常時間",
+      "kind": "Input",
+      "description": "此處設定氣壓缸動作逾時判定為異常的時間（S）。"
+    },
+    {
+      "label": "置載完ray數量",
+      "kind": "Input",
+      "description": "此處設定置載完 tray 的數量（PCS）。",
+      "aliases": [
+        "置載完tray數量"
+      ]
+    },
+    {
+      "label": "空載滿tray數量",
+      "kind": "Input",
+      "description": "此處設定空載滿 tray 的數量（PCS）。"
+    },
+    {
+      "label": "空載滿Tray距離",
+      "kind": "Input",
+      "description": "此處設定空載滿 tray 的距離（mm）。"
+    },
+    {
+      "label": "拍板夾板時間",
+      "kind": "Input",
+      "description": "此處設定拍板夾板時間（S）。"
+    },
+    {
+      "label": "積板時間",
+      "kind": "Input",
+      "description": "此處設定積板時間（S）。"
+    },
+    {
+      "label": "省電模式時間",
+      "kind": "Input",
+      "description": "此處設定進入省電模式的時間（S）。"
+    },
+    {
+      "label": "置載完tray預警數量",
+      "kind": "Input",
+      "description": "此處設定置載完 tray 的預警數量（PCS）。"
+    },
+    {
+      "label": "空載滿tray預警數量",
+      "kind": "Input",
+      "description": "此處設定空載滿 tray 的預警數量（PCS）。"
+    },
+    {
+      "label": "上頁",
+      "kind": "Navigation",
+      "description": "按此鍵可回到上一頁。"
+    },
+    {
+      "label": "輕微異常履歷",
+      "kind": "Navigation",
+      "description": "按此鍵可進入輕微異常履歷頁面。"
+    },
+    {
+      "label": "致命異常履歷",
+      "kind": "Navigation",
+      "description": "按此鍵可進入致命異常履歷頁面。"
+    },
+    {
+      "label": "I/O監控",
+      "kind": "Navigation",
+      "description": "按此鍵可進入 I/O 監控頁面。",
+      "aliases": [
+        "I/O顯示",
+        "IO監控"
+      ]
+    },
+    {
+      "label": "維修服務資訊",
+      "kind": "Navigation",
+      "description": "按此鍵可進入維修服務資訊頁面。",
+      "aliases": [
+        "維修服務咨詢"
+      ]
+    }
+  ],
+  "patterns": [
+    {
+      "regex": "^JOG\\+$",
+      "template": "按此鍵可使{group|伺服} JOG 前進。",
+      "kind": "Button",
+      "priority": 10
+    },
+    {
+      "regex": "^JOG-$",
+      "template": "按此鍵可使{group|伺服} JOG 後退。",
+      "kind": "Button",
+      "priority": 10
+    },
+    {
+      "regex": "^原點[復複]歸$",
+      "template": "按此鍵可使{group|伺服}執行原點復歸（原點校正）動作。",
+      "kind": "Button",
+      "priority": 10
+    },
+    {
+      "regex": "^原點$",
+      "template": "按此鍵可使{group|伺服}移動到原點位置。",
+      "kind": "Button",
+      "priority": 10
+    },
+    {
+      "regex": "^(左|右)?當前位置$",
+      "template": "此處顯示{group|伺服}目前的位置（mm）。",
+      "kind": "Display",
+      "priority": 10
+    },
+    {
+      "regex": "^手動速度$",
+      "template": "此處設定{group|伺服}的手動運轉速度（%）。",
+      "kind": "Input",
+      "priority": 10
+    },
+    {
+      "regex": "^下頁$",
+      "template": "按此鍵可切換到下一頁。",
+      "kind": "Navigation",
+      "priority": 10
+    },
+    {
+      "regex": "^上頁$",
+      "template": "按此鍵可回到上一頁。",
+      "kind": "Navigation",
+      "priority": 10
+    },
+    {
+      "regex": "^(.+?)關閉$",
+      "template": "按此鍵可開啟或關閉{1}功能。",
+      "kind": "Toggle",
+      "priority": 20
+    },
+    {
+      "regex": "^(.+?)[-－]?伸$",
+      "template": "按此鍵可使{1}伸出。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)[-－]?縮$",
+      "template": "按此鍵可使{1}縮回。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)(上升|上昇)$",
+      "template": "按此鍵可使{1}上升。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)下降$",
+      "template": "按此鍵可使{1}下降。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)[-－]?扣$",
+      "template": "按此鍵可使{1}扣上。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)[-－]?開$",
+      "template": "按此鍵可使{1}打開。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)[-－]?張$",
+      "template": "按此鍵可使{1}張開。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)[-－]?夾$",
+      "template": "按此鍵可使{1}夾緊。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)反轉$",
+      "template": "按此鍵可使{1}反轉。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)解除$",
+      "template": "按此鍵可解除{1}。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)(回原點|回原)$",
+      "template": "按此鍵可使{1}回到原點位置。",
+      "kind": "Button",
+      "priority": 30
+    },
+    {
+      "regex": "^(.+?)位$",
+      "template": "按此鍵可使{group|伺服}移動到{1}位置。",
+      "kind": "Button",
+      "priority": 40
+    },
+    {
+      "regex": "^(.+?)(延時|時間)$",
+      "template": "此處設定{label}（S）。",
+      "kind": "Input",
+      "priority": 50
+    },
+    {
+      "regex": "^(.+?)數量$",
+      "template": "此處設定{label}（PCS）。",
+      "kind": "Input",
+      "priority": 50
+    },
+    {
+      "regex": "^(.+?)產量$",
+      "template": "此處顯示目前的{label}。",
+      "kind": "Display",
+      "priority": 50
+    },
+    {
+      "regex": "^(.+?)(履歷|監控|資訊|設定|選擇)$",
+      "template": "按此鍵可進入{label}頁面。",
+      "kind": "Navigation",
+      "priority": 60
+    }
+  ]
+}

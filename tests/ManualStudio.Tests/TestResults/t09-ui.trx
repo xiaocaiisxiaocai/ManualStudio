@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="a2d0b67a-5f04-4516-8e56-9eaaa412c5a2" name="SAC@DESKTOP-J0A3S8S 2026-11-02 22:58:56" runUser="DESKTOP-J0A3S8S\SAC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-11-02T22:58:56.6818986-08:00" queuing="2026-11-02T22:58:56.6818993-08:00" start="2026-11-02T22:58:46.2487379-08:00" finish="2026-11-02T22:58:56.6867936-08:00" />
+  <TestSettings name="default" id="6feb219a-fa2d-48d0-9f8f-dc95409c3301">
+    <Deployment runDeploymentRoot="SAC_DESKTOP-J0A3S8S_2026-11-02_22_58_56" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="5b0c80bd-3846-4015-827a-e73a1d97c124" testId="0d58de76-65a9-14e8-32c5-a14dbbdca97d" testName="ManualStudio.Tests.UiSmokeTests.Automation_task_page_runs_and_opens_single_review_workspace" computerName="DESKTOP-J0A3S8S" duration="00:00:09.1708711" startTime="2026-11-02T22:58:47.3817816-08:00" endTime="2026-11-02T22:58:56.5690773-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="5b0c80bd-3846-4015-827a-e73a1d97c124" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="ManualStudio.Tests.UiSmokeTests.Automation_task_page_runs_and_opens_single_review_workspace" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="0d58de76-65a9-14e8-32c5-a14dbbdca97d">
+      <Execution id="5b0c80bd-3846-4015-827a-e73a1d97c124" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.UiSmokeTests" name="Automation_task_page_runs_and_opens_single_review_workspace" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="0d58de76-65a9-14e8-32c5-a14dbbdca97d" executionId="5b0c80bd-3846-4015-827a-e73a1d97c124" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="列表中未列出的结果" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="所有已加载的结果" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="1" executed="1" passed="1" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.4+50e68bbb8b (64-bit .NET 10.0.14)&#xD;
+[xUnit.net 00:00:00.17]   Discovering: ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.33]   Discovered:  ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.36]   Starting:    ManualStudio.Tests&#xD;
+[xUnit.net 00:00:09.61]   Finished:    ManualStudio.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

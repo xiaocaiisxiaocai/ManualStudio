@@ -1,0 +1,91 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ManualStudio.Core.Model;
+using ManualStudio.Data.Services;
+using ManualStudio.Desktop.Services;
+
+namespace ManualStudio.Desktop.ViewModels;
+
+/// <summary>Manual list plus the "new manual" form (machine + skeleton → assembled manual).</summary>
+public sealed partial class ManualListViewModel(AppServices services, MainViewModel main) : ViewModelBase, IActivatable
+{
+    public ObservableCollection<ManualSummary> Manuals { get; } = [];
+    public ObservableCollection<Machine> Machines { get; } = [];
+    public ObservableCollection<ManualTemplate> Templates { get; } = [];
+
+    [ObservableProperty] public partial ManualSummary? SelectedManual { get; set; }
+    [ObservableProperty] public partial Machine? NewMachine { get; set; }
+    [ObservableProperty] public partial ManualTemplate? NewTemplate { get; set; }
+    [ObservableProperty] public partial string NewTitle { get; set; } = "{機型名稱} {型號} 操作說明書";
+    [ObservableProperty] public partial string NewManualNo { get; set; } = "";
+    [ObservableProperty] public partial string Status { get; set; } = "";
+
+    public bool IsEmpty => Manuals.Count == 0;
+
+    public void Activate()
+    {
+        Manuals.Clear();
+        foreach (var manual in services.Manuals.List())
+            Manuals.Add(manual);
+        OnPropertyChanged(nameof(IsEmpty));
+
+        var machineId = NewMachine?.Id;
+        Machines.Clear();
+        foreach (var machine in services.Machines.List())
+            Machines.Add(machine);
+        NewMachine = Machines.FirstOrDefault(m => m.Id == machineId) ?? Machines.FirstOrDefault();
+
+        var templateId = NewTemplate?.Id;
+        Templates.Clear();
+        foreach (var template in services.Manuals.Templates())
+            Templates.Add(template);
+        NewTemplate = Templates.FirstOrDefault(t => t.Id == templateId) ?? Templates.FirstOrDefault();
+
+        if (services.SeedImported)
+            Status = "首次启动：已载入内建模块库与示范机型 CSZR-103C。";
+    }
+
+    [RelayCommand]
+    private async Task Create()
+    {
+        if (NewMachine is null || NewTemplate is null)
+        {
+            Status = "请选择机型和骨架。";
+            return;
+        }
+        try
+        {
+            var result = services.Manuals.Create(NewMachine.Id, NewTemplate.Id, NewTitle.Trim(), NewManualNo.Trim());
+            if (result.Warnings.Count > 0)
+                await services.Dialogs.ShowMessageAsync("组装提示", string.Join(Environment.NewLine, result.Warnings));
+            main.OpenWorkbench(result.Manual.Id);
+        }
+        catch (InvalidOperationException ex)
+        {
+            UiLog.Failure(ex);
+            await services.Dialogs.ShowMessageAsync("无法新建手册", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void ReferenceImport() => main.OpenReferenceImport();
+
+    [RelayCommand]
+    private void Open(ManualSummary? manual)
+    {
+        if ((manual ?? SelectedManual) is { } target)
+            main.OpenWorkbench(target.Id);
+    }
+
+    [RelayCommand]
+    private async Task Delete(ManualSummary? manual)
+    {
+        if ((manual ?? SelectedManual) is not { } target)
+            return;
+        if (!await services.Dialogs.ConfirmAsync("删除手册", $"删除手册「{target.Title}」？模块库中的内容不会被删除。", "删除"))
+            return;
+        services.Manuals.Delete(target.Id);
+        Activate();
+    }
+}

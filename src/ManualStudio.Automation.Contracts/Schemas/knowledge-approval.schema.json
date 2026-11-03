@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:manualstudio:handoff:knowledge-approval-v1",
+  "title": "Host-created knowledge release approval v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "approvalId",
+    "approvalKind",
+    "previewId",
+    "previewHash",
+    "decisionManifestHash",
+    "expectedActiveReleaseId",
+    "actorId",
+    "origin",
+    "createdAtUtc"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "approvalId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "approvalKind": {
+      "const": "KnowledgeRelease"
+    },
+    "previewId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previewHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "decisionManifestHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "expectedActiveReleaseId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "actorId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "origin": {
+      "enum": [
+        "UserReview",
+        "ManualEdit"
+      ]
+    },
+    "createdAtUtc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "description": "知识发布专用批准，不能用于手册PublicationAttempt；宿主复核preview/decision manifest/active head与撤销。"
+}

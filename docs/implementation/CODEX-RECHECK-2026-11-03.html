@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2026-11-03 修复复核</title>
+<style>
+:root{color-scheme:light;--ink:#182738;--muted:#57677b;--line:#dbe2eb;--red:#a12e35;--blue:#174b78}
+*{box-sizing:border-box}body{margin:0;background:#f1f4f8;color:var(--ink);font:16px/1.75 "Microsoft YaHei","Segoe UI",sans-serif}main{max-width:1120px;margin:32px auto;padding:36px;background:white;border-radius:14px}h1{font-size:30px;line-height:1.4;margin:8px 0 18px}h2{margin-top:38px;border-bottom:2px solid var(--line);padding-bottom:9px}h3{font-size:19px;margin:8px 0}a{color:var(--blue);overflow-wrap:anywhere}p{margin:10px 0}.meta,.source{font-size:13px;color:var(--muted)}.verdict{padding:20px;border-left:5px solid var(--red);background:#fff3f1}.stats{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.stat{background:#edf4f9;border:1px solid var(--line);border-radius:8px;padding:14px 20px;flex:1;min-width:160px}.stat strong{font-size:24px;display:block}table{width:100%;border-collapse:collapse;font-size:14px}td,th{border:1px solid var(--line);padding:10px;text-align:left;vertical-align:top}th{background:#edf2f7}article{border:1px solid var(--line);border-radius:9px;margin:18px 0;padding:20px;scroll-margin-top:16px}.tag{font-size:12px;color:var(--red);font-weight:700}.observed{background:#fff6e8;padding:12px;border-radius:5px}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;background:#162331;color:#e7eff7;font:13px/1.6 Consolas,monospace;border-radius:6px}details{margin:12px 0}summary{cursor:pointer}li{margin:7px 0}.note{background:#f4f6f9;padding:16px}@media(max-width:700px){main{margin:0;padding:20px;border-radius:0}h1{font-size:24px}table{font-size:12px}td,th{padding:6px}}@media print{body{background:white}main{margin:0;max-width:none;padding:0}article{break-inside:avoid}details{display:block}pre{background:#f5f5f5;color:black}}
+</style></head><body><main>
+<div class="meta">操作手册项目 · 独立复核 · 2026-11-03 · 只读产品代码</div>
+<h1>有实质修复，仍不通过“全部完成”验收</h1>
+<div class="verdict"><b>结论：</b>本轮确实修好了上次 8 组原始复现，但不等于 20 个问题的全部契约都已完成。扩展复核仍发现 13 组剩余问题，其中 7 组为 P1。最需要优先处理的是：实际 AI 起草尚未接通、门禁与交付 Word 字节不一致、来源变化后旧审核包仍可发布，以及 Review 无法闭环。</div>
+<div class="stats"><div class="stat"><strong>0 / 0</strong>构建警告 / 错误</div><div class="stat"><strong>296 通过</strong>常规非慢速测试</div><div class="stat"><strong>2 通过</strong>真实资料单独补测</div><div class="stat"><strong>8 / 8</strong>原始复现已修正或拦截</div></div>
+<p class="meta">两次测试运行可能有重复用例，不能相加为唯一用例总数。另有 19 个隔离探针用于观察边界行为，不计入测试通过率。</p>
+<p><a href="CODEX-RECHECK-FIXLIST-2026-11-03.txt">给实施 AI 的修复清单</a> · <a href="CODEX-RECHECK-2026-11-03.json">结构化报告</a> · <a href="../../out/codex-ai-review-probes/observations-20261103.json">完整探针观察值</a> · <a href="CODEX-REVIEW-2026-11-02.html">上次报告</a></p>
+<h2>已经确认修好的原始场景</h2><ol><li>装配/解析失败不再伪装成功送审。</li><li>含缺值/待确认的原始场景被拦截。</li><li>拒绝决定未应用时不能直接发布。</li><li>先完成审核再填写视觉确认已可执行。</li><li>新草稿产生后，旧审核包不能发布。</li><li>数据库自动备份恢复保留现有 workflow 文件。</li><li>增量发布保留旧条目，固定旧知识版本查询有效。</li><li>篡改 staging snapshot.json 不再污染正式历史。</li></ol>
+<p>这些修复应保留，后续修复需要在其基础上补齐边界。原实现方报告中的“20+2 全部修复”结论超出了当前证据：已有测试通过，只能证明其覆盖的场景，不能证明完整业务闭环。</p>
+<h2>剩余问题与修复方向</h2>
+<p class="meta">P1：影响核心自动生成、内容正确性或审核交付闭环；P2：数据完整性、恢复、范围或其他未完成契约。Reproduced 表示已通过当前产品服务隔离复现；Static 表示源码审查结论，尚未完成相应运行验收。</p>
+<nav><ol><li><a href="#R01">R01 · 新流程仍未调用模型进行起草或补译</a></li><li><a href="#R02">R02 · 实时变量更新能放行仍缺值的旧 Word</a></li><li><a href="#R03">R03 · 来源变化后旧审核包仍可发布</a></li><li><a href="#R04">R04 · 一个元件实例的修改会影响另一节点；重复画面还可能写库失败</a></li><li><a href="#R05">R05 · 低风险拒绝或编辑后，界面无法应用决定</a></li><li><a href="#R06">R06 · 请求重写只作废旧包，没有启动下一轮</a></li><li><a href="#R07">R07 · 机构专属释义仍可能被旧路径当通用说明</a></li><li><a href="#R08">R08 · 待确认项接受后仍卡住，编辑ResolveIssue也未实现</a></li><li><a href="#R09">R09 · 自动备份恢复只核对引用存在，不核对字节</a></li><li><a href="#R10">R10 · 电压抽取受中文相邻字符影响，冲突进入Review前又被整轮拒绝</a></li><li><a href="#R11">R11 · 知识决定回读未按当前来源收敛，可能夹带其他任务的发布项</a></li><li><a href="#R12">R12 · 共享候选来源关系、批审与定位仍未完整</a></li><li><a href="#R13">R13 · 长任务与业务检查点恢复仍未闭环</a></li></ol></nav>
+<article id="R01"><div class="tag">P1 · Static</div><h3>R01 新流程仍未调用模型进行起草或补译</h3><p>DraftContentAsync只统计现有草稿节点/内容块，TranslateAsync只读取翻译记忆；运行时没有IAgentRuntime/IChatClient依赖。Framework图在业务步骤前执行的是哈希函数，不是这些业务步骤。</p><p><b>影响：</b>界面仍称AI生成，但缺失章节、说明或译文不会由Agent生成。配置好接口也不能使当前调用链自动产生这些内容。</p><p><b>修复方向：</b>把模型、工具和输出校验接入实际阶段；用可计数provider spy证明调用及输出真的写入新草稿。未执行的能力明确显示不可用。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/Automation/AutomationRuntime.cs">src/ManualStudio.Data/Automation/AutomationRuntime.cs:297</a></p></article>
+<article id="R02"><div class="tag">P1 · Reproduced</div><h3>R02 实时变量更新能放行仍缺值的旧 Word</h3><p>准备包的DOCX已经冻结，但批准时用实时Machine/设置/译文重新计算ReleaseGate，未证明本次检查结果对应已准备字节。</p><p class="observed"><b>复现结果：</b>准备包有variable.missing；之后补机型变量但不重建Word，发布返回成功，交付文件仍含【待填：MISSING_VARIABLE】。</p><p><b>修复方向：</b>门禁与渲染输入、字节绑定到同一不可变快照；影响渲染的数据变化时使包过期并重新生成。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/Publication/ReviewPublicationService.cs">src/ManualStudio.Data/Publication/ReviewPublicationService.cs:487</a> · 证据 <a href="#probe-live_variable_unlocks_old_word">live_variable_unlocks_old_word</a></p></article>
+<article id="R03"><div class="tag">P1 · Reproduced</div><h3>R03 来源变化后旧审核包仍可发布</h3><p>只检查当前草稿头，未比较任务当前SourceSetHash/来源修订集合与草稿固定输入。</p><p class="observed"><b>复现结果：</b>新增来源后SourceSetHash已改变，未Build第二草稿，旧包仍发布成功。</p><p><b>修复方向：</b>准备、视觉确认、最终应用均核对固定输入/来源/base版本；来源变化触发相关包Stale。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/Publication/ReviewPublicationService.cs">src/ManualStudio.Data/Publication/ReviewPublicationService.cs:434</a> · 证据 <a href="#probe-source_changed_without_rebuilding">source_changed_without_rebuilding</a></p></article>
+<article id="R04"><div class="tag">P1 · Reproduced</div><h3>R04 一个元件实例的修改会影响另一节点；重复画面还可能写库失败</h3><p>说明修改字典只按ElementId索引，忽略已经解析出的NodeKey/BlockId；绑定唯一约束也只有DraftRevisionId+ElementId。库模块重复引用会共享这些内容GUID。</p><p class="observed"><b>复现结果：</b>只编辑1个operation，两个节点的说明都变为ONLY_FIRST_NODE_SHOULD_CHANGE；两次引用同一空说明画面时还触发ElementKnowledgeBindings唯一约束异常。</p><p><b>修复方向：</b>用(DraftRevisionId,NodeKey,BlockId,ElementId)定位实例、存绑定和应用操作；迁移唯一索引并覆盖重复引用/拷贝覆盖场景。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/Automation/DraftBuildService.cs">src/ManualStudio.Data/Automation/DraftBuildService.cs:218</a> · 证据 <a href="#probe-same_element_id_cross_node_edit">same_element_id_cross_node_edit</a> · <a href="#probe-duplicate_screen_module_build">duplicate_screen_module_build</a></p></article>
+<article id="R05"><div class="tag">P1 · Reproduced</div><h3>R05 低风险拒绝或编辑后，界面无法应用决定</h3><p>CanApplyDecisions根据是否存在高风险项判断，未根据Rejected/AcceptedEdited未应用决定判断。</p><p class="observed"><b>复现结果：</b>operationWasLowRisk=true，已记录Rejected，但applyButtonEnabled=false。后端同时禁止未应用决定发布。</p><p><b>修复方向：</b>由服务返回需要物化的决定状态，或按实际操作状态计算；新增点击Reject/Edit→Apply→新包→发布的UI全流程测试。</p><p class="source">代码：<a href="../../src/ManualStudio.Desktop/ViewModels/ReviewWorkspaceViewModel.cs">src/ManualStudio.Desktop/ViewModels/ReviewWorkspaceViewModel.cs:34</a> · 证据 <a href="#probe-low_risk_reject_apply_button">low_risk_reject_apply_button</a></p></article>
+<article id="R06"><div class="tag">P1 · Reproduced</div><h3>R06 请求重写只作废旧包，没有启动下一轮</h3><p>RequestRevision只MarkStale并记事件，返回旧RunHandle；任务仍AwaitingReview，StartFirstRun不接受该状态。</p><p class="observed"><b>复现结果：</b>rewriteAccepted=true，但任务仍AwaitingReview，restartAccepted=false，旧包已经过期。</p><p><b>修复方向：</b>在同一命令中建立合法的新generation/运行并带入修改要求，或转为明确可恢复状态；UI进入新任务进度，不停在过期包。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/Publication/ReviewPublicationService.cs">src/ManualStudio.Data/Publication/ReviewPublicationService.cs:398</a> · 证据 <a href="#probe-rewrite_request_cannot_restart">rewrite_request_cannot_restart</a></p></article>
+<article id="R07"><div class="tag">P1 · Reproduced</div><h3>R07 机构专属释义仍可能被旧路径当通用说明</h3><p>ReleaseMatcher过滤所有带context项后若为空，会回退到扁平兼容表；该表里的首个context投影没有匹配约束。</p><p class="observed"><b>复现结果：</b>请求手臂機構的JOG+，新版catalog返回NoMatch，但旧LabelMatcher返回了右列横移伺服说明。</p><p><b>修复方向：</b>活动权威存在时不得回退到无范围投影；给OCR/填说明入口传完整context并直接使用统一resolver。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/Services/LabelService.cs">src/ManualStudio.Data/Services/LabelService.cs:43</a> · 证据 <a href="#probe-context_only_release_falls_back_to_unscoped_label">context_only_release_falls_back_to_unscoped_label</a></p></article>
+<article id="R08"><div class="tag">P2 · Reproduced + Static</div><h3>R08 待确认项接受后仍卡住，编辑ResolveIssue也未实现</h3><p>DraftValidator和ManualRenderer对同一pending生成不同文本/身份；确认匹配依赖NodeKey或完整消息文本。ResolveIssue的AcceptEdited又不在真正内容操作列表中。</p><p class="observed"><b>复现结果：</b>逐项Accept并给出理由后仍review.blocked；operation是简体提示，剩余门禁是另一条繁体提示。本轮没有证实普通Accept可直接放行pending。</p><p><b>修复方向：</b>使用稳定IssueId并统一确认身份；确认/编辑产生明确内容修订及新字节，保留原正式门禁，不靠翻译后的提示文本比较。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/Publication/ReleaseGate.cs">src/ManualStudio.Data/Publication/ReleaseGate.cs:76</a> · 证据 <a href="#probe-pending_plain_accept">pending_plain_accept</a></p></article>
+<article id="R09"><div class="tag">P2 · Reproduced</div><h3>R09 自动备份恢复只核对引用存在，不核对字节</h3><p>DB-only恢复预检SourceBlob/staged DOCX等主要使用File.Exists或hash文件名匹配，没有计算实际SHA-256。</p><p class="observed"><b>复现结果：</b>保留路径但追加改坏已准备DOCX，恢复仍成功；文件hash与批准hash不同。</p><p><b>修复方向：</b>按恢复数据库中的引用逐文件检查实际长度/hash，坏引用在数据库切换前拒绝；完整恢复也做同样的引用闭环验证。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/BackupManifestRestore.cs">src/ManualStudio.Data/BackupManifestRestore.cs:235</a> · 证据 <a href="#probe-database_only_restore_accepts_corrupted_bytes">database_only_restore_accepts_corrupted_bytes</a></p></article>
+<article id="R10"><div class="tag">P2 · Reproduced</div><h3>R10 电压抽取受中文相邻字符影响，冲突进入Review前又被整轮拒绝</h3><p>正则V后使用Unicode词边界，使AC220V电源中的220漏识别。两值被识别时ResolveProfile又直接Failed，无法留给统一Review。</p><p class="observed"><b>复现结果：</b>两行含220/380但V紧接中文时profile facts=1且无冲突；加分隔空白后任务Failed、停ResolveProfile且草稿数0。</p><p><b>修复方向：</b>按工业数值/单位边界抽取，补中文紧邻回归；可审查冲突应进入隔离草稿/集中Review或WaitingForInput，继续无依赖章节。</p><p class="source">代码：<a href="../../src/ManualStudio.Automation.Contracts/Stages/EvidencePipeline.cs">src/ManualStudio.Automation.Contracts/Stages/EvidencePipeline.cs:223</a> · 证据 <a href="#probe-voltage_regex_misses_adjacent_chinese">voltage_regex_misses_adjacent_chinese</a> · <a href="#probe-voltage_conflict_never_reaches_review">voltage_conflict_never_reaches_review</a></p></article>
+<article id="R11"><div class="tag">P2 · Static</div><h3>R11 知识决定回读未按当前来源收敛，可能夹带其他任务的发布项</h3><p>分组列表有来源过滤，但决定回读只使用publishableOnly=true，随后将全局_decisionIds全部准备/批准/发布；没有明确跨来源选择。</p><p><b>修复方向：</b>决定关联SourceRevision/ImportRun，按选定来源查询；跨来源发布需显式选择和范围汇总，不从全局待发布集合隐式取值。</p><p class="source">代码：<a href="../../src/ManualStudio.Desktop/ViewModels/KnowledgeSourceViewModel.cs">src/ManualStudio.Desktop/ViewModels/KnowledgeSourceViewModel.cs:192</a></p></article>
+<article id="R12"><div class="tag">P2 · Static</div><h3>R12 共享候选来源关系、批审与定位仍未完整</h3><p>共享fingerprint仍通过单一ImportRunId重指；两来源共有定义时更新一侧会错标。Split/Merge只是明确拒绝，仍没有批量等价审核；表格文字逐cell证据和OLE遗漏标记也未完整。</p><p><b>修复方向：</b>建立候选↔来源多对多；覆盖两来源增量；实现或明确保留未完成的批审能力，并完善cell/OLE完整性。</p><p class="source">代码：<a href="../../src/ManualStudio.Data/Knowledge/KnowledgeImportService.cs">src/ManualStudio.Data/Knowledge/KnowledgeImportService.cs:143</a></p></article>
+<article id="R13"><div class="tag">P2 · Static</div><h3>R13 长任务与业务检查点恢复仍未闭环</h3><p>Framework图只处理哈希，与业务foreach分离；租约没有步骤执行中heartbeat，预取消在try外；provider只有一项Live能力仍可能激活。</p><p><b>修复方向：</b>把业务执行器接入真正workflow或明确以应用账本为唯一恢复机制；补长步骤续租、取消和按功能校验必需能力的测试。</p><p class="source">代码：<a href="../../src/ManualStudio.Automation/Runtime/FrameworkWorkflowAdapter.cs">src/ManualStudio.Automation/Runtime/FrameworkWorkflowAdapter.cs:139</a></p></article>
+<h2>上次 F01–F20 逐项状态</h2><table><thead><tr><th>编号</th><th>本轮状态</th><th>边界说明</th></tr></thead><tbody><tr><td>F01</td><td>部分修复</td><td>失败步骤不再假送审；起草/翻译仍无模型调用，只做清单与已有译文处理。</td></tr><tr><td>F02</td><td>部分修复</td><td>原拒绝直发漏洞已拦；单说明Reject/Edit重建已实现，但UI应用条件和跨节点身份仍有缺陷。</td></tr><tr><td>F03</td><td>部分修复</td><td>原缺变量直发已拦；实时数据可给旧字节解锁，待确认项处理仍无法闭环。</td></tr><tr><td>F04</td><td>原触发已修，完整性待补</td><td>数据库备份恢复保留workflow；同名文件的实际hash仍未验证。</td></tr><tr><td>F05</td><td>已修复并复现核对</td><td>新发布保留OLD_A/OLD_B并加入NEW_C。</td></tr><tr><td>F06</td><td>部分修复</td><td>新草稿头会阻止旧包；只增加/更新来源却未重建草稿时仍可发旧包。</td></tr><tr><td>F07</td><td>已修复并复现核对</td><td>改staging snapshot.json不再污染历史，正式记录读取受hash保护的blob。</td></tr><tr><td>F08</td><td>部分修复</td><td>先审核再视觉确认已允许；低风险应用按钮、请求重写和pending编辑仍卡住。</td></tr><tr><td>F09</td><td>已修复并复现核对</td><td>查询指定旧知识版本时effective release保持旧版。</td></tr><tr><td>F10</td><td>部分修复</td><td>generic/context冲突和投影保护有改进；context-only版本仍可能走无范围fallback。</td></tr><tr><td>F11</td><td>底层已修，界面未完整</td><td>Evidence绑定与候选摘录已接；手册Review仍主要显示证据数量。</td></tr><tr><td>F12</td><td>已修复，代码与现有回归核对</td><td>LinkExisting保留原修订/说明，只合并来源证据。</td></tr><tr><td>F13</td><td>部分修复</td><td>旧候选决定校验和不支持的多选拒绝已加；共享候选仍只有单一来源归属，合并/拆分仍不可用。</td></tr><tr><td>F14</td><td>部分修复</td><td>分组分页/来源过滤和决定回读已加；回读决定却为全库，发布范围与当前来源不一致。</td></tr><tr><td>F15</td><td>已修复，代码与现有回归核对</td><td>复用条件包含PrivacyClass与authority scope。</td></tr><tr><td>F16</td><td>部分修复</td><td>执行中取消和租约到期检查有改进；预取消/心跳/真正业务checkpoint仍不完整。</td></tr><tr><td>F17</td><td>已修复并复现核对</td><td>工作包草稿头实际保存；MarkStale能写状态和事件。</td></tr><tr><td>F18</td><td>代码路径已修</td><td>先待交付，文件完成后正式；尚缺真实逐崩溃点验收。</td></tr><tr><td>F19</td><td>部分修复</td><td>表内图片和部分遗漏标记已修；单元格文字定位、OLE完整性仍缺。</td></tr><tr><td>F20</td><td>部分修复</td><td>不支持选项明确拒绝、语言不再固定；模型接口实现和必需能力画像仍未接完。</td></tr></tbody></table>
+<h2>测试与证据</h2>
+<ul><li>构建：<code>dotnet build ManualStudio.slnx --no-restore --nologo -v quiet</code>，成功，0 警告、0 错误。</li>
+<li>常规测试过滤：<code>Category!=Slow&amp;Category!=External</code>，296 通过、0 失败、0 跳过。<a href="../../out/test-results/codex-recheck-20261103-local.trx">TRX</a></li>
+<li>真实资料补测：<code>ExplanationParserTests.Real_explanation_document</code> 与 <code>ReferenceRetargetingIntegrationTests.Two_real_manuals</code>，2 通过。<a href="../../out/test-results/codex-recheck-20261103-real-samples.trx">TRX</a></li>
+<li>隔离探针复用测试 fixture，调用当前服务，使用临时 SQLite 和 DOCX。<a href="../../out/codex-ai-review-probes/Program.cs">探针源码</a> · <a href="../../out/codex-ai-review-probes/ReviewProbes.csproj">项目文件</a></li></ul>
+<div class="note">本次未修改产品源码、正式业务数据库或用户原始手册。探针中的 Human / VisualCheckAttestation 为测试合成数据，只用于验证领域门禁，不代表人工 Word 视觉验收。未调用真实模型、未执行桌面完整 UI 验收、未证明生产部署可用。既有审查构建缓存继续复用，本轮未重试清理。</div>
+<h2>隔离探针原始观察</h2>
+<details id="probe-runtime_failed_assembly"><summary>1. runtime_failed_assembly</summary><pre>{
+  &quot;commandStatus&quot;: &quot;Rejected&quot;,
+  &quot;taskStatus&quot;: &quot;Failed&quot;,
+  &quot;failedSteps&quot;: [
+    &quot;ResolveProfile&quot;
+  ],
+  &quot;draftCount&quot;: 0
+}</pre></details>
+<details id="probe-pending_and_missing_variable_publication"><summary>2. pending_and_missing_variable_publication</summary><pre>{
+  &quot;published&quot;: false,
+  &quot;status&quot;: null,
+  &quot;reviewOperations&quot;: 1,
+  &quot;containsPending&quot;: false,
+  &quot;containsMissingVariable&quot;: false
+}</pre></details>
+<details id="probe-rejected_change_still_published"><summary>3. rejected_change_still_published</summary><pre>{
+  &quot;blocked&quot;: true,
+  &quot;Status&quot;: &quot;Rejected&quot;,
+  &quot;Code&quot;: &quot;review.blocked&quot;,
+  &quot;Message&quot;: &quot;有 1 项拒绝或修改后接受的决定尚未应用到草稿；请先「应用决定并重建审核包」，旧审核包不能发布。&quot;
+}</pre></details>
+<details id="probe-review_then_visual_attestation"><summary>4. review_then_visual_attestation</summary><pre>{
+  &quot;visualAccepted&quot;: true,
+  &quot;ErrorCode&quot;: null,
+  &quot;Message&quot;: null
+}</pre></details>
+<details id="probe-stale_draft_approval"><summary>5. stale_draft_approval</summary><pre>{
+  &quot;firstDraft&quot;: &quot;03538cd1-0897-4b8d-88d9-6e56cb6dc19c&quot;,
+  &quot;secondDraft&quot;: &quot;452a823b-44d8-4f83-8ef6-2aa262a1b3eb&quot;,
+  &quot;currentDraft&quot;: &quot;452a823b-44d8-4f83-8ef6-2aa262a1b3eb&quot;,
+  &quot;workPackageHead&quot;: &quot;452a823b-44d8-4f83-8ef6-2aa262a1b3eb&quot;,
+  &quot;oldPackagePublished&quot;: false,
+  &quot;containsNewRevision&quot;: false
+}</pre></details>
+<details id="probe-auto_backup_restore_workflow"><summary>6. auto_backup_restore_workflow</summary><pre>{
+  &quot;backupFormat&quot;: 2,
+  &quot;HasPictures&quot;: false,
+  &quot;WorkflowFiles&quot;: 0,
+  &quot;filesBefore&quot;: 6,
+  &quot;filesAfter&quot;: 6,
+  &quot;reviewPackagesStillInDatabase&quot;: 1
+}</pre></details>
+<details id="probe-incremental_knowledge_release"><summary>7. incremental_knowledge_release</summary><pre>{
+  &quot;oldLabels&quot;: [
+    &quot;OLD_A&quot;,
+    &quot;OLD_B&quot;
+  ],
+  &quot;activeLabels&quot;: [
+    &quot;OLD_A&quot;,
+    &quot;OLD_B&quot;,
+    &quot;NEW_C&quot;
+  ],
+  &quot;requestedOldRelease&quot;: &quot;76d9fab2-4db7-4693-9f82-ed1a4c3f68ac&quot;,
+  &quot;effectiveRelease&quot;: &quot;76d9fab2-4db7-4693-9f82-ed1a4c3f68ac&quot;,
+  &quot;pinnedOldLabelResult&quot;: &quot;Unique&quot;
+}</pre></details>
+<details id="probe-snapshot_json_tamper"><summary>8. snapshot_json_tamper</summary><pre>{
+  &quot;status&quot;: &quot;Completed&quot;,
+  &quot;historyTitle&quot;: &quot;測試手冊&quot;,
+  &quot;deliveredWordContainsTamperedTitle&quot;: false
+}</pre></details>
+<details id="probe-pending_plain_accept"><summary>9. pending_plain_accept</summary><pre>{
+  &quot;published&quot;: false,
+  &quot;ErrorCode&quot;: &quot;review.blocked&quot;,
+  &quot;Message&quot;: &quot;待确认内容未获人工确认，不能发布：「待确认」含有【待確認】內容，正式發行前需要確認。&quot;,
+  &quot;operationTitles&quot;: [
+    &quot;「待确认」含有【待確認】内容，正式发布前必须由人工确认。&quot;
+  ],
+  &quot;containsPending&quot;: false
+}</pre></details>
+<details id="probe-live_variable_unlocks_old_word"><summary>10. live_variable_unlocks_old_word</summary><pre>{
+  &quot;preparedMissingIssues&quot;: 1,
+  &quot;published&quot;: true,
+  &quot;ErrorCode&quot;: null,
+  &quot;oldWordStillMissingValue&quot;: true
+}</pre></details>
+<details id="probe-source_changed_without_rebuilding"><summary>11. source_changed_without_rebuilding</summary><pre>{
+  &quot;sourceSetChanged&quot;: true,
+  &quot;oldPackagePublished&quot;: true,
+  &quot;ErrorCode&quot;: null
+}</pre></details>
+<details id="probe-low_risk_reject_apply_button"><summary>12. low_risk_reject_apply_button</summary><pre>{
+  &quot;operationWasLowRisk&quot;: true,
+  &quot;hasRejected&quot;: true,
+  &quot;applyButtonEnabled&quot;: false
+}</pre></details>
+<details id="probe-rewrite_request_cannot_restart"><summary>13. rewrite_request_cannot_restart</summary><pre>{
+  &quot;rewriteAccepted&quot;: true,
+  &quot;taskStatus&quot;: &quot;AwaitingReview&quot;,
+  &quot;restartAccepted&quot;: false,
+  &quot;ErrorCode&quot;: &quot;review.blocked&quot;,
+  &quot;Message&quot;: &quot;当前状态 AwaitingReview 不能开始运行。&quot;
+}</pre></details>
+<details id="probe-same_element_id_cross_node_edit"><summary>14. same_element_id_cross_node_edit</summary><pre>{
+  &quot;changedOperationCount&quot;: 1,
+  &quot;nodeDescriptions&quot;: [
+    &quot;ONLY_FIRST_NODE_SHOULD_CHANGE&quot;,
+    &quot;ONLY_FIRST_NODE_SHOULD_CHANGE&quot;
+  ],
+  &quot;changedNodeCount&quot;: 2
+}</pre></details>
+<details id="probe-database_only_restore_accepts_corrupted_bytes"><summary>15. database_only_restore_accepts_corrupted_bytes</summary><pre>{
+  &quot;restoreSucceeded&quot;: true,
+  &quot;approvedHash&quot;: &quot;2c38a4ca6e4485c478a672a260292a9fdad22e072e5af16d5f84dd6fecd43142&quot;,
+  &quot;restoredFileMatchesApproved&quot;: false
+}</pre></details>
+<details id="probe-voltage_conflict_never_reaches_review"><summary>16. voltage_conflict_never_reaches_review</summary><pre>{
+  &quot;commandStatus&quot;: &quot;Rejected&quot;,
+  &quot;ErrorCode&quot;: &quot;fact.conflict&quot;,
+  &quot;taskStatus&quot;: &quot;Failed&quot;,
+  &quot;currentStage&quot;: &quot;ResolveProfile&quot;,
+  &quot;draftCount&quot;: 0
+}</pre></details>
+<details id="probe-voltage_regex_misses_adjacent_chinese"><summary>17. voltage_regex_misses_adjacent_chinese</summary><pre>{
+  &quot;commandStatus&quot;: &quot;Success&quot;,
+  &quot;ErrorCode&quot;: null,
+  &quot;taskStatus&quot;: &quot;AwaitingReview&quot;,
+  &quot;currentStage&quot;: &quot;PrepareReview&quot;,
+  &quot;draftCount&quot;: 1,
+  &quot;profileStepOutput&quot;: &quot;{\&quot;targetModel\&quot;:\&quot;PUB-01\&quot;,\&quot;facts\&quot;:1,\&quot;mappings\&quot;:0,\&quot;issues\&quot;:0,\&quot;blocking\&quot;:0}&quot;
+}</pre></details>
+<details id="probe-context_only_release_falls_back_to_unscoped_label"><summary>18. context_only_release_falls_back_to_unscoped_label</summary><pre>{
+  &quot;requestedGroup&quot;: &quot;手臂機構&quot;,
+  &quot;scopedResult&quot;: &quot;NoMatch&quot;,
+  &quot;legacyPathReturnedExplanation&quot;: true,
+  &quot;legacyExplanation&quot;: &quot;按此鍵可使右列橫移伺服寸動前進&quot;
+}</pre></details>
+<details id="probe-duplicate_screen_module_build"><summary>19. duplicate_screen_module_build</summary><pre>{
+  &quot;buildSucceeded&quot;: false,
+  &quot;error&quot;: &quot;SQLite Error 19: 'UNIQUE constraint failed: ElementKnowledgeBindings.DraftRevisionId, ElementKnowledgeBindings.ElementId'.&quot;,
+  &quot;revision&quot;: &quot;&quot;
+}</pre></details>
+<p class="meta">探针执行进程成功退出仅表示观察完成，不表示产品通过验收。原始场景中 GateRejection 是修复有效的证据；后续场景揭示的是不同边界。</p>
+</main></body></html>

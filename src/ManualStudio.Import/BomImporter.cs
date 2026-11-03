@@ -1,0 +1,64 @@
+using ClosedXML.Excel;
+
+namespace ManualStudio.Import;
+
+public sealed record BomTable(string Sheet, IReadOnlyList<string> Header, IReadOnlyList<IReadOnlyList<string>> Rows);
+
+/// <summary>Reads a BOM exported from the ERP as .xlsx: finds the header row by its column names and keeps code, description, quantity and unit.</summary>
+public static class BomImporter
+{
+    private static readonly string[] CodeHeaders = ["元件編碼", "元件编码", "料號", "料号", "品號", "品号", "物料編碼", "物料编码", "零件編號", "零件编号", "Part No", "PartNo", "Item No", "P/N"];
+    private static readonly string[] DescriptionHeaders = ["物件說明", "物件说明", "品名規格", "品名规格", "品名", "規格", "规格", "描述", "名稱", "名称", "說明", "说明", "Description", "Desc"];
+    private static readonly string[] QuantityHeaders = ["數量", "数量", "用量", "Qty", "QTY", "Quantity"];
+    private static readonly string[] UnitHeaders = ["單位", "单位", "Unit", "UOM"];
+
+    public static BomTable Read(string path)
+    {
+        using var workbook = new XLWorkbook(path);
+        foreach (var sheet in workbook.Worksheets)
+        {
+            var used = sheet.RangeUsed();
+            if (used is null)
+                continue;
+            foreach (var row in used.Rows().Take(30))
+            {
+                var cells = row.Cells().Select(c => (Column: c.Address.ColumnNumber, Text: c.GetFormattedString().Trim())).ToList();
+                var code = Find(cells, CodeHeaders);
+                var description = Find(cells, DescriptionHeaders);
+                if (code is null || description is null)
+                    continue;
+
+                var columns = new List<(string Name, int Column)> { ("元件編碼", code.Value), ("物件說明", description.Value) };
+                if (Find(cells, QuantityHeaders) is int quantity)
+                    columns.Add(("數量", quantity));
+                if (Find(cells, UnitHeaders) is int unit)
+                    columns.Add(("單位", unit));
+
+                var rows = new List<IReadOnlyList<string>>();
+                for (var r = row.RowNumber() + 1; r <= used.LastRow().RowNumber(); r++)
+                {
+                    var values = columns.Select(c => sheet.Cell(r, c.Column).GetFormattedString().Trim()).ToList();
+                    if (values[0].Length > 0)
+                        rows.Add(values);
+                }
+                return new BomTable(sheet.Name, columns.Select(c => c.Name).ToList(), rows);
+            }
+        }
+        throw new InvalidDataException($"找不到 BOM 表头。需要有料号列（{string.Join("、", CodeHeaders.Take(6))}…）和说明列（{string.Join("、", DescriptionHeaders.Take(6))}…）。");
+    }
+
+    private static int? Find(IEnumerable<(int Column, string Text)> cells, string[] names) =>
+        cells.FirstOrDefault(c => names.Any(n => string.Equals(c.Text.Replace(" ", ""), n.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))) is { Text.Length: > 0 } hit
+            ? hit.Column
+            : null;
+
+    /// <summary>Assembly names from rows such as "TRAY收放板機-機架機構R" → "機架機構R".</summary>
+    public static IReadOnlyList<string> Mechanisms(BomTable table) =>
+        table.Rows
+            .Select(r => r.Count > 1 ? r[1] : "")
+            .Where(d => d.Contains("機構") || d.Contains("机构"))
+            .Select(d => d.Split(['-', '_', '－']).Last().Trim().TrimStart('●').Trim())
+            .Where(d => d.Length is > 1 and <= 30)
+            .Distinct()
+            .ToList();
+}

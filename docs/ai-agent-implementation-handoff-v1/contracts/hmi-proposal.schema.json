@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:manualstudio:handoff:hmi-proposal-v1",
+  "title": "HMI resolution proposal v1 (application contract, not approval)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "inputManifestHash",
+    "knowledgeReleaseId",
+    "items",
+    "coverage"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "inputManifestHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "knowledgeReleaseId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "elementInstanceId",
+          "decisionKind",
+          "entryRevisionId",
+          "patternRevisionId",
+          "proposedDescription",
+          "boundParameters",
+          "evidenceIds",
+          "reason",
+          "issueCodes"
+        ],
+        "properties": {
+          "elementInstanceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decisionKind": {
+            "enum": [
+              "UseEntry",
+              "UsePattern",
+              "Draft",
+              "Unresolved"
+            ]
+          },
+          "entryRevisionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "patternRevisionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposedDescription": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "boundParameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "value"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              }
+            },
+            "maxItems": 30
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "issueCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9.-]{1,99}$"
+            },
+            "maxItems": 40,
+            "uniqueItems": true
+          }
+        },
+        "description": "模型只能提出建议；此对象没有批准、权限或业务提交字段。ID必须属于宿主提供的当前输入白名单。",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "decisionKind": {
+                  "const": "UseEntry"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "entryRevisionId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "patternRevisionId": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "decisionKind": {
+                  "const": "UsePattern"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "patternRevisionId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "entryRevisionId": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "decisionKind": {
+                  "const": "Draft"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "proposedDescription": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 12000
+                },
+                "entryRevisionId": {
+                  "type": "null"
+                },
+                "patternRevisionId": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "decisionKind": {
+                  "const": "Unresolved"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "proposedDescription": {
+                  "type": "null"
+                },
+                "entryRevisionId": {
+                  "type": "null"
+                },
+                "patternRevisionId": {
+                  "type": "null"
+                },
+                "issueCodes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "maxItems": 1000,
+      "minItems": 1
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputElementIds",
+        "unresolvedElementIds"
+      ],
+      "properties": {
+        "inputElementIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "unresolvedElementIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 1000,
+          "uniqueItems": true
+        }
+      }
+    }
+  }
+}

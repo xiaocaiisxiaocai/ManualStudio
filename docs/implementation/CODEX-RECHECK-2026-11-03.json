@@ -1,0 +1,286 @@
+{
+  "reviewDate": "2026-11-03",
+  "conclusion": "Substantial fixes verified, but not all findings resolved and AI end-to-end goal still incomplete.",
+  "build": {
+    "passed": true,
+    "warnings": 0,
+    "errors": 0
+  },
+  "tests": {
+    "localNonSlow": {
+      "passed": 296,
+      "failed": 0,
+      "skipped": 0
+    },
+    "realSampleFollowup": {
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0
+    },
+    "note": "Separate runs; a source test may be included in both. Do not add as a unique total."
+  },
+  "originalEightProbeTriggers": "All now corrected or blocked in isolated reproduction",
+  "previousFindings": [
+    {
+      "id": "F01",
+      "state": "部分修复",
+      "note": "失败步骤不再假送审；起草/翻译仍无模型调用，只做清单与已有译文处理。"
+    },
+    {
+      "id": "F02",
+      "state": "部分修复",
+      "note": "原拒绝直发漏洞已拦；单说明Reject/Edit重建已实现，但UI应用条件和跨节点身份仍有缺陷。"
+    },
+    {
+      "id": "F03",
+      "state": "部分修复",
+      "note": "原缺变量直发已拦；实时数据可给旧字节解锁，待确认项处理仍无法闭环。"
+    },
+    {
+      "id": "F04",
+      "state": "原触发已修，完整性待补",
+      "note": "数据库备份恢复保留workflow；同名文件的实际hash仍未验证。"
+    },
+    {
+      "id": "F05",
+      "state": "已修复并复现核对",
+      "note": "新发布保留OLD_A/OLD_B并加入NEW_C。"
+    },
+    {
+      "id": "F06",
+      "state": "部分修复",
+      "note": "新草稿头会阻止旧包；只增加/更新来源却未重建草稿时仍可发旧包。"
+    },
+    {
+      "id": "F07",
+      "state": "已修复并复现核对",
+      "note": "改staging snapshot.json不再污染历史，正式记录读取受hash保护的blob。"
+    },
+    {
+      "id": "F08",
+      "state": "部分修复",
+      "note": "先审核再视觉确认已允许；低风险应用按钮、请求重写和pending编辑仍卡住。"
+    },
+    {
+      "id": "F09",
+      "state": "已修复并复现核对",
+      "note": "查询指定旧知识版本时effective release保持旧版。"
+    },
+    {
+      "id": "F10",
+      "state": "部分修复",
+      "note": "generic/context冲突和投影保护有改进；context-only版本仍可能走无范围fallback。"
+    },
+    {
+      "id": "F11",
+      "state": "底层已修，界面未完整",
+      "note": "Evidence绑定与候选摘录已接；手册Review仍主要显示证据数量。"
+    },
+    {
+      "id": "F12",
+      "state": "已修复，代码与现有回归核对",
+      "note": "LinkExisting保留原修订/说明，只合并来源证据。"
+    },
+    {
+      "id": "F13",
+      "state": "部分修复",
+      "note": "旧候选决定校验和不支持的多选拒绝已加；共享候选仍只有单一来源归属，合并/拆分仍不可用。"
+    },
+    {
+      "id": "F14",
+      "state": "部分修复",
+      "note": "分组分页/来源过滤和决定回读已加；回读决定却为全库，发布范围与当前来源不一致。"
+    },
+    {
+      "id": "F15",
+      "state": "已修复，代码与现有回归核对",
+      "note": "复用条件包含PrivacyClass与authority scope。"
+    },
+    {
+      "id": "F16",
+      "state": "部分修复",
+      "note": "执行中取消和租约到期检查有改进；预取消/心跳/真正业务checkpoint仍不完整。"
+    },
+    {
+      "id": "F17",
+      "state": "已修复并复现核对",
+      "note": "工作包草稿头实际保存；MarkStale能写状态和事件。"
+    },
+    {
+      "id": "F18",
+      "state": "代码路径已修",
+      "note": "先待交付，文件完成后正式；尚缺真实逐崩溃点验收。"
+    },
+    {
+      "id": "F19",
+      "state": "部分修复",
+      "note": "表内图片和部分遗漏标记已修；单元格文字定位、OLE完整性仍缺。"
+    },
+    {
+      "id": "F20",
+      "state": "部分修复",
+      "note": "不支持选项明确拒绝、语言不再固定；模型接口实现和必需能力画像仍未接完。"
+    }
+  ],
+  "remainingFindings": [
+    {
+      "id": "R01",
+      "priority": "P1",
+      "title": "新流程仍未调用模型进行起草或补译",
+      "evidence": "Static",
+      "path": "src/ManualStudio.Data/Automation/AutomationRuntime.cs",
+      "line": 297,
+      "detail": "DraftContentAsync只统计现有草稿节点/内容块，TranslateAsync只读取翻译记忆；运行时没有IAgentRuntime/IChatClient依赖。Framework图在业务步骤前执行的是哈希函数，不是这些业务步骤。",
+      "impact": "界面仍称AI生成，但缺失章节、说明或译文不会由Agent生成。配置好接口也不能使当前调用链自动产生这些内容。",
+      "fix": "把模型、工具和输出校验接入实际阶段；用可计数provider spy证明调用及输出真的写入新草稿。未执行的能力明确显示不可用。"
+    },
+    {
+      "id": "R02",
+      "priority": "P1",
+      "title": "实时变量更新能放行仍缺值的旧 Word",
+      "evidence": "Reproduced",
+      "probe": "live_variable_unlocks_old_word",
+      "path": "src/ManualStudio.Data/Publication/ReviewPublicationService.cs",
+      "line": 487,
+      "detail": "准备包的DOCX已经冻结，但批准时用实时Machine/设置/译文重新计算ReleaseGate，未证明本次检查结果对应已准备字节。",
+      "observed": "准备包有variable.missing；之后补机型变量但不重建Word，发布返回成功，交付文件仍含【待填：MISSING_VARIABLE】。",
+      "fix": "门禁与渲染输入、字节绑定到同一不可变快照；影响渲染的数据变化时使包过期并重新生成。"
+    },
+    {
+      "id": "R03",
+      "priority": "P1",
+      "title": "来源变化后旧审核包仍可发布",
+      "evidence": "Reproduced",
+      "probe": "source_changed_without_rebuilding",
+      "path": "src/ManualStudio.Data/Publication/ReviewPublicationService.cs",
+      "line": 434,
+      "detail": "只检查当前草稿头，未比较任务当前SourceSetHash/来源修订集合与草稿固定输入。",
+      "observed": "新增来源后SourceSetHash已改变，未Build第二草稿，旧包仍发布成功。",
+      "fix": "准备、视觉确认、最终应用均核对固定输入/来源/base版本；来源变化触发相关包Stale。"
+    },
+    {
+      "id": "R04",
+      "priority": "P1",
+      "title": "一个元件实例的修改会影响另一节点；重复画面还可能写库失败",
+      "evidence": "Reproduced",
+      "probe": "same_element_id_cross_node_edit",
+      "extraProbe": "duplicate_screen_module_build",
+      "path": "src/ManualStudio.Data/Automation/DraftBuildService.cs",
+      "line": 218,
+      "detail": "说明修改字典只按ElementId索引，忽略已经解析出的NodeKey/BlockId；绑定唯一约束也只有DraftRevisionId+ElementId。库模块重复引用会共享这些内容GUID。",
+      "observed": "只编辑1个operation，两个节点的说明都变为ONLY_FIRST_NODE_SHOULD_CHANGE；两次引用同一空说明画面时还触发ElementKnowledgeBindings唯一约束异常。",
+      "fix": "用(DraftRevisionId,NodeKey,BlockId,ElementId)定位实例、存绑定和应用操作；迁移唯一索引并覆盖重复引用/拷贝覆盖场景。"
+    },
+    {
+      "id": "R05",
+      "priority": "P1",
+      "title": "低风险拒绝或编辑后，界面无法应用决定",
+      "evidence": "Reproduced",
+      "probe": "low_risk_reject_apply_button",
+      "path": "src/ManualStudio.Desktop/ViewModels/ReviewWorkspaceViewModel.cs",
+      "line": 34,
+      "detail": "CanApplyDecisions根据是否存在高风险项判断，未根据Rejected/AcceptedEdited未应用决定判断。",
+      "observed": "operationWasLowRisk=true，已记录Rejected，但applyButtonEnabled=false。后端同时禁止未应用决定发布。",
+      "fix": "由服务返回需要物化的决定状态，或按实际操作状态计算；新增点击Reject/Edit→Apply→新包→发布的UI全流程测试。"
+    },
+    {
+      "id": "R06",
+      "priority": "P1",
+      "title": "请求重写只作废旧包，没有启动下一轮",
+      "evidence": "Reproduced",
+      "probe": "rewrite_request_cannot_restart",
+      "path": "src/ManualStudio.Data/Publication/ReviewPublicationService.cs",
+      "line": 398,
+      "detail": "RequestRevision只MarkStale并记事件，返回旧RunHandle；任务仍AwaitingReview，StartFirstRun不接受该状态。",
+      "observed": "rewriteAccepted=true，但任务仍AwaitingReview，restartAccepted=false，旧包已经过期。",
+      "fix": "在同一命令中建立合法的新generation/运行并带入修改要求，或转为明确可恢复状态；UI进入新任务进度，不停在过期包。"
+    },
+    {
+      "id": "R07",
+      "priority": "P1",
+      "title": "机构专属释义仍可能被旧路径当通用说明",
+      "evidence": "Reproduced",
+      "probe": "context_only_release_falls_back_to_unscoped_label",
+      "path": "src/ManualStudio.Data/Services/LabelService.cs",
+      "line": 43,
+      "detail": "ReleaseMatcher过滤所有带context项后若为空，会回退到扁平兼容表；该表里的首个context投影没有匹配约束。",
+      "observed": "请求手臂機構的JOG+，新版catalog返回NoMatch，但旧LabelMatcher返回了右列横移伺服说明。",
+      "fix": "活动权威存在时不得回退到无范围投影；给OCR/填说明入口传完整context并直接使用统一resolver。"
+    },
+    {
+      "id": "R08",
+      "priority": "P2",
+      "title": "待确认项接受后仍卡住，编辑ResolveIssue也未实现",
+      "evidence": "Reproduced + Static",
+      "probe": "pending_plain_accept",
+      "path": "src/ManualStudio.Data/Publication/ReleaseGate.cs",
+      "line": 76,
+      "detail": "DraftValidator和ManualRenderer对同一pending生成不同文本/身份；确认匹配依赖NodeKey或完整消息文本。ResolveIssue的AcceptEdited又不在真正内容操作列表中。",
+      "observed": "逐项Accept并给出理由后仍review.blocked；operation是简体提示，剩余门禁是另一条繁体提示。本轮没有证实普通Accept可直接放行pending。",
+      "fix": "使用稳定IssueId并统一确认身份；确认/编辑产生明确内容修订及新字节，保留原正式门禁，不靠翻译后的提示文本比较。"
+    },
+    {
+      "id": "R09",
+      "priority": "P2",
+      "title": "自动备份恢复只核对引用存在，不核对字节",
+      "evidence": "Reproduced",
+      "probe": "database_only_restore_accepts_corrupted_bytes",
+      "path": "src/ManualStudio.Data/BackupManifestRestore.cs",
+      "line": 235,
+      "detail": "DB-only恢复预检SourceBlob/staged DOCX等主要使用File.Exists或hash文件名匹配，没有计算实际SHA-256。",
+      "observed": "保留路径但追加改坏已准备DOCX，恢复仍成功；文件hash与批准hash不同。",
+      "fix": "按恢复数据库中的引用逐文件检查实际长度/hash，坏引用在数据库切换前拒绝；完整恢复也做同样的引用闭环验证。"
+    },
+    {
+      "id": "R10",
+      "priority": "P2",
+      "title": "电压抽取受中文相邻字符影响，冲突进入Review前又被整轮拒绝",
+      "evidence": "Reproduced",
+      "probe": "voltage_regex_misses_adjacent_chinese",
+      "extraProbe": "voltage_conflict_never_reaches_review",
+      "path": "src/ManualStudio.Automation.Contracts/Stages/EvidencePipeline.cs",
+      "line": 223,
+      "detail": "正则V后使用Unicode词边界，使AC220V电源中的220漏识别。两值被识别时ResolveProfile又直接Failed，无法留给统一Review。",
+      "observed": "两行含220/380但V紧接中文时profile facts=1且无冲突；加分隔空白后任务Failed、停ResolveProfile且草稿数0。",
+      "fix": "按工业数值/单位边界抽取，补中文紧邻回归；可审查冲突应进入隔离草稿/集中Review或WaitingForInput，继续无依赖章节。"
+    },
+    {
+      "id": "R11",
+      "priority": "P2",
+      "title": "知识决定回读未按当前来源收敛，可能夹带其他任务的发布项",
+      "evidence": "Static",
+      "path": "src/ManualStudio.Desktop/ViewModels/KnowledgeSourceViewModel.cs",
+      "line": 192,
+      "detail": "分组列表有来源过滤，但决定回读只使用publishableOnly=true，随后将全局_decisionIds全部准备/批准/发布；没有明确跨来源选择。",
+      "fix": "决定关联SourceRevision/ImportRun，按选定来源查询；跨来源发布需显式选择和范围汇总，不从全局待发布集合隐式取值。"
+    },
+    {
+      "id": "R12",
+      "priority": "P2",
+      "title": "共享候选来源关系、批审与定位仍未完整",
+      "evidence": "Static",
+      "path": "src/ManualStudio.Data/Knowledge/KnowledgeImportService.cs",
+      "line": 143,
+      "detail": "共享fingerprint仍通过单一ImportRunId重指；两来源共有定义时更新一侧会错标。Split/Merge只是明确拒绝，仍没有批量等价审核；表格文字逐cell证据和OLE遗漏标记也未完整。",
+      "fix": "建立候选↔来源多对多；覆盖两来源增量；实现或明确保留未完成的批审能力，并完善cell/OLE完整性。"
+    },
+    {
+      "id": "R13",
+      "priority": "P2",
+      "title": "长任务与业务检查点恢复仍未闭环",
+      "evidence": "Static",
+      "path": "src/ManualStudio.Automation/Runtime/FrameworkWorkflowAdapter.cs",
+      "line": 139,
+      "detail": "Framework图只处理哈希，与业务foreach分离；租约没有步骤执行中heartbeat，预取消在try外；provider只有一项Live能力仍可能激活。",
+      "fix": "把业务执行器接入真正workflow或明确以应用账本为唯一恢复机制；补长步骤续租、取消和按功能校验必需能力的测试。"
+    }
+  ],
+  "observationsPath": "out/codex-ai-review-probes/observations-20261103.json",
+  "productCodeChangedByReview": false,
+  "limitations": [
+    "No live AI/provider calls",
+    "No real human visual acceptance; probe attestations synthetic",
+    "No production database or user original modified",
+    "Existing audit build cache reused; no cleanup deletion retried"
+  ]
+}

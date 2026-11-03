@@ -1,0 +1,115 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using ManualStudio.Desktop.ViewModels;
+
+namespace ManualStudio.Desktop.Views;
+
+/// <summary>Drag and drop: library modules onto the tree, and tree nodes within the tree.</summary>
+public partial class WorkbenchView : UserControl
+{
+    private static readonly DataFormat<LibraryItemViewModel> ModuleFormat = DataFormat.CreateInProcessFormat<LibraryItemViewModel>("ManualStudio.Module");
+    private static readonly DataFormat<NodeViewModel> NodeFormat = DataFormat.CreateInProcessFormat<NodeViewModel>("ManualStudio.Node");
+    private const double DragThreshold = 6;
+
+    private PointerPressedEventArgs? _pressed;
+    private Point _pressedAt;
+    private object? _dragItem;
+
+    public WorkbenchView()
+    {
+        InitializeComponent();
+
+        LibraryList.AddHandler(PointerPressedEvent, OnSourcePressed, RoutingStrategies.Tunnel);
+        LibraryList.AddHandler(PointerMovedEvent, OnSourceMoved, RoutingStrategies.Tunnel);
+        StructureTree.AddHandler(PointerPressedEvent, OnSourcePressed, RoutingStrategies.Tunnel);
+        StructureTree.AddHandler(PointerMovedEvent, OnSourceMoved, RoutingStrategies.Tunnel);
+
+        DragDrop.SetAllowDrop(StructureTree, true);
+        StructureTree.AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        StructureTree.AddHandler(DragDrop.DropEvent, OnDrop);
+    }
+
+    private WorkbenchViewModel? ViewModel => DataContext as WorkbenchViewModel;
+
+    private void OnSourcePressed(object? sender, PointerPressedEventArgs e)
+    {
+        _pressed = null;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.Source is not Visual source)
+            return;
+        // Do not start drags from text boxes or buttons inside items.
+        if (source.GetSelfAndVisualAncestors().Any(v => v is TextBox or Button))
+            return;
+        _dragItem = DataContextOf<LibraryItemViewModel>(source) ?? (object?)DataContextOf<NodeViewModel>(source);
+        if (_dragItem is null)
+            return;
+        _pressed = e;
+        _pressedAt = e.GetPosition(this);
+    }
+
+    private async void OnSourceMoved(object? sender, PointerEventArgs e)
+    {
+        if (_pressed is not { } pressed || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        var delta = e.GetPosition(this) - _pressedAt;
+        if (Math.Abs(delta.X) < DragThreshold && Math.Abs(delta.Y) < DragThreshold)
+            return;
+
+        _pressed = null;
+        var transfer = new DataTransfer();
+        var item = _dragItem switch
+        {
+            LibraryItemViewModel module => DataTransferItem.Create(ModuleFormat, module),
+            NodeViewModel node => DataTransferItem.Create(NodeFormat, node),
+            _ => null,
+        };
+        if (item is null)
+            return;
+        transfer.Add(item);
+        await DragDrop.DoDragDropAsync(pressed, transfer, _dragItem is NodeViewModel ? DragDropEffects.Move : DragDropEffects.Copy);
+    }
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        if (e.DataTransfer.Contains(ModuleFormat))
+            e.DragEffects = DragDropEffects.Copy;
+        else if (e.DataTransfer.Contains(NodeFormat))
+            e.DragEffects = DragDropEffects.Move;
+        else
+            e.DragEffects = DragDropEffects.None;
+    }
+
+    private async void OnDrop(object? sender, DragEventArgs e)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var (target, placement) = DropTarget(e);
+        if (e.DataTransfer.TryGetValue(ModuleFormat) is { } module)
+            await vm.DropModuleAsync(module.Module.Id, target, placement);
+        else if (e.DataTransfer.TryGetValue(NodeFormat) is { } node && node != target)
+            await vm.DropNodeAsync(node, target, placement);
+    }
+
+    /// <summary>Top third of a row inserts before it, bottom third after it, the middle of a chapter inserts into it.</summary>
+    private static (NodeViewModel? Target, DropPlacement Placement) DropTarget(DragEventArgs e)
+    {
+        if (e.Source is not Visual source)
+            return (null, DropPlacement.After);
+        var row = source.GetSelfAndVisualAncestors().OfType<Grid>().FirstOrDefault(g => g.Classes.Contains("nodeRow"));
+        if (row?.DataContext is not NodeViewModel target)
+            return (null, DropPlacement.After);
+
+        var y = e.GetPosition(row).Y;
+        var height = Math.Max(row.Bounds.Height, 1);
+        if (y < height / 3)
+            return (target, DropPlacement.Before);
+        if (y > height * 2 / 3 || !target.IsChapter)
+            return (target, DropPlacement.After);
+        return (target, DropPlacement.Inside);
+    }
+
+    private static T? DataContextOf<T>(Visual source) where T : class =>
+        source.GetSelfAndVisualAncestors().OfType<Control>().Select(c => c.DataContext).OfType<T>().FirstOrDefault();
+}

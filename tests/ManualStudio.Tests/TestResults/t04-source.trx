@@ -1,0 +1,64 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="c3596984-2c40-40fa-bf6e-fc1bb51586fb" name="SAC@DESKTOP-J0A3S8S 2026-11-02 22:13:44" runUser="DESKTOP-J0A3S8S\SAC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-11-02T22:13:44.4804430-08:00" queuing="2026-11-02T22:13:44.4804432-08:00" start="2026-11-02T22:13:40.6912472-08:00" finish="2026-11-02T22:13:46.1687735-08:00" />
+  <TestSettings name="default" id="5e1e54aa-0570-4596-9e45-ce87536acfbd">
+    <Deployment runDeploymentRoot="SAC_DESKTOP-J0A3S8S_2026-11-02_22_13_44" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="78dd91c9-87ee-477d-b46d-6639b6d03170" testId="cc9183cd-7d63-6ac9-cf25-6c961a753311" testName="ManualStudio.Tests.SourceEvidenceTests.Chunker_never_splits_table_rows_and_records_oversized_records" computerName="DESKTOP-J0A3S8S" duration="00:00:00.2480452" startTime="2026-11-02T22:13:45.1638901-08:00" endTime="2026-11-02T22:13:45.4119198-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="78dd91c9-87ee-477d-b46d-6639b6d03170" />
+    <UnitTestResult executionId="f6224dc3-d47c-42c8-a3d3-f1ec1894dd3f" testId="8de32d6c-bf1d-afa4-f477-b5745461e7d6" testName="ManualStudio.Tests.SourceEvidenceTests.Claim_extractor_preserves_both_voltages_and_marks_unresolved_use" computerName="DESKTOP-J0A3S8S" duration="00:00:00.2809278" startTime="2026-11-02T22:13:44.4652313-08:00" endTime="2026-11-02T22:13:44.7188209-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f6224dc3-d47c-42c8-a3d3-f1ec1894dd3f" />
+    <UnitTestResult executionId="305925eb-766e-4e9c-a83b-b5ce139828d3" testId="d0f1b3d9-5bb0-a90e-2f59-3167c38de41f" testName="ManualStudio.Tests.SourceEvidenceTests.Evidence_retrieval_filters_restricted_and_distinguishes_no_match_from_failure" computerName="DESKTOP-J0A3S8S" duration="00:00:00.4440023" startTime="2026-11-02T22:13:44.7201345-08:00" endTime="2026-11-02T22:13:45.1633400-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="305925eb-766e-4e9c-a83b-b5ce139828d3" />
+    <UnitTestResult executionId="242afa1b-1b16-4919-8c7e-694e5c0226ef" testId="affb05c7-363d-01a2-c41c-20de43957bcb" testName="ManualStudio.Tests.SourceEvidenceTests.Source_store_is_content_addressed_and_reuses_identical_revision" computerName="DESKTOP-J0A3S8S" duration="00:00:00.2554549" startTime="2026-11-02T22:13:45.8303238-08:00" endTime="2026-11-02T22:13:46.0857644-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="242afa1b-1b16-4919-8c7e-694e5c0226ef" />
+    <UnitTestResult executionId="212b32c9-8431-4e64-8d9d-f759929c1d37" testId="697b6e6f-a896-bd86-be58-300b1f0b8e67" testName="ManualStudio.Tests.SourceEvidenceTests.Docx_parser_keeps_merged_cells_and_repeated_image_occurrences" computerName="DESKTOP-J0A3S8S" duration="00:00:00.4170947" startTime="2026-11-02T22:13:45.4123905-08:00" endTime="2026-11-02T22:13:45.8295971-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="212b32c9-8431-4e64-8d9d-f759929c1d37" />
+    <UnitTestResult executionId="a36caa9c-e95a-462a-a57b-829c11df276d" testId="85460d03-f777-8445-aab6-f2eee6c83a32" testName="ManualStudio.Tests.SourceEvidenceTests.Docx_instructions_are_data_and_macros_are_rejected" computerName="DESKTOP-J0A3S8S" duration="00:00:02.7414678" startTime="2026-11-02T22:13:41.6778164-08:00" endTime="2026-11-02T22:13:44.4348432-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a36caa9c-e95a-462a-a57b-829c11df276d" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="ManualStudio.Tests.SourceEvidenceTests.Evidence_retrieval_filters_restricted_and_distinguishes_no_match_from_failure" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="d0f1b3d9-5bb0-a90e-2f59-3167c38de41f">
+      <Execution id="305925eb-766e-4e9c-a83b-b5ce139828d3" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.SourceEvidenceTests" name="Evidence_retrieval_filters_restricted_and_distinguishes_no_match_from_failure" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.SourceEvidenceTests.Source_store_is_content_addressed_and_reuses_identical_revision" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="affb05c7-363d-01a2-c41c-20de43957bcb">
+      <Execution id="242afa1b-1b16-4919-8c7e-694e5c0226ef" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.SourceEvidenceTests" name="Source_store_is_content_addressed_and_reuses_identical_revision" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.SourceEvidenceTests.Docx_parser_keeps_merged_cells_and_repeated_image_occurrences" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="697b6e6f-a896-bd86-be58-300b1f0b8e67">
+      <Execution id="212b32c9-8431-4e64-8d9d-f759929c1d37" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.SourceEvidenceTests" name="Docx_parser_keeps_merged_cells_and_repeated_image_occurrences" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.SourceEvidenceTests.Claim_extractor_preserves_both_voltages_and_marks_unresolved_use" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="8de32d6c-bf1d-afa4-f477-b5745461e7d6">
+      <Execution id="f6224dc3-d47c-42c8-a3d3-f1ec1894dd3f" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.SourceEvidenceTests" name="Claim_extractor_preserves_both_voltages_and_marks_unresolved_use" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.SourceEvidenceTests.Chunker_never_splits_table_rows_and_records_oversized_records" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="cc9183cd-7d63-6ac9-cf25-6c961a753311">
+      <Execution id="78dd91c9-87ee-477d-b46d-6639b6d03170" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.SourceEvidenceTests" name="Chunker_never_splits_table_rows_and_records_oversized_records" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.SourceEvidenceTests.Docx_instructions_are_data_and_macros_are_rejected" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="85460d03-f777-8445-aab6-f2eee6c83a32">
+      <Execution id="a36caa9c-e95a-462a-a57b-829c11df276d" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.SourceEvidenceTests" name="Docx_instructions_are_data_and_macros_are_rejected" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="cc9183cd-7d63-6ac9-cf25-6c961a753311" executionId="78dd91c9-87ee-477d-b46d-6639b6d03170" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="8de32d6c-bf1d-afa4-f477-b5745461e7d6" executionId="f6224dc3-d47c-42c8-a3d3-f1ec1894dd3f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="d0f1b3d9-5bb0-a90e-2f59-3167c38de41f" executionId="305925eb-766e-4e9c-a83b-b5ce139828d3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="affb05c7-363d-01a2-c41c-20de43957bcb" executionId="242afa1b-1b16-4919-8c7e-694e5c0226ef" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="697b6e6f-a896-bd86-be58-300b1f0b8e67" executionId="212b32c9-8431-4e64-8d9d-f759929c1d37" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="85460d03-f777-8445-aab6-f2eee6c83a32" executionId="a36caa9c-e95a-462a-a57b-829c11df276d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="列表中未列出的结果" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="所有已加载的结果" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="6" executed="6" passed="6" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.4+50e68bbb8b (64-bit .NET 10.0.14)&#xD;
+[xUnit.net 00:00:00.15]   Discovering: ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.29]   Discovered:  ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.32]   Starting:    ManualStudio.Tests&#xD;
+[xUnit.net 00:00:04.78]   Finished:    ManualStudio.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

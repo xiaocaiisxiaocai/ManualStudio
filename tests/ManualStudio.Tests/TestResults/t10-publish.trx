@@ -1,0 +1,52 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="39d6f321-a96b-4906-ba69-a5e264ff640f" name="SAC@DESKTOP-J0A3S8S 2026-11-02 22:54:51" runUser="DESKTOP-J0A3S8S\SAC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-11-02T22:54:51.9659586-08:00" queuing="2026-11-02T22:54:51.9659591-08:00" start="2026-11-02T22:54:46.8830442-08:00" finish="2026-11-02T22:54:53.0686039-08:00" />
+  <TestSettings name="default" id="5df457ee-2fc9-4bd5-ba86-3f4c881e1a16">
+    <Deployment runDeploymentRoot="SAC_DESKTOP-J0A3S8S_2026-11-02_22_54_51" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="cfb2eb66-0c1d-4792-bdbf-62811a57a924" testId="189ad913-1c58-fe24-946f-5b578b43c36c" testName="ManualStudio.Tests.ReviewPublicationTests.Visual_check_is_required_before_approval_and_approved_bytes_are_the_delivered_bytes" computerName="DESKTOP-J0A3S8S" duration="00:00:00.2701571" startTime="2026-11-02T22:54:52.7397705-08:00" endTime="2026-11-02T22:54:53.0100962-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="cfb2eb66-0c1d-4792-bdbf-62811a57a924" />
+    <UnitTestResult executionId="de13d853-91f0-43a3-a83b-a0697ae28e43" testId="bc3ed69a-9726-f23f-690b-2cbbb55958cf" testName="ManualStudio.Tests.ReviewPublicationTests.Tampered_review_artifact_is_rejected_and_creates_no_visible_publication" computerName="DESKTOP-J0A3S8S" duration="00:00:00.2286433" startTime="2026-11-02T22:54:52.5116515-08:00" endTime="2026-11-02T22:54:52.7393021-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="de13d853-91f0-43a3-a83b-a0697ae28e43" />
+    <UnitTestResult executionId="05e649d8-cf47-439e-83d0-75970b48eca9" testId="2a005c05-a3bd-dc41-aebd-abe81c6c3cf2" testName="ManualStudio.Tests.ReviewPublicationTests.Existing_target_file_with_different_bytes_is_not_overwritten" computerName="DESKTOP-J0A3S8S" duration="00:00:03.8089066" startTime="2026-11-02T22:54:48.1126543-08:00" endTime="2026-11-02T22:54:51.9294924-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="05e649d8-cf47-439e-83d0-75970b48eca9" />
+    <UnitTestResult executionId="1d6a11a0-ed89-44fd-8fef-77a370195927" testId="f99f0672-b3fa-d66a-f4ad-1a279f2332b9" testName="ManualStudio.Tests.ReviewPublicationTests.Recovery_completes_file_moves_from_the_ledger_without_rerunning_ai" computerName="DESKTOP-J0A3S8S" duration="00:00:00.5777641" startTime="2026-11-02T22:54:51.9535020-08:00" endTime="2026-11-02T22:54:52.5100669-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="1d6a11a0-ed89-44fd-8fef-77a370195927" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="ManualStudio.Tests.ReviewPublicationTests.Tampered_review_artifact_is_rejected_and_creates_no_visible_publication" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="bc3ed69a-9726-f23f-690b-2cbbb55958cf">
+      <Execution id="de13d853-91f0-43a3-a83b-a0697ae28e43" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ReviewPublicationTests" name="Tampered_review_artifact_is_rejected_and_creates_no_visible_publication" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ReviewPublicationTests.Visual_check_is_required_before_approval_and_approved_bytes_are_the_delivered_bytes" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="189ad913-1c58-fe24-946f-5b578b43c36c">
+      <Execution id="cfb2eb66-0c1d-4792-bdbf-62811a57a924" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ReviewPublicationTests" name="Visual_check_is_required_before_approval_and_approved_bytes_are_the_delivered_bytes" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ReviewPublicationTests.Existing_target_file_with_different_bytes_is_not_overwritten" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="2a005c05-a3bd-dc41-aebd-abe81c6c3cf2">
+      <Execution id="05e649d8-cf47-439e-83d0-75970b48eca9" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ReviewPublicationTests" name="Existing_target_file_with_different_bytes_is_not_overwritten" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ReviewPublicationTests.Recovery_completes_file_moves_from_the_ledger_without_rerunning_ai" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="f99f0672-b3fa-d66a-f4ad-1a279f2332b9">
+      <Execution id="1d6a11a0-ed89-44fd-8fef-77a370195927" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ReviewPublicationTests" name="Recovery_completes_file_moves_from_the_ledger_without_rerunning_ai" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="189ad913-1c58-fe24-946f-5b578b43c36c" executionId="cfb2eb66-0c1d-4792-bdbf-62811a57a924" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="bc3ed69a-9726-f23f-690b-2cbbb55958cf" executionId="de13d853-91f0-43a3-a83b-a0697ae28e43" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="2a005c05-a3bd-dc41-aebd-abe81c6c3cf2" executionId="05e649d8-cf47-439e-83d0-75970b48eca9" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="f99f0672-b3fa-d66a-f4ad-1a279f2332b9" executionId="1d6a11a0-ed89-44fd-8fef-77a370195927" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="列表中未列出的结果" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="所有已加载的结果" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="4" executed="4" passed="4" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.4+50e68bbb8b (64-bit .NET 10.0.14)&#xD;
+[xUnit.net 00:00:00.22]   Discovering: ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.39]   Discovered:  ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.43]   Starting:    ManualStudio.Tests&#xD;
+[xUnit.net 00:00:05.38]   Finished:    ManualStudio.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

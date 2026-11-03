@@ -1,0 +1,46 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="e6f09643-0faf-4c2d-a991-2bd2ec7645f0" name="SAC@DESKTOP-J0A3S8S 2026-11-02 22:23:12" runUser="DESKTOP-J0A3S8S\SAC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-11-02T22:23:12.7355247-08:00" queuing="2026-11-02T22:23:12.7355251-08:00" start="2026-11-02T22:23:09.0825181-08:00" finish="2026-11-02T22:23:13.4432235-08:00" />
+  <TestSettings name="default" id="7d3241a3-b684-4101-8ed7-9323680384b7">
+    <Deployment runDeploymentRoot="SAC_DESKTOP-J0A3S8S_2026-11-02_22_23_12" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="34651f3d-7140-42dc-a969-c20568a7ae77" testId="2af87945-8f4e-7fc3-dd56-fde11a2764e0" testName="ManualStudio.Tests.KnowledgeImportTests.Same_source_hash_reuses_import_run_without_duplicate_candidates" computerName="DESKTOP-J0A3S8S" duration="00:00:00.2739914" startTime="2026-11-02T22:23:13.1039889-08:00" endTime="2026-11-02T22:23:13.3772066-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="34651f3d-7140-42dc-a969-c20568a7ae77" />
+    <UnitTestResult executionId="d13a2ee1-f149-436c-bdef-bcd9c67be591" testId="4b8084be-8294-61b4-e599-5e4d9583b21d" testName="ManualStudio.Tests.KnowledgeImportTests.Conflicting_group_requires_individual_selection" computerName="DESKTOP-J0A3S8S" duration="00:00:02.7819801" startTime="2026-11-02T22:23:09.9081670-08:00" endTime="2026-11-02T22:23:12.7014473-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d13a2ee1-f149-436c-bdef-bcd9c67be591" />
+    <UnitTestResult executionId="ee478cfe-6204-4092-ae0c-653b15a842c0" testId="18eae538-7db4-9b7c-2ff6-1ceb5ba2a1ca" testName="ManualStudio.Tests.KnowledgeImportTests.Incremental_import_keeps_moved_decisions_and_marks_changed_or_deleted_candidates" computerName="DESKTOP-J0A3S8S" duration="00:00:00.3981696" startTime="2026-11-02T22:23:12.7218091-08:00" endTime="2026-11-02T22:23:13.1025307-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ee478cfe-6204-4092-ae0c-653b15a842c0" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="ManualStudio.Tests.KnowledgeImportTests.Incremental_import_keeps_moved_decisions_and_marks_changed_or_deleted_candidates" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="18eae538-7db4-9b7c-2ff6-1ceb5ba2a1ca">
+      <Execution id="ee478cfe-6204-4092-ae0c-653b15a842c0" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.KnowledgeImportTests" name="Incremental_import_keeps_moved_decisions_and_marks_changed_or_deleted_candidates" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.KnowledgeImportTests.Same_source_hash_reuses_import_run_without_duplicate_candidates" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="2af87945-8f4e-7fc3-dd56-fde11a2764e0">
+      <Execution id="34651f3d-7140-42dc-a969-c20568a7ae77" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.KnowledgeImportTests" name="Same_source_hash_reuses_import_run_without_duplicate_candidates" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.KnowledgeImportTests.Conflicting_group_requires_individual_selection" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="4b8084be-8294-61b4-e599-5e4d9583b21d">
+      <Execution id="d13a2ee1-f149-436c-bdef-bcd9c67be591" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.KnowledgeImportTests" name="Conflicting_group_requires_individual_selection" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="2af87945-8f4e-7fc3-dd56-fde11a2764e0" executionId="34651f3d-7140-42dc-a969-c20568a7ae77" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="4b8084be-8294-61b4-e599-5e4d9583b21d" executionId="d13a2ee1-f149-436c-bdef-bcd9c67be591" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="18eae538-7db4-9b7c-2ff6-1ceb5ba2a1ca" executionId="ee478cfe-6204-4092-ae0c-653b15a842c0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="列表中未列出的结果" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="所有已加载的结果" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="3" executed="3" passed="3" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.4+50e68bbb8b (64-bit .NET 10.0.14)&#xD;
+[xUnit.net 00:00:00.13]   Discovering: ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.23]   Discovered:  ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.26]   Starting:    ManualStudio.Tests&#xD;
+[xUnit.net 00:00:03.77]   Finished:    ManualStudio.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

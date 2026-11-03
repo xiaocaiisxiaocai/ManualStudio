@@ -1,0 +1,64 @@
+# 项目踩坑记录
+
+## 真实改机型样本不能统一替换所有型号和电压（2026-11-02）
+
+- 双机型样本同时出现 `CSL/UF-2200HD`、`CSLF-200HD`、`CSUF-200HD`，应分别对应组合机型、上/下料设备；不能一律替为同一个 `{型號}`。另一份的 `CSLR-6606(TH)` 必须把后缀纳入整体，否则改型后残留 `(TH)`。
+- 两份安全说明均写 AC220V，而规格写 380V。无法仅凭手册判定其用途；整篇识别到不同电源/气压值时保留原文并插入待确认提示，禁止用已有机型变量静默覆盖。
+- `VariableDetector.Apply` 必须在结构全部建成后执行，并包含章节标题；BOM 和 HMI 原始标签不替换。真实样本测试由 `MANUALSTUDIO_REAL_MANUALS` 指定目录，只读原件并核对哈希。
+- 参照导入的图片在预览期仅保存在内存；确认生成才保存实际使用的图片。映射不完整或源文件/配置发生变化时不能继续生成。
+
+## 发行快照与渲染期字段（2026-11-02）
+
+- `ScreenElement.TranslatedLabel` 不属于可复用模块的持久内容，普通模块 JSON 会忽略它；直接序列化 `RenderedManual` 曾使外语发行记录丢失画面译名。
+- 快照必须走 `ManualSnapshotContent`，它额外保存并恢复 `screenLabels`。旧快照仍可读取，但当时没保存的译名不能凭当前翻译记忆推算为历史原文。
+- 对应回归：`ManualIntegrityTests.Released_screen_labels_survive_database_snapshot_and_word_reexport`，包括英、泰、越实际 DOCX 再导出。
+
+## 当前 xUnit 不支持动态跳过异常（2026-11-02）
+
+- 现有 xUnit 2 与 VS runner 组合会把 `SkipException.ForSkip` 当作失败，错误文本带 `$XunitDynamicSkip$`。
+- 可选外部/桌面测试使用发现阶段的 `FactAttribute.Skip` / `TheoryAttribute.Skip`。不要用直接 `return` 冒充测试已执行。
+- Google 测试标记 `Category=External`；本地完整验证可排除该类。真实窗口测试只操作本次创建、PID 匹配且数据目录隔离的 ManualStudio 实例。
+
+## 旧 Word 的相邻表与续表（2026-11-02）
+
+- 原样本故障表拆成序号 1–6 和 7–9 两个相邻表；只按列数合并会误合并独立表，完全禁止合并又会破坏该样本。
+- `MergeSequentialTablePages` 仅在同列数、首表含非数字表头、后表从严格连续编号开始时合并。相同表头不是续表证据。
+- 回归同时保留真实样本、连续编号续表和同/异表头独立相邻表。
+
+## Word 文本框测试必须使用有效结构（2026-11-02）
+
+- 把 `TextBoxContent` 直接放在 `Run` 下，重新打开后会成为未知节点，不能测试真实文本框行为。
+- 夹具使用 `w:pict → v:shape → v:textbox → w:txbxContent`，先重新打开并用 `OpenXmlValidator` 验证，再执行翻译。
+- 正文段落只读写最近段落祖先属于自己的文字；文本框和脚注保持原样，避免外层段落吞入或清空内嵌文字。
+
+## 文件与数据库回退不能清掉恢复副本（2026-11-02）
+
+- 多语言发行先暂存全部文件，发布时保留旧文件，随后调用 `CreateSnapshots` 单事务记录全部语言。回退逐项执行；某项失败时保留恢复目录并报告路径。
+- 备份恢复的旧库安全副本使用 SQLite backup API，不能只复制主 `.db` 而漏掉 WAL 提交。同名冲突图片另存安全副本。
+- 对应回归包含文件锁、快照写入失败、WAL 旧库提交和回退失败保留备份；清理逻辑不得删除唯一旧副本。
+
+## AI 自动制册：审核绑定到确切字节（2026-11-02）
+
+- 审核包必须先导出候选 DOCX，记录每份字节 SHA-256、大小、renderer identity 和 QA；批准与发布只能提升这些字节。发布阶段不得重新调用 DocxExporter 生成另一份文件。
+- 无自动渲染引擎时 QA 必须是 `Unavailable`；人工在 Word 中实际打开候选文件后，用真实文件哈希记录 `HumanAttested`，才允许最终批准。包 hash 会因 QA/准备清单变化而变化，已有审核决定后不能补签（必须重新准备/审核）。
+- `ManualFinalApproval` 只能由宿主“确认并生成 Word”命令创建；`KnowledgeReleaseApproval` 是另一种独立类型。Reject、局部 Accept、旧 package 或已撤销批准都不能建立 PublicationAttempt。
+- 发布账本与文件系统不是一个事务：先单事务写业务手册/快照和 `DbCommitted`，再逐文件复制并记账，最后才 `Completed`。恢复只读账本和已审 blob，不重跑 AI；目标已存在不同字节时保留两份并进入 RecoveryRequired，不能覆盖。
+
+## 草稿、NodeKey 与知识投影（2026-11-02）
+
+- `ManualNode.Id` 会被 SaveStructure 重写；草稿变更目标必须用 NodeKey + 快照路径 + 内容指纹。内容变化即 Stale，零写入。
+- 草稿只自动填写空的 HMI 说明；已有手工说明不覆盖，只生成 NeedsReview 差异。安全章节的 AI 变更必须 blocking。
+- 程序集与写入在活动 lease/fence 下；旧 worker 即使算完也必须被 fence 检查拒绝，不能把迟到结果写入当前草稿。
+- 版本化知识发布是单事务：entry revisions + release list + active channel + LabelEntry/LabelPattern 兼容投影。当前旧编辑路径尚未全部收口，不能声称只有一条写权威。
+
+## 重复 HMI 元件与释义解析（2026-11-02）
+
+- OCR 合并不能按 `LabelKey` 全局去重：同画面两个 JOG+ 在**不同位置**是两个实例；只有重叠的 OCR 框才算同一识别。原回归断言已按新语义更新。
+- 人機解释解析统计是该样本的启发式基线（约 2580 冒号候选/1967 标签/164 同名变体/37 媒体/38 放置），不是所有文件的阈值。缺标签、组标题、多语言导航、软件设置表、图片邻接都只是候选；不得伪造 Box/OCR 或批准状态。
+- 同 source hash+parser 版本复用导入；移动段落保留决定并追加 locator；说明改变 Superseded；删除已引用条目变为 DeprecatedSuggested，不硬删。
+
+## 备份 v2（2026-11-02）
+
+- 全量备份包含 DB、assets、workflow 中来源/草稿 staging/QA/发布恢复材料，另写 `manifest.json`（relative path/length/SHA-256/category）。恢复前验证清单、重复/穿越路径、长度与 hash、DB 完整性/迁移版本；workflow 目录整体替换并保留安全副本。
+- 恢复后 Running/Publishing/AwaitingReview 任务改为 Paused，不自动外发/发布。v1 备份只能恢复 DB/assets，workflow 明确为空，目标旧 workflow 移到安全目录。
+- 自动日备份仍只有 DB，不是含附件的异机灾难恢复。

@@ -1,0 +1,43 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+        x:Class="ManualStudio.Desktop.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="ManualStudio 操作手册组装"
+        Width="1440" Height="900" MinWidth="1100" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Microsoft YaHei UI, Microsoft JhengHei UI, Segoe UI">
+
+    <Grid ColumnDefinitions="148,*">
+        <Border Background="#1F2937">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="14,16,14,18" Spacing="2">
+                    <TextBlock Text="ManualStudio" Foreground="White" FontWeight="SemiBold" FontSize="16" />
+                    <TextBlock Text="操作手册组装" Foreground="#9CA3AF" FontSize="12" />
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Bottom" Margin="14,0,14,12" Foreground="#6B7280" FontSize="10"
+                           TextWrapping="Wrap" Text="{Binding DataFolder, StringFormat='数据：{0}'}" />
+                <ListBox ItemsSource="{Binding Pages}" SelectedIndex="{Binding PageIndex}" Background="Transparent">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="Foreground" Value="#D1D5DB" />
+                            <Setter Property="Padding" Value="16,10" />
+                        </Style>
+                        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                            <Setter Property="Background" Value="#374151" />
+                        </Style>
+                        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+                            <Setter Property="Background" Value="#2D3748" />
+                        </Style>
+                        <Style Selector="ListBoxItem:selected">
+                            <Setter Property="Foreground" Value="White" />
+                        </Style>
+                    </ListBox.Styles>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <ContentControl Grid.Column="1" Content="{Binding CurrentPage}" />
+    </Grid>
+</Window>

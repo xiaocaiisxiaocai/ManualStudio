@@ -1,0 +1,432 @@
+{
+  "schemaVersion": 1,
+  "planVersion": "1.0",
+  "notes": [
+    "文件落点为计划，不表示已有实现",
+    "T11可选；若启用embedding，T13必须包含T11验收",
+    "每个阶段完成后继续下一可执行阶段，不逐工具向用户确认"
+  ],
+  "tasks": [
+    {
+      "id": "T00",
+      "title": "核对基线与复现",
+      "dependsOn": [],
+      "mandatory": true,
+      "writeScope": [
+        "docs",
+        "out/test-results"
+      ],
+      "deliverables": [
+        "环境/依赖/基线差异记录",
+        "现有回归证据"
+      ],
+      "completion": "不修改业务数据，明确外部跳过与源码变化",
+      "acceptanceIds": [
+        "AC-B01",
+        "AC-B02"
+      ]
+    },
+    {
+      "id": "T01",
+      "title": "Agent Framework 与接口兼容实验",
+      "dependsOn": [
+        "T00"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "out/agent-framework-spike",
+        "依赖锁定方案"
+      ],
+      "deliverables": [
+        "已验证包版本组合",
+        "逐能力Live/Mock记录",
+        "checkpoint小闭环"
+      ],
+      "completion": "当前IChatClient可接入，JSON/工具/取消/恢复实测，实验资源清理",
+      "acceptanceIds": [
+        "AC-B04",
+        "AC-A01",
+        "AC-A02"
+      ]
+    },
+    {
+      "id": "T02",
+      "title": "契约、架构与身份",
+      "dependsOn": [
+        "T00"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Automation.Contracts",
+        "src/ManualStudio.Automation",
+        "ManualStudio.slnx"
+      ],
+      "deliverables": [
+        "DTO/ports/schema registry",
+        "状态机",
+        "CanonicalHash/NodeKey",
+        "架构测试"
+      ],
+      "completion": "新工程无环，契约可校验，哈希规则可复现",
+      "acceptanceIds": [
+        "AC-B03",
+        "AC-B05",
+        "AC-D01"
+      ]
+    },
+    {
+      "id": "T03",
+      "title": "存储、迁移与运行租约",
+      "dependsOn": [
+        "T02"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Data/Automation",
+        "src/ManualStudio.Data/Migrations"
+      ],
+      "deliverables": [
+        "工作包/步骤/来源/草稿表",
+        "CAS/lease/fence",
+        "迁移测试"
+      ],
+      "completion": "升级与新库通过，运行代次/租约/重试语义独立",
+      "acceptanceIds": [
+        "AC-D10",
+        "AC-M01",
+        "AC-M08"
+      ]
+    },
+    {
+      "id": "T04",
+      "title": "来源和证据管线",
+      "dependsOn": [
+        "T03"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Import",
+        "src/ManualStudio.Data/Automation",
+        "src/ManualStudio.Automation/Stages"
+      ],
+      "deliverables": [
+        "SourceStore",
+        "定位/分块/claims/coverage",
+        "资料发送策略"
+      ],
+      "completion": "完整来源可追溯，不执行宏/指令，不静默截断",
+      "acceptanceIds": [
+        "AC-K04",
+        "AC-A07",
+        "AC-A13"
+      ]
+    },
+    {
+      "id": "T05",
+      "title": "释义源自动整理",
+      "dependsOn": [
+        "T04"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Import",
+        "src/ManualStudio.Automation/Agents",
+        "src/ManualStudio.Data/Knowledge"
+      ],
+      "deliverables": [
+        "DOCX释义解析",
+        "候选/冲突/模板建议",
+        "增量导入",
+        "知识Review DTO"
+      ],
+      "completion": "同名合法变体保留，缺标签/图文未绑定显式，重复导入幂等",
+      "acceptanceIds": [
+        "AC-K01",
+        "AC-K02",
+        "AC-K03",
+        "AC-K05",
+        "AC-K06",
+        "AC-K07",
+        "AC-K14",
+        "AC-K15",
+        "AC-K18",
+        "AC-K20"
+      ]
+    },
+    {
+      "id": "T06",
+      "title": "知识发布与HMI匹配",
+      "dependsOn": [
+        "T03",
+        "T05"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Data/Knowledge",
+        "src/ManualStudio.Language/LabelMatcher.cs",
+        "src/ManualStudio.Ocr/ScreenOcrMerger.cs",
+        "旧知识写入口"
+      ],
+      "deliverables": [
+        "Published知识修订",
+        "legacy投影适配",
+        "context resolver",
+        "实例绑定"
+      ],
+      "completion": "唯一权威，无按ID误选，无重复按钮丢失，历史版本不变",
+      "acceptanceIds": [
+        "AC-K08",
+        "AC-K09",
+        "AC-K10",
+        "AC-K11",
+        "AC-K12",
+        "AC-K13",
+        "AC-K16",
+        "AC-K17",
+        "AC-K19",
+        "AC-M02"
+      ]
+    },
+    {
+      "id": "T07",
+      "title": "业务草稿与验证",
+      "dependsOn": [
+        "T04",
+        "T06"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Automation/Stages",
+        "src/ManualStudio.AI",
+        "src/ManualStudio.Data/Automation"
+      ],
+      "deliverables": [
+        "机型/组装/HMI/起草/翻译/自检阶段",
+        "不可变draft revisions",
+        "局部失效与重算"
+      ],
+      "completion": "现有业务规则保留，自动草稿与审核/发布状态分离",
+      "acceptanceIds": [
+        "AC-A05",
+        "AC-D02",
+        "AC-D03",
+        "AC-D04",
+        "AC-D05",
+        "AC-D06",
+        "AC-D07",
+        "AC-D08",
+        "AC-D09"
+      ]
+    },
+    {
+      "id": "T08",
+      "title": "工作流运行时与恢复",
+      "dependsOn": [
+        "T01",
+        "T03",
+        "T07"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Automation/Runtime",
+        "src/ManualStudio.Automation/Tools",
+        "src/ManualStudio.Data/Automation"
+      ],
+      "deliverables": [
+        "Framework adapter",
+        "工具registry",
+        "预算/重试/取消",
+        "durable checkpoint与HITL"
+      ],
+      "completion": "一次启动可推进，恢复幂等，HostOnly不暴露模型",
+      "acceptanceIds": [
+        "AC-A03",
+        "AC-A04",
+        "AC-A06",
+        "AC-A08",
+        "AC-A09",
+        "AC-A10",
+        "AC-A11",
+        "AC-A12",
+        "AC-U07"
+      ]
+    },
+    {
+      "id": "T09",
+      "title": "任务页与统一Review",
+      "dependsOn": [
+        "T06",
+        "T08"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Desktop/ViewModels",
+        "src/ManualStudio.Desktop/Views",
+        "src/ManualStudio.Desktop/Services/AppServices.cs"
+      ],
+      "deliverables": [
+        "任务/审核/知识源界面",
+        "差异/证据/批审",
+        "人工核实与局部重写"
+      ],
+      "completion": "正常流程一个Review会话，无逐工具确认，异步结果不串任务",
+      "acceptanceIds": [
+        "AC-R01",
+        "AC-R02",
+        "AC-R03",
+        "AC-R04",
+        "AC-R05",
+        "AC-R06",
+        "AC-R07",
+        "AC-R08",
+        "AC-R09",
+        "AC-R10"
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "确切Word预览、审核绑定与持久发布",
+      "dependsOn": [
+        "T07",
+        "T08",
+        "T09"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Automation/Publication",
+        "src/ManualStudio.Data/Publication",
+        "src/ManualStudio.Export",
+        "src/ManualStudio.Data/Services/ManualService.cs"
+      ],
+      "deliverables": [
+        "ReviewArtifacts",
+        "Approval",
+        "PublicationAttempt ledger",
+        "归档/恢复/正式列表适配"
+      ],
+      "completion": "批准字节即交付字节，崩溃可恢复，无重复快照或成功假象",
+      "acceptanceIds": [
+        "AC-P01",
+        "AC-P02",
+        "AC-P03",
+        "AC-P04",
+        "AC-P05",
+        "AC-P06",
+        "AC-P07",
+        "AC-P08",
+        "AC-P09",
+        "AC-P10",
+        "AC-P11",
+        "AC-P12",
+        "AC-P13"
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "可选Embedding混合检索",
+      "dependsOn": [
+        "T06",
+        "T08"
+      ],
+      "mandatory": false,
+      "writeScope": [
+        "src/ManualStudio.Automation/Retrieval",
+        "src/ManualStudio.Data/Knowledge"
+      ],
+      "deliverables": [
+        "向量索引/配置",
+        "版本失效",
+        "候选召回评测"
+      ],
+      "completion": "关闭不影响主链，启用有准确率/召回/成本实测",
+      "acceptanceIds": [
+        "AC-A14",
+        "AC-A15",
+        "AC-A16"
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "备份v2和兼容收口",
+      "dependsOn": [
+        "T03",
+        "T06",
+        "T10"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "src/ManualStudio.Data/Backup.cs",
+        "src/ManualStudio.Data/AppPaths.cs",
+        "知识/源/工作流存储"
+      ],
+      "deliverables": [
+        "v2清单与恢复",
+        "v1兼容",
+        "引用保护/清理策略"
+      ],
+      "completion": "空目录完整恢复所有引用材料，恢复不自动启动外部工作",
+      "acceptanceIds": [
+        "AC-M03",
+        "AC-M04",
+        "AC-M05",
+        "AC-M06"
+      ]
+    },
+    {
+      "id": "T13",
+      "title": "真实全链路业务验收",
+      "dependsOn": [
+        "T09",
+        "T10",
+        "T12"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "tests/ManualStudio.Tests",
+        "out/test-results",
+        "用户验收记录"
+      ],
+      "deliverables": [
+        "真实provider验证",
+        "三份资料端到端",
+        "实际Word页面/人工Review",
+        "性能与人工工作量数据"
+      ],
+      "completion": "全部必做场景实测，缺外部条件明确NotRun不完成",
+      "acceptanceIds": [
+        "AC-U01",
+        "AC-U02",
+        "AC-U03",
+        "AC-U04",
+        "AC-U06",
+        "AC-U08"
+      ]
+    },
+    {
+      "id": "T14",
+      "title": "构建发布和实施交接",
+      "dependsOn": [
+        "T13"
+      ],
+      "mandatory": true,
+      "writeScope": [
+        "build",
+        "README.md",
+        "CLAUDE.md",
+        "HANDOFF.md",
+        "交付报告"
+      ],
+      "deliverables": [
+        "发行包",
+        "隔离安装升级证据",
+        "依赖锁与恢复说明",
+        "剩余限制"
+      ],
+      "completion": "制品/程序/业务证据一致，用户数据保持，清理本次资源",
+      "acceptanceIds": [
+        "AC-M07",
+        "AC-U05"
+      ]
+    }
+  ]
+}

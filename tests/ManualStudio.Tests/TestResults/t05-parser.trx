@@ -1,0 +1,89 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="7691822c-32ee-4439-b15d-e27e16ffe132" name="SAC@DESKTOP-J0A3S8S 2026-11-02 22:19:52" runUser="DESKTOP-J0A3S8S\SAC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-11-02T22:19:52.4005099-08:00" queuing="2026-11-02T22:19:52.4005106-08:00" start="2026-11-02T22:19:51.2497988-08:00" finish="2026-11-02T22:19:52.4076930-08:00" />
+  <TestSettings name="default" id="0d798349-173a-4789-86d0-77e0b3a6c825">
+    <Deployment runDeploymentRoot="SAC_DESKTOP-J0A3S8S_2026-11-02_22_19_52" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="3c52c100-be05-4383-bd62-a27883e0f892" testId="3369ace1-3343-d287-75d1-d6c5db67d61c" testName="ManualStudio.Tests.ExplanationParserTests.Colon_entry_keeps_raw_label_description_and_locator_without_approval" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0061659" startTime="2026-11-02T22:19:52.2464913-08:00" endTime="2026-11-02T22:19:52.2465861-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="3c52c100-be05-4383-bd62-a27883e0f892" />
+    <UnitTestResult executionId="fc9b7686-c79e-4126-a8ae-8fd6a7d7cdd1" testId="f963731e-cce3-f88d-d0e7-2a4c201846db" testName="ManualStudio.Tests.ExplanationParserTests.Equivalent_descriptions_differing_only_by_whitespace_merge_and_keep_all_locations" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0844030" startTime="2026-11-02T22:19:52.1387331-08:00" endTime="2026-11-02T22:19:52.2322507-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="fc9b7686-c79e-4126-a8ae-8fd6a7d7cdd1" />
+    <UnitTestResult executionId="bea449fa-9a2d-4d59-aaca-b7d0ac67a308" testId="f072cce4-1991-9ab6-5ad8-739ade37ec98" testName="ManualStudio.Tests.ExplanationParserTests.Description_starting_with_a_colon_has_no_invented_label" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0006022" startTime="2026-11-02T22:19:52.2826555-08:00" endTime="2026-11-02T22:19:52.2827591-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="bea449fa-9a2d-4d59-aaca-b7d0ac67a308" />
+    <UnitTestResult executionId="9344d813-f12e-4a9d-a93c-b387b7854852" testId="6c3eb93d-39cf-f0c7-72e4-7d0c1b12d650" testName="ManualStudio.Tests.ExplanationParserTests.Total_output_variants_are_kept_as_separate_context_candidates" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0035855" startTime="2026-11-02T22:19:52.2572756-08:00" endTime="2026-11-02T22:19:52.2607343-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="9344d813-f12e-4a9d-a93c-b387b7854852" />
+    <UnitTestResult executionId="77c73d55-ea09-4784-b764-3e82f460e73d" testId="2ce2382a-c8f8-b11f-4885-53d3f830c1c9" testName="ManualStudio.Tests.ExplanationParserTests.Real_explanation_document_matches_known_anchors_without_changing_the_original" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0010000" startTime="2026-11-02T22:19:52.2780618-08:00" endTime="2026-11-02T22:19:52.2787660-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="NotExecuted" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="77c73d55-ea09-4784-b764-3e82f460e73d">
+      <Output>
+        <ErrorInfo>
+          <Message>未设置 MANUALSTUDIO_REAL_MANUALS，或目录中缺少人機解释.docx。</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8e5e86ee-a71b-481c-a274-9f3d7513f6d9" testId="2b53eac6-49a2-bf7e-b3fa-a0d20e9e9f22" testName="ManualStudio.Tests.ExplanationParserTests.Template_proposal_preserves_group_and_direction_and_rejects_direction_changes" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0029822" startTime="2026-11-02T22:19:52.2749427-08:00" endTime="2026-11-02T22:19:52.2777291-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8e5e86ee-a71b-481c-a274-9f3d7513f6d9" />
+    <UnitTestResult executionId="17f0a20b-48f1-4c1b-beba-cc2901cc5916" testId="c5f077dd-94a4-a5b9-1ba4-a45cc9d47546" testName="ManualStudio.Tests.ExplanationParserTests.Group_headings_navigation_and_software_table_do_not_become_button_definitions" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0137100" startTime="2026-11-02T22:19:52.2608960-08:00" endTime="2026-11-02T22:19:52.2745463-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="17f0a20b-48f1-4c1b-beba-cc2901cc5916" />
+    <UnitTestResult executionId="5364fb1d-57ae-4202-8d8f-2fbb4ad8e6db" testId="00fb9883-ee98-9516-d503-ff58d7b50476" testName="ManualStudio.Tests.ExplanationParserTests.Image_adjacency_is_a_candidate_without_invented_box_or_ocr" computerName="DESKTOP-J0A3S8S" duration="00:00:00.0181528" startTime="2026-11-02T22:19:52.2473201-08:00" endTime="2026-11-02T22:19:52.2570601-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="5364fb1d-57ae-4202-8d8f-2fbb4ad8e6db" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="ManualStudio.Tests.ExplanationParserTests.Image_adjacency_is_a_candidate_without_invented_box_or_ocr" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="00fb9883-ee98-9516-d503-ff58d7b50476">
+      <Execution id="5364fb1d-57ae-4202-8d8f-2fbb4ad8e6db" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ExplanationParserTests" name="Image_adjacency_is_a_candidate_without_invented_box_or_ocr" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ExplanationParserTests.Colon_entry_keeps_raw_label_description_and_locator_without_approval" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="3369ace1-3343-d287-75d1-d6c5db67d61c">
+      <Execution id="3c52c100-be05-4383-bd62-a27883e0f892" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ExplanationParserTests" name="Colon_entry_keeps_raw_label_description_and_locator_without_approval" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ExplanationParserTests.Description_starting_with_a_colon_has_no_invented_label" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="f072cce4-1991-9ab6-5ad8-739ade37ec98">
+      <Execution id="bea449fa-9a2d-4d59-aaca-b7d0ac67a308" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ExplanationParserTests" name="Description_starting_with_a_colon_has_no_invented_label" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ExplanationParserTests.Template_proposal_preserves_group_and_direction_and_rejects_direction_changes" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="2b53eac6-49a2-bf7e-b3fa-a0d20e9e9f22">
+      <Execution id="8e5e86ee-a71b-481c-a274-9f3d7513f6d9" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ExplanationParserTests" name="Template_proposal_preserves_group_and_direction_and_rejects_direction_changes" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ExplanationParserTests.Equivalent_descriptions_differing_only_by_whitespace_merge_and_keep_all_locations" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="f963731e-cce3-f88d-d0e7-2a4c201846db">
+      <Execution id="fc9b7686-c79e-4126-a8ae-8fd6a7d7cdd1" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ExplanationParserTests" name="Equivalent_descriptions_differing_only_by_whitespace_merge_and_keep_all_locations" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ExplanationParserTests.Total_output_variants_are_kept_as_separate_context_candidates" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="6c3eb93d-39cf-f0c7-72e4-7d0c1b12d650">
+      <Execution id="9344d813-f12e-4a9d-a93c-b387b7854852" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ExplanationParserTests" name="Total_output_variants_are_kept_as_separate_context_candidates" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ExplanationParserTests.Real_explanation_document_matches_known_anchors_without_changing_the_original" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="2ce2382a-c8f8-b11f-4885-53d3f830c1c9">
+      <Execution id="77c73d55-ea09-4784-b764-3e82f460e73d" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ExplanationParserTests" name="Real_explanation_document_matches_known_anchors_without_changing_the_original" />
+    </UnitTest>
+    <UnitTest name="ManualStudio.Tests.ExplanationParserTests.Group_headings_navigation_and_software_table_do_not_become_button_definitions" storage="d:\temp\操作手册\tests\manualstudio.tests\bin\debug\net10.0\manualstudio.tests.dll" id="c5f077dd-94a4-a5b9-1ba4-a45cc9d47546">
+      <Execution id="17f0a20b-48f1-4c1b-beba-cc2901cc5916" />
+      <TestMethod codeBase="D:\Temp\操作手册\tests\ManualStudio.Tests\bin\Debug\net10.0\ManualStudio.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="ManualStudio.Tests.ExplanationParserTests" name="Group_headings_navigation_and_software_table_do_not_become_button_definitions" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="3369ace1-3343-d287-75d1-d6c5db67d61c" executionId="3c52c100-be05-4383-bd62-a27883e0f892" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="f963731e-cce3-f88d-d0e7-2a4c201846db" executionId="fc9b7686-c79e-4126-a8ae-8fd6a7d7cdd1" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="f072cce4-1991-9ab6-5ad8-739ade37ec98" executionId="bea449fa-9a2d-4d59-aaca-b7d0ac67a308" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="6c3eb93d-39cf-f0c7-72e4-7d0c1b12d650" executionId="9344d813-f12e-4a9d-a93c-b387b7854852" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="2ce2382a-c8f8-b11f-4885-53d3f830c1c9" executionId="77c73d55-ea09-4784-b764-3e82f460e73d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="2b53eac6-49a2-bf7e-b3fa-a0d20e9e9f22" executionId="8e5e86ee-a71b-481c-a274-9f3d7513f6d9" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="c5f077dd-94a4-a5b9-1ba4-a45cc9d47546" executionId="17f0a20b-48f1-4c1b-beba-cc2901cc5916" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="00fb9883-ee98-9516-d503-ff58d7b50476" executionId="5364fb1d-57ae-4202-8d8f-2fbb4ad8e6db" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="列表中未列出的结果" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="所有已加载的结果" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="8" executed="7" passed="7" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.4+50e68bbb8b (64-bit .NET 10.0.14)&#xD;
+[xUnit.net 00:00:00.14]   Discovering: ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.26]   Discovered:  ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.29]   Starting:    ManualStudio.Tests&#xD;
+[xUnit.net 00:00:00.46]       未设置 MANUALSTUDIO_REAL_MANUALS，或目录中缺少人機解释.docx。&#xD;
+[xUnit.net 00:00:00.47]   Finished:    ManualStudio.Tests&#xD;
+在测试运行中跳过测试“ManualStudio.Tests.ExplanationParserTests.Real_explanation_document_matches_known_anchors_without_changing_the_original”。&#xD;
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="DESKTOP-J0A3S8S" outcome="Warning" timestamp="2026-11-02T22:19:52.2808573-08:00">
+        <Text>[xUnit.net 00:00:00.46]     ManualStudio.Tests.ExplanationParserTests.Real_explanation_document_matches_known_anchors_without_changing_the_original [SKIP]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

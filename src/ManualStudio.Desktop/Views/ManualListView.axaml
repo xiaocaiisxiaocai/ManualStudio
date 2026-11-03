@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:model="using:ManualStudio.Core.Model"
+             xmlns:data="using:ManualStudio.Data.Services"
+             xmlns:local="using:ManualStudio.Desktop"
+             x:Class="ManualStudio.Desktop.Views.ManualListView"
+             x:DataType="vm:ManualListViewModel">
+
+    <Grid ColumnDefinitions="*,380" Margin="20">
+        <DockPanel Margin="0,0,20,0">
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12" Spacing="4">
+                <TextBlock Classes="h1" Text="手册" />
+                <TextBlock Classes="muted" Text="双击手册打开组装工作台。" />
+                <TextBlock Foreground="#2563EB" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static local:Converters.IsNotEmpty}}" />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Classes="toolbar" Margin="0,8,0,0">
+                <Button Content="打开" Command="{Binding OpenCommand}" CommandParameter="{x:Null}" />
+                <Button Content="删除" Command="{Binding DeleteCommand}" CommandParameter="{x:Null}" />
+            </StackPanel>
+            <Grid>
+                <ListBox x:Name="ManualList" ItemsSource="{Binding Manuals}" SelectedItem="{Binding SelectedManual}"
+                         DoubleTapped="OnManualDoubleTapped">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="data:ManualSummary">
+                            <Grid ColumnDefinitions="*,Auto" Margin="2,4">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                    <TextBlock Classes="muted" FontSize="12">
+                                        <Run Text="{Binding MachineCode}" />
+                                        <Run Text="  ·  编号 " />
+                                        <Run Text="{Binding ManualNo}" />
+                                        <Run Text="  ·  v" />
+                                        <Run Text="{Binding Version}" />
+                                    </TextBlock>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Classes="muted" FontSize="12" VerticalAlignment="Center"
+                                           Text="{Binding UpdatedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Classes="muted" Text="还没有手册。在右侧选择机型和骨架即可组装第一本。"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsEmpty}" />
+            </Grid>
+        </DockPanel>
+
+        <Border Grid.Column="1" Classes="panel" VerticalAlignment="Top" Padding="16">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="h2" Text="组装新手册" />
+                <TextBlock Classes="muted" TextWrapping="Wrap"
+                           Text="不需要上传旧手册：选机型和骨架，系统会按机型资料和条件自动带入模块，之后可在工作台拖放调整。" />
+                <TextBlock Text="机型" Margin="0,6,0,0" />
+                <ComboBox ItemsSource="{Binding Machines}" SelectedItem="{Binding NewMachine}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="model:Machine">
+                            <TextBlock>
+                                <Run Text="{Binding Code}" FontWeight="SemiBold" />
+                                <Run Text="  " />
+                                <Run Text="{Binding Name}" />
+                            </TextBlock>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Text="骨架" />
+                <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding NewTemplate}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="model:ManualTemplate">
+                            <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Text="手册名称（可用变量，如 {型號}）" />
+                <TextBox Text="{Binding NewTitle}" />
+                <TextBlock Text="手册编号" />
+                <TextBox Text="{Binding NewManualNo}" PlaceholderText="例如 SAA-103C-OM-001" />
+                <Button Content="组装手册" Command="{Binding CreateCommand}" Classes="accent" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" Margin="0,8,0,0" />
+                <Separator Margin="0,10" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                           Text="想模仿某本旧手册？上传那一本，按节决定沿用模块库还是导入旧内容。" />
+                <Button Content="参照旧手册导入…" Command="{Binding ReferenceImportCommand}" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

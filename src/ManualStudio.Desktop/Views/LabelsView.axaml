@@ -1,0 +1,158 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:model="using:ManualStudio.Core.Model"
+             x:Class="ManualStudio.Desktop.Views.LabelsView"
+             x:DataType="vm:LabelsViewModel">
+
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,8">
+            <TextBlock Classes="h1" Text="释义库" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="画面上每个文字的固定说明。OCR 识别到或在画面编辑器中点「按释义库填写说明」时，命中的标签会直接用这里的说明；没有命中的，按句式模板生成草稿。说明中的 {group} 会代入元件的分组名，如「橫移伺服」。" />
+            <TextBlock Foreground="#2563EB" Text="{Binding Status}" />
+        </StackPanel>
+
+        <TabControl SelectedIndex="{Binding TabIndex}">
+            <TabItem Header="释义条目">
+                <Grid ColumnDefinitions="340,*">
+                    <DockPanel Margin="0,0,16,0">
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                            <TextBox Text="{Binding Search}" PlaceholderText="搜索文字、别名或说明" />
+                            <TextBlock Grid.Column="1" Text="{Binding Count}" Classes="muted" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </Grid>
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Classes="toolbar" Margin="0,6,0,0">
+                            <Button Content="新建" Command="{Binding NewCommand}" />
+                            <Button Content="删除" Command="{Binding DeleteCommand}" />
+                        </StackPanel>
+                        <ListBox ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="model:LabelEntry">
+                                    <StackPanel Margin="0,1">
+                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Description}" FontSize="11" Classes="muted" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                    <ScrollViewer Grid.Column="1" IsVisible="{Binding HasEntry}">
+                        <StackPanel Spacing="6" MaxWidth="760" HorizontalAlignment="Left">
+                            <TextBlock Text="画面文字（照抄屏幕）" />
+                            <TextBox Text="{Binding Label}" />
+                            <TextBlock Text="别名（屏幕错字、简体写法、OCR 常见误认；用顿号分隔）" />
+                            <TextBox Text="{Binding AliasesText}" />
+                            <Grid ColumnDefinitions="Auto,140,Auto,*">
+                                <TextBlock Text="类型" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
+                                <TextBlock Grid.Column="2" Text="英文界面" VerticalAlignment="Center" Margin="16,0,8,0" />
+                                <TextBox Grid.Column="3" Text="{Binding LabelEn}" PlaceholderText="HMI 切到英文时显示的文字" />
+                            </Grid>
+                            <TextBlock Text="固定说明" />
+                            <TextBox Text="{Binding Description}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" />
+                            <Grid ColumnDefinitions="Auto,180,Auto,160">
+                                <TextBlock Text="适用范围" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}" HorizontalAlignment="Stretch" />
+                                <TextBlock Grid.Column="2" Text="机型" VerticalAlignment="Center" Margin="16,0,8,0" />
+                                <ComboBox Grid.Column="3" ItemsSource="{Binding MachineChoices}" SelectedItem="{Binding Machine}" HorizontalAlignment="Stretch" />
+                            </Grid>
+                            <TextBlock Text="备注" />
+                            <TextBox Text="{Binding Notes}" />
+                            <Button Content="保存" Command="{Binding SaveCommand}" Classes="accent" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                            <TextBlock Classes="h2" Text="修改历史" Margin="0,10,0,0" />
+                            <ItemsControl ItemsSource="{Binding History}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="model:LabelHistory">
+                                        <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,1">
+                                            <Run Text="{Binding At, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" Foreground="#6B7280" />
+                                            <Run Text="{Binding By}" Foreground="#6B7280" />
+                                            <Run Text="  " />
+                                            <Run Text="{Binding Description}" />
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="句式模板">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Classes="muted" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Text="释义库没有的文字按正则表达式匹配模板（数字小的先比对）。模板中 {1}…{9} 是括号捕获的内容，{label} 是整段文字，{group|伺服} 是分组名（没有分组时用「伺服」）。" />
+                    <Border DockPanel.Dock="Bottom" Classes="panel" Margin="0,8,0,0">
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Classes="toolbar">
+                                <Button Content="新增模板" Command="{Binding AddPatternCommand}" />
+                                <Button Content="删除所选" Command="{Binding RemovePatternCommand}" />
+                                <Button Content="保存模板" Command="{Binding SavePatternsCommand}" Classes="accent" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="试一试：" VerticalAlignment="Center" />
+                                <TextBox Text="{Binding TestLabel}" Width="180" PlaceholderText="画面文字，如 牙叉-伸" />
+                                <TextBox Text="{Binding TestGroup}" Width="140" PlaceholderText="分组（可选）" />
+                                <Button Content="测试" Command="{Binding RunTestCommand}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding TestResult}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                    <DataGrid ItemsSource="{Binding Patterns}" SelectedItem="{Binding SelectedPattern}" AutoGenerateColumns="False"
+                              CanUserSortColumns="False" GridLinesVisibility="All" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="顺序" Binding="{Binding Priority}" Width="60" />
+                            <DataGridTextColumn Header="匹配（正则）" Binding="{Binding Regex}" Width="220" FontFamily="Consolas" />
+                            <DataGridTemplateColumn Header="类型" Width="100">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate x:DataType="vm:PatternRowViewModel">
+                                        <TextBlock Text="{Binding Kind.Label}" VerticalAlignment="Center" Margin="6,0" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                                <DataGridTemplateColumn.CellEditingTemplate>
+                                    <DataTemplate x:DataType="vm:PatternRowViewModel">
+                                        <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellEditingTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="说明模板" Binding="{Binding Template}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="AI 巡检">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="由大模型通读整个释义库，找出说明与画面文字不符（如「取」写成「放」）、同类按键说法不一致、错字和疑似重复的条目。只提意见，修改需在「释义条目」中进行。" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="开始巡检" Command="{Binding AuditCommand}" IsEnabled="{Binding !IsAuditing}" Classes="accent" />
+                            <Button Content="打开条目" Command="{Binding OpenFindingCommand}" />
+                            <TextBlock Text="{Binding AuditStatus}" Foreground="#7C3AED" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                    <ListBox ItemsSource="{Binding AuditFindings}" SelectedItem="{Binding SelectedFinding}" DoubleTapped="OnFindingDoubleTapped">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LabelAuditRowViewModel">
+                                <StackPanel Spacing="1" Margin="0,2">
+                                    <TextBlock Text="{Binding Labels}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Suggestion}" TextWrapping="Wrap" Classes="muted" FontSize="12" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="OCR 忽略文字">
+                <StackPanel Spacing="6" MaxWidth="600" HorizontalAlignment="Left">
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="识别截图时不当作新元件列出的文字，每行一个（如公司标志、每页都有的顶部菜单）。已经是元件的文字仍会被定位。" />
+                    <TextBox Text="{Binding OcrIgnoreText}" AcceptsReturn="True" MinHeight="220" />
+                    <Button Content="保存" Command="{Binding SaveIgnoreCommand}" Classes="accent" HorizontalAlignment="Left" />
+                </StackPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</UserControl>

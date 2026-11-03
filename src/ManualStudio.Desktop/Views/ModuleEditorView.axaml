@@ -1,0 +1,266 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             x:Class="ManualStudio.Desktop.Views.ModuleEditorView"
+             x:DataType="vm:ModuleEditorViewModel">
+
+    <UserControl.Resources>
+        <!-- Header shared by every block: kind, optional condition, move/remove buttons. -->
+        <DataTemplate x:Key="BlockHeaderTemplate" x:DataType="vm:BlockViewModel">
+            <Grid ColumnDefinitions="Auto,*,160,Auto">
+                <Border Classes="badge">
+                    <TextBlock Text="{Binding Kind}" />
+                </Border>
+                <TextBox Grid.Column="2" Text="{Binding ConditionText}" PlaceholderText="显示条件（可选）" FontSize="12"
+                         MinHeight="24" Padding="4,2" />
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" Margin="6,0,0,0">
+                    <Button Classes="small" Content="↑" Command="{Binding MoveUpCommand}" ToolTip.Tip="上移" />
+                    <Button Classes="small" Content="↓" Command="{Binding MoveDownCommand}" ToolTip.Tip="下移" />
+                    <Button Classes="small" Content="✕" Command="{Binding RemoveCommand}" ToolTip.Tip="删除此块" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+            <Border Classes="panel" Padding="8,6">
+                <TextBlock Text="{Binding SourceInfo}" TextWrapping="Wrap" FontSize="12" Foreground="#4B5563" />
+            </Border>
+            <Grid ColumnDefinitions="Auto,*,Auto,180" RowDefinitions="Auto">
+                <TextBlock Text="标题" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="2" Text="条件" VerticalAlignment="Center" Margin="12,0,8,0" />
+                <TextBox Grid.Column="3" Text="{Binding ConditionText}" PlaceholderText="如 Robot -讀碼" />
+            </Grid>
+            <WrapPanel>
+                <WrapPanel.Styles>
+                    <Style Selector="Button">
+                        <Setter Property="Margin" Value="0,0,4,4" />
+                        <Setter Property="Padding" Value="8,2" />
+                        <Setter Property="FontSize" Value="12" />
+                    </Style>
+                </WrapPanel.Styles>
+                <TextBlock Text="添加：" VerticalAlignment="Center" Margin="0,0,4,4" FontSize="12" />
+                <Button Content="段落" Command="{Binding AddParagraphCommand}" />
+                <Button Content="小标题" Command="{Binding AddSubheadingCommand}" />
+                <Button Content="列表" Command="{Binding AddListCommand}" />
+                <Button Content="表格" Command="{Binding AddTableCommand}" />
+                <Button Content="提示框" Command="{Binding AddNoticeCommand}" />
+                <Button Content="图片" Command="{Binding AddImageCommand}" />
+                <Button Content="HMI 画面" Command="{Binding AddScreenCommand}" />
+                <Button Content="简→繁（台湾）" Command="{Binding ConvertToTaiwanCommand}" Margin="12,0,4,4"
+                        ToolTip.Tip="把粘贴进来的简体文字转为台湾繁体用语；画面文字只转字形" />
+                <Button Content="AI 起草…" Command="{Binding DraftWithAiCommand}" Margin="12,0,4,4"
+                        IsVisible="{Binding CanDraftWithAi}" IsEnabled="{Binding !IsDrafting}" ToolTip.Tip="{Binding DraftHint}" />
+            </WrapPanel>
+            <TextBlock Text="安全章节不能由 AI 起草或改写；需要时可在工作台用「AI 校对」取得修改建议，由人工修改。" Classes="muted" FontSize="11"
+                       TextWrapping="Wrap" IsVisible="{Binding IsSafetyModule}" />
+            <TextBlock Text="{Binding AiStatus}" Foreground="#7C3AED" FontSize="12" TextWrapping="Wrap"
+                       IsVisible="{Binding AiStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock FontSize="11" Classes="muted" TextWrapping="Wrap"
+                       Text="文字中可用 {變數} 引用机型参数（如 {型號}、{電源}），**粗体**；需要人工确认的地方写【待確認】，导出前会被检查出来。" />
+        </StackPanel>
+
+        <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Blocks}">
+                <ItemsControl.DataTemplates>
+                    <DataTemplate DataType="vm:ParagraphBlockViewModel">
+                        <Border Classes="block">
+                            <StackPanel Spacing="4">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
+                                <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:SubheadingBlockViewModel">
+                        <Border Classes="block">
+                            <StackPanel Spacing="4">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
+                                <TextBox Text="{Binding Text}" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:ListBlockViewModel">
+                        <Border Classes="block">
+                            <StackPanel Spacing="4">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
+                                <CheckBox Content="编号列表（1. 2. 3.）" IsChecked="{Binding Ordered}" />
+                                <TextBox Text="{Binding ItemsText}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60"
+                                         PlaceholderText="每行一项" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:TableBlockViewModel">
+                        <Border Classes="block">
+                            <StackPanel Spacing="4">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
+                                <TextBlock FontSize="11" Classes="muted"
+                                           Text="每行一列，用 | 分隔单元格（也可直接从 Excel 粘贴）；单元格内换行写 ↵。" />
+                                <Grid ColumnDefinitions="Auto,*,Auto,120">
+                                    <TextBlock Text="表头" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBox Grid.Column="1" Classes="mono" Text="{Binding HeaderText}" />
+                                    <TextBlock Grid.Column="2" Text="列宽比例" VerticalAlignment="Center" Margin="8,0,6,0" />
+                                    <TextBox Grid.Column="3" Classes="mono" Text="{Binding WeightsText}" PlaceholderText="如 30 70" />
+                                </Grid>
+                                <TextBox Classes="mono" Text="{Binding RowsText}" AcceptsReturn="True" TextWrapping="NoWrap"
+                                         MinHeight="80" MaxHeight="360" />
+                                <TextBlock FontSize="11" Classes="muted" Text="{Binding Summary}" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:NoticeBlockViewModel">
+                        <Border Classes="block">
+                            <StackPanel Spacing="4">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
+                                <ComboBox ItemsSource="{Binding Levels}" SelectedItem="{Binding Level}" Width="120" />
+                                <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:ImageBlockViewModel">
+                        <Border Classes="block">
+                            <StackPanel Spacing="4">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
+                                <Image Source="{Binding Preview}" MaxHeight="220" HorizontalAlignment="Left" Stretch="Uniform" />
+                                <Grid ColumnDefinitions="Auto,*,Auto,70,Auto">
+                                    <TextBlock Text="图说" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding Caption}" />
+                                    <TextBlock Grid.Column="2" Text="宽度%" VerticalAlignment="Center" Margin="8,0,6,0" />
+                                    <TextBox Grid.Column="3" Text="{Binding WidthPercent}" />
+                                    <Button Grid.Column="4" Content="更换图片" Margin="8,0,0,0" Command="{Binding ChangeImageCommand}" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:ScreenBlockViewModel">
+                        <Border Classes="block">
+                            <StackPanel Spacing="6">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <StackPanel Spacing="4">
+                                        <Border BorderBrush="#D1D5DB" BorderThickness="1">
+                                            <!-- Screenshot at native pixel size with numbered callouts, scaled together. -->
+                                            <Viewbox Width="400" Stretch="Uniform">
+                                                <Grid Width="{Binding ImageWidth}" Height="{Binding ImageHeight}">
+                                                    <Image Source="{Binding Preview}" Stretch="Fill" />
+                                                    <ItemsControl ItemsSource="{Binding Callouts}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <Canvas />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.Styles>
+                                                            <Style Selector="ContentPresenter" x:DataType="vm:CalloutViewModel">
+                                                                <Setter Property="Canvas.Left" Value="{Binding Left}" />
+                                                                <Setter Property="Canvas.Top" Value="{Binding Top}" />
+                                                            </Style>
+                                                        </ItemsControl.Styles>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:CalloutViewModel">
+                                                                <Border Width="22" Height="22" CornerRadius="11" Background="#D32F2F"
+                                                                        BorderBrush="White" BorderThickness="2">
+                                                                    <TextBlock Text="{Binding Number}" Foreground="White" FontSize="11" FontWeight="Bold"
+                                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Grid>
+                                            </Viewbox>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <Button Content="更换截图" Command="{Binding ChangeImageCommand}" Classes="small" />
+                                            <Button Content="识别截图（OCR）" Command="{Binding RecognizeCommand}" Classes="small"
+                                                    IsEnabled="{Binding !IsRecognizing}"
+                                                    ToolTip.Tip="识别截图上的文字：已有元件会定位并编号，新文字列为候选" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="4">
+                                        <TextBlock Text="图说（可选）" FontSize="12" />
+                                        <TextBox Text="{Binding Caption}" />
+                                        <TextBlock FontSize="12" Classes="muted" Text="{Binding Summary}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="12" Foreground="#2563EB" Text="{Binding OcrStatus}" TextWrapping="Wrap" />
+                                        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsRecognizing}" Height="4" />
+                                        <TextBlock FontSize="11" Classes="muted" TextWrapping="Wrap"
+                                                   Text="「画面文字」请照抄屏幕上的文字（含错字），外语手册会以它对照屏幕；说明写在「说明」栏。导出时，已定位的元件会在截图上标出编号。" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- OCR candidates: texts on the screenshot that are not elements yet -->
+                                <Border Classes="panel" IsVisible="{Binding HasCandidates}">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="识别到的新文字（勾选要加入的；说明来自释义库或句式模板，可加入后再修改）" FontWeight="SemiBold" FontSize="12" />
+                                        <ItemsControl ItemsSource="{Binding Candidates}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:OcrCandidateViewModel">
+                                                    <Grid ColumnDefinitions="Auto,140,*,130" Margin="0,1">
+                                                        <CheckBox IsChecked="{Binding IsSelected}" MinWidth="0" />
+                                                        <TextBox Grid.Column="1" Text="{Binding Label}" FontSize="12" MinHeight="24" Padding="4,1" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding Description}" FontSize="12" Margin="8,0"
+                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Grid.Column="3" Text="{Binding Source}" FontSize="11" Classes="muted"
+                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <StackPanel Orientation="Horizontal" Classes="toolbar">
+                                            <Button Content="加入所选" Command="{Binding AddCandidatesCommand}" Classes="small accent" />
+                                            <Button Content="所选加入忽略列表" Command="{Binding IgnoreCandidatesCommand}" Classes="small"
+                                                    ToolTip.Tip="如公司标志、每页都有的菜单栏；以后识别时不再列出" />
+                                            <Button Content="关闭" Command="{Binding ClearCandidatesCommand}" Classes="small" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <WrapPanel>
+                                    <WrapPanel.Styles>
+                                        <Style Selector="Button">
+                                            <Setter Property="Margin" Value="0,0,4,4" />
+                                        </Style>
+                                    </WrapPanel.Styles>
+                                    <Button Content="＋ 元件" Command="{Binding AddElementCommand}" Classes="small" />
+                                    <Button Content="删除" Command="{Binding RemoveElementCommand}" Classes="small" />
+                                    <Button Content="上移" Command="{Binding MoveElementUpCommand}" Classes="small" />
+                                    <Button Content="下移" Command="{Binding MoveElementDownCommand}" Classes="small" />
+                                    <Button Content="按释义库填写说明" Command="{Binding FillDescriptionsCommand}" Classes="small"
+                                            ToolTip.Tip="空白的说明按释义库（固定说明）或句式模板自动填写" />
+                                    <Button Content="AI 起草空白说明" Command="{Binding DraftDescriptionsWithAiCommand}" Classes="small"
+                                            IsEnabled="{Binding !IsRecognizing}"
+                                            ToolTip.Tip="释义库查不到的元件，由 AI 根据按键名称和画面内容起草说明（带【待確認】，需人工核对）" />
+                                    <Button Content="收录所选到释义库" Command="{Binding CollectSelectedCommand}" Classes="small" />
+                                    <Button Content="全部收录" Command="{Binding CollectAllCommand}" Classes="small"
+                                            ToolTip.Tip="把释义库里还没有的元件说明一次收录；已有或相似的会跳过" />
+                                </WrapPanel>
+                                <DataGrid ItemsSource="{Binding Elements}" SelectedItem="{Binding SelectedElement}"
+                                          AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                                          GridLinesVisibility="All" HeadersVisibility="Column" MaxHeight="420" MinHeight="80">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="定位" Binding="{Binding Located}" Width="44" IsReadOnly="True" />
+                                        <DataGridTextColumn Header="分组" Binding="{Binding Group}" Width="90" />
+                                        <DataGridTextColumn Header="画面文字" Binding="{Binding Label}" Width="130" />
+                                        <DataGridTextColumn Header="英文界面" Binding="{Binding LabelEn}" Width="90" />
+                                        <DataGridTemplateColumn Header="类型" Width="96">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                    <TextBlock Text="{Binding Kind.Label}" VerticalAlignment="Center" Margin="6,0" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                            <DataGridTemplateColumn.CellEditingTemplate>
+                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                    <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellEditingTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="说明" Binding="{Binding Description}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.DataTemplates>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>
