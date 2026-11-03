@@ -444,6 +444,12 @@ public sealed class UiSmokeTests : IDisposable
             Assert.IsType<SettingsViewModel>(main.CurrentPage);
             Assert.Empty(dialogs.Messages);
 
+            // M4: the layout must survive the minimum supported window size.
+            window.Width = 980;
+            window.Height = 620;
+            Dispatcher.UIThread.RunJobs();
+            Snap("16-narrow-settings");
+
             window.Close();
             return true;
         }, CancellationToken.None);
