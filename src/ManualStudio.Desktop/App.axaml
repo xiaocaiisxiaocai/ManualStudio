@@ -2,18 +2,45 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ManualStudio.Desktop.App"
              xmlns:local="using:ManualStudio.Desktop"
+             xmlns:semi="https://irihi.tech/semi"
              RequestedThemeVariant="Light">
 
     <Application.DataTemplates>
         <local:ViewLocator />
     </Application.DataTemplates>
 
+    <!-- 自定义表面跟随主题：写死浅色会让 Semi 的暗色文字落在白卡上不可读（2026-11-03 暗色截图发现） -->
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="PageCanvas">#F5F6F8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Card">White</SolidColorBrush>
+                    <SolidColorBrush x:Key="CardBorder">#E6E8EB</SolidColorBrush>
+                    <SolidColorBrush x:Key="MutedText">#6B7280</SolidColorBrush>
+                    <SolidColorBrush x:Key="BadgeBg">#E5E7EB</SolidColorBrush>
+                    <SolidColorBrush x:Key="BadgeText">#374151</SolidColorBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="PageCanvas">#17191C</SolidColorBrush>
+                    <SolidColorBrush x:Key="Card">#23262B</SolidColorBrush>
+                    <SolidColorBrush x:Key="CardBorder">#34383E</SolidColorBrush>
+                    <SolidColorBrush x:Key="MutedText">#9BA0A8</SolidColorBrush>
+                    <SolidColorBrush x:Key="BadgeBg">#2C3036</SolidColorBrush>
+                    <SolidColorBrush x:Key="BadgeText">#C9CDD4</SolidColorBrush>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <!-- 导航在两套主题里都是深色，固定不变 -->
+            <SolidColorBrush x:Key="NavBg">#1F2937</SolidColorBrush>
+        </ResourceDictionary>
+    </Application.Resources>
+
     <Application.Styles>
-        <FluentTheme />
-        <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+        <semi:SemiTheme Locale="zh-CN" />
+        <semi:DataGridSemiTheme />
 
         <Style Selector="TextBlock.h1">
-            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontSize" Value="22" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="TextBlock.h2">
@@ -21,31 +48,50 @@
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="TextBlock.muted">
-            <Setter Property="Foreground" Value="#6B7280" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+
+        <!-- 主操作按钮：Semi 主色（#0064FA），其余按钮沿用 Semi 默认外观 -->
+        <Style Selector="Button.accent">
+            <Setter Property="Background" Value="#0064FA" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="#0064FA" />
+        </Style>
+        <Style Selector="Button.accent:pointerover">
+            <Setter Property="Background" Value="#0057DB" />
+            <Setter Property="BorderBrush" Value="#0057DB" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Button.accent:disabled">
+            <Setter Property="Background" Value="#B7D3FF" />
+            <Setter Property="BorderBrush" Value="#B7D3FF" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
         </Style>
         <Style Selector="Border.badge">
             <Setter Property="CornerRadius" Value="3" />
             <Setter Property="Padding" Value="5,0" />
-            <Setter Property="Background" Value="#E5E7EB" />
+            <Setter Property="Background" Value="{DynamicResource BadgeBg}" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <Style Selector="Border.badge > TextBlock">
             <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="#374151" />
+            <Setter Property="Foreground" Value="{DynamicResource BadgeText}" />
         </Style>
         <Style Selector="Border.panel">
-            <Setter Property="Background" Value="#F9FAFB" />
-            <Setter Property="BorderBrush" Value="#E5E7EB" />
+            <Setter Property="Background" Value="{DynamicResource Card}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="Padding" Value="8" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14" />
+            <Setter Property="BoxShadow" Value="0 1 2 0 #0F000000" />
         </Style>
         <Style Selector="Border.block">
-            <Setter Property="Background" Value="White" />
-            <Setter Property="BorderBrush" Value="#D1D5DB" />
+            <Setter Property="Background" Value="{DynamicResource Card}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="Padding" Value="8" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10" />
             <Setter Property="Margin" Value="0,0,0,8" />
         </Style>
         <Style Selector="StackPanel.toolbar > Button">
@@ -59,6 +105,36 @@
         </Style>
         <Style Selector="TextBox.mono">
             <Setter Property="FontFamily" Value="Consolas, Microsoft YaHei UI" />
+        </Style>
+
+        <!-- 深色导航：Semi 默认选中色来自主题主色，在深底上不可用，因此整块接管容器模板与配色 -->
+        <Style Selector="ListBox.nav ListBoxItem">
+            <Setter Property="Foreground" Value="#C9D1DB" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}" CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+                        <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                   FontSize="13" TextTrimming="CharacterEllipsis" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.nav ListBoxItem:pointerover">
+            <Setter Property="Background" Value="#12FFFFFF" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="ListBox.nav ListBoxItem:selected">
+            <Setter Property="Background" Value="#1FFFFFFF" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="ListBox.nav ListBoxItem:selected:pointerover">
+            <Setter Property="Background" Value="#26FFFFFF" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
         </Style>
     </Application.Styles>
 </Application>

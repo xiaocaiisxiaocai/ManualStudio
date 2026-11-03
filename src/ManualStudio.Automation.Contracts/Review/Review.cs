@@ -35,7 +35,11 @@ public sealed record ReviewOperationDto(
     OperationReviewStatus Status,
     Guid? NodeKey = null,
     string? EvidenceSummary = null,
-    bool CanBatchAccept = true);
+    bool CanBatchAccept = true)
+{
+    /// <summary>Human-readable risk list; binding the list itself printed the CLR type name in the review table.</summary>
+    public string RiskSummary => RiskCodes.Count == 0 ? "无" : string.Join("、", RiskCodes);
+}
 
 public sealed record ReviewPackageDto(
     Guid Id,

@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
              xmlns:data="using:ManualStudio.Data.Services"
+             xmlns:translation="using:ManualStudio.Data.Translation"
              x:Class="ManualStudio.Desktop.Views.TranslationView"
              x:DataType="vm:TranslationViewModel">
 
@@ -67,6 +68,21 @@
                 <Button Content="导入审核表" Command="{Binding ImportReviewCommand}" />
                 <Button Content="刷新" Command="{Binding RefreshCommand}" />
             </WrapPanel>
+            <!-- 最近整份翻译作业：一次提交一个作业，状态与未交付原因直接可见 -->
+            <ItemsControl ItemsSource="{Binding Jobs}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="translation:TranslationJobSummary">
+                        <TextBlock Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding ReasonText}">
+                            <Run Text="整份翻译" /><Run Text=" · " />
+                            <Run Text="{Binding Status}" /><Run Text=" · " />
+                            <Run Text="{Binding SegmentCount}" /><Run Text=" 句 · 缺 " />
+                            <Run Text="{Binding MissingCount}" /><Run Text=" 段 · " />
+                            <Run Text="{Binding CreatedAtUtc, StringFormat='{}{0:MM-dd HH:mm}'}" />
+                        </TextBlock>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
             <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />

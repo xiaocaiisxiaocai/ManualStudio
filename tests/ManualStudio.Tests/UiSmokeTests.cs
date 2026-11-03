@@ -206,6 +206,12 @@ public sealed class UiSmokeTests : IDisposable
             window.DataContext = main;
             window.Show();
 
+            // R4 guard: the app must load Semi (theme + DataGrid) and must not fall back to Fluent.
+            var appStyles = Application.Current!.Styles;
+            Assert.Contains(appStyles, style => style.GetType().Name == "SemiTheme");
+            Assert.Contains(appStyles, style => style.GetType().Name == "DataGridSemiTheme");
+            Assert.DoesNotContain(appStyles, style => style.GetType().Name == "FluentTheme");
+
             void Snap(string name)
             {
                 Dispatcher.UIThread.RunJobs();
@@ -213,6 +219,11 @@ public sealed class UiSmokeTests : IDisposable
             }
 
             Snap("01-manuals");
+            // M4: the Semi theme must also hold in dark mode on a real page.
+            Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+            Dispatcher.UIThread.RunJobs();
+            Snap("01-manuals-dark");
+            Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
             Assert.True(services.SeedImported);
             Assert.NotNull(main.Manuals.NewMachine);
             Assert.NotNull(main.Manuals.NewTemplate);

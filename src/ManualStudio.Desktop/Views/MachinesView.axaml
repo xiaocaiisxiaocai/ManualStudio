@@ -81,8 +81,9 @@
                 <TextBox Text="{Binding MechanismsText}" AcceptsReturn="True" MinHeight="120" PlaceholderText="每行一个机构" />
 
                 <TextBlock Classes="h2" Text="参考资料（AI 起草的依据）" Margin="0,8,0,0" />
-                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                           Text="技术规格书、时序图用于起草动作说明；HMI 报警列表、PLC 注释用于起草故障表。支持 docx / doc / pdf / xlsx / csv / txt，图片（如时序图）会先做 OCR。AI 只能使用这里的文字和上面的机型资料。" />
+                <TextBlock Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="技术规格书、时序图用于起草动作说明；HMI 报警列表、PLC 注释用于起草故障表。支持 docx / doc / pdf / xlsx / csv / txt，图片（如时序图）会先做 OCR。AI 只能使用这里的文字和上面的机型资料。"
+                           Text="规格书与时序图用于起草动作说明，报警表与 PLC 注释用于故障表；AI 只使用这里的资料。" />
                 <ItemsControl x:Name="DocumentList" ItemsSource="{Binding Documents}" IsVisible="{Binding HasDocuments}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:DocumentRowViewModel">

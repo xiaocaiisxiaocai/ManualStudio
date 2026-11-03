@@ -186,7 +186,7 @@ public sealed class AutomationRuntimeTests : IDisposable
         Assert.Equal(2, await db.DraftRevisions.CountAsync());
         var head = await db.AutomationDrafts.AsNoTracking().SingleAsync();
         var loaded = (await _drafts.LoadAsync(head.CurrentRevisionId!.Value)).Value!;
-        var draftedChange = Assert.Single(loaded.Changes.Where(c => c.Kind == ChangeOperationKind.CreateLocalModule));
+        var draftedChange = Assert.Single(loaded.Changes, c => c.Kind == ChangeOperationKind.CreateLocalModule);
         Assert.Contains("模型起草", draftedChange.AfterPreview ?? "", StringComparison.Ordinal);
         Assert.Contains("待確認", draftedChange.AfterPreview ?? "", StringComparison.Ordinal);
         var step = await db.StepExecutions.AsNoTracking().SingleAsync(s => s.StepKey == "DraftContent");

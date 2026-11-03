@@ -182,6 +182,18 @@ public sealed class ScreenElement
     /// <summary>Where the label sits on the screenshot (image pixels); exported images get a numbered callout there.</summary>
     public PixelBox? Box { get; set; }
 
+    /// <summary>
+    /// OCR confidence for this element's label (0–1). Low values are kept so the element can be reviewed instead of being
+    /// silently treated as verified text.
+    /// </summary>
+    public double? OcrScore { get; set; }
+
+    /// <summary>True when the label was recognized with low confidence or its explanation came from a model draft.</summary>
+    public bool NeedsReview { get; set; }
+
+    /// <summary>Content-addressed crop of this element taken from the screenshot, when an illustration could be produced.</summary>
+    public string? ImageAsset { get; set; }
+
     /// <summary>Set only on rendered copies for other languages: the label's translation, shown next to the screen text.</summary>
     [JsonIgnore]
     public string? TranslatedLabel { get; set; }
@@ -196,7 +208,42 @@ public sealed class ScreenElement
         Kind = Kind,
         Description = Description,
         Box = Box,
+        OcrScore = OcrScore,
+        NeedsReview = NeedsReview,
+        ImageAsset = ImageAsset,
     };
+}
+
+/// <summary>
+/// Geometry for per-element illustration. Kept free of rendering dependencies so the boundary rules are unit-testable.
+/// </summary>
+public static class ElementArt
+{
+    /// <summary>Below this OCR score an element is not treated as verified.</summary>
+    public const double LowConfidence = 0.60;
+
+    /// <summary>Between <see cref="LowConfidence"/> and this the text is usable but flagged for a quick look.</summary>
+    public const double WarnConfidence = 0.85;
+
+    /// <summary>Margin added around a label box so the crop includes the button edge instead of clipping the glyphs.</summary>
+    public const int DefaultPadding = 6;
+
+    /// <summary>
+    /// Expands the label box by the padding and clamps it to the image. Returns null when nothing sensible can be cropped
+    /// (box outside the image, or smaller than a few pixels after clamping) instead of producing a broken illustration.
+    /// </summary>
+    public static PixelBox? CropArea(PixelBox box, int imageWidth, int imageHeight, int padding = DefaultPadding)
+    {
+        if (imageWidth <= 0 || imageHeight <= 0 || box.Width <= 0 || box.Height <= 0) return null;
+        if (box.X >= imageWidth || box.Y >= imageHeight || box.X + box.Width <= 0 || box.Y + box.Height <= 0) return null;
+        var left = Math.Max(0, box.X - padding);
+        var top = Math.Max(0, box.Y - padding);
+        var right = Math.Min(imageWidth, box.X + box.Width + padding);
+        var bottom = Math.Min(imageHeight, box.Y + box.Height + padding);
+        var width = right - left;
+        var height = bottom - top;
+        return width < 8 || height < 8 ? null : new PixelBox(left, top, width, height);
+    }
 }
 
 public readonly record struct PixelBox(int X, int Y, int Width, int Height)

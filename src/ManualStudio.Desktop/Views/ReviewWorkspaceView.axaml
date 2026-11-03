@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:review="using:ManualStudio.Automation.Contracts.Review"
              xmlns:draft="using:ManualStudio.Automation.Contracts.Drafts"
              xmlns:sys="using:System"
@@ -30,25 +31,28 @@
                             <ItemsControl ItemsSource="{Binding Operations}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="review:ReviewOperationDto">
-                                        <Border BorderBrush="#E5E7EB" BorderThickness="0,0,0,1" Padding="4,8">
-                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
-                                                <StackPanel Spacing="2">
+                                        <Border BorderBrush="#EEF0F3" BorderThickness="0,0,0,1" Padding="6,10">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <StackPanel Spacing="3">
                                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                                               IsVisible="{Binding BeforePreview, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
                                                                Text="{Binding BeforePreview, StringFormat='原：{0}'}" />
                                                     <TextBlock FontSize="12" TextWrapping="Wrap"
+                                                               IsVisible="{Binding AfterPreview, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
                                                                Text="{Binding AfterPreview, StringFormat='建议：{0}'}" />
                                                     <TextBlock Classes="muted" FontSize="11">
                                                         <Run Text="{Binding Status}" />
                                                         <Run Text=" · " /><Run Text="{Binding ReviewRequirement}" />
-                                                        <Run Text=" · 风险：" /><Run Text="{Binding RiskCodes}" />
+                                                        <Run Text=" · 风险：" /><Run Text="{Binding RiskSummary}" />
                                                         <Run Text=" · 证据 " /><Run Text="{Binding EvidenceIds.Count}" />
                                                     </TextBlock>
                                                 </StackPanel>
-                                                <StackPanel Grid.Column="1" Spacing="4" Margin="12,0,0,0">
-                                                    <Button Content="接受" Click="OnAccept" Tag="{Binding}" />
-                                                    <Button Content="修改后接受" Click="OnAcceptEdited" Tag="{Binding}" />
-                                                    <Button Content="拒绝" Click="OnReject" Tag="{Binding}" />
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                                            Margin="12,0,0,0" VerticalAlignment="Top">
+                                                    <Button Content="接受" Classes="small" Click="OnAccept" Tag="{Binding}" />
+                                                    <Button Content="修改后接受" Classes="small" Click="OnAcceptEdited" Tag="{Binding}" />
+                                                    <Button Content="拒绝" Classes="small" Click="OnReject" Tag="{Binding}" />
                                                 </StackPanel>
                                             </Grid>
                                         </Border>

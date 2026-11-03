@@ -23,7 +23,7 @@
     <Grid RowDefinitions="Auto,*,4,170" ColumnDefinitions="280,4,360,4,*">
 
         <!-- Header: manual info and manual-level actions -->
-        <Border Grid.ColumnSpan="5" Background="#F3F4F6" BorderBrush="#E5E7EB" BorderThickness="0,0,0,1" Padding="12,8">
+        <Border Grid.ColumnSpan="5" Background="{DynamicResource PageCanvas}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,0,1" Padding="12,8">
             <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                 <Button Content="← 返回" Command="{Binding BackCommand}" VerticalAlignment="Center" Margin="0,0,12,0" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">

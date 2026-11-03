@@ -9,8 +9,9 @@
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
             <TextBlock Classes="h1" Text="人机画面" />
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="从 GP-Pro EX 模拟器截取画面（手动逐个截取，或自动点击画面切换按键遍历），也可以导入人机自己保存的截图。软件按画面文字与手册中的画面比对：有变化的画面可以换上新截图（元件重新定位、说明保留），新画面可以加入手册。" />
+            <TextBlock Classes="muted" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="支持从 GP-Pro EX 模拟器截取（手动逐个或自动遍历），也可批量导入人机自行保存的截图。软件按画面文字与手册中的画面比对：有变化的画面换上新图（元件重新定位、说明保留），新画面加入手册。"
+                       Text="批量导入或截取人机画面，与手册比对后更新截图；有变化的画面保留原有说明。" />
             <Grid ColumnDefinitions="Auto,360,*">
                 <TextBlock Text="手册" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <ComboBox Grid.Column="1" ItemsSource="{Binding Manuals}" SelectedItem="{Binding SelectedManual}" HorizontalAlignment="Stretch">
@@ -22,23 +23,27 @@
                 </ComboBox>
             </Grid>
             <Border Classes="panel">
-                <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,170,Auto,230">
-                        <TextBlock Text="模拟器窗口" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox Grid.Column="1" ItemsSource="{Binding Windows}" SelectedItem="{Binding SelectedWindow}" HorizontalAlignment="Stretch"
-                                  PlaceholderText="先启动 GP-Pro EX 的模拟（Simulation），再点「刷新」">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="capture:WindowInfo">
-                                    <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <Button Grid.Column="2" Content="刷新" Command="{Binding RefreshWindowsCommand}" Margin="6,0,16,0" />
-                        <TextBlock Grid.Column="3" Text="画面区域" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBox Grid.Column="4" Text="{Binding AreaText}" PlaceholderText="整个窗口，或 X,Y,宽,高"
+                <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <TextBlock Text="模拟器窗口" VerticalAlignment="Center" />
+                        <DockPanel Grid.Column="1">
+                            <Button DockPanel.Dock="Right" Content="刷新" Command="{Binding RefreshWindowsCommand}" Margin="8,0,0,0" />
+                            <ComboBox ItemsSource="{Binding Windows}" SelectedItem="{Binding SelectedWindow}" HorizontalAlignment="Stretch"
+                                      PlaceholderText="先启动 GP-Pro EX 的模拟（Simulation），再点「刷新」">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="capture:WindowInfo">
+                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </DockPanel>
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*,Auto,180" ColumnSpacing="8">
+                        <TextBlock Text="画面区域" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" Text="{Binding AreaText}" PlaceholderText="整个窗口，或 X,Y,宽,高"
                                  ToolTip.Tip="模拟器窗口里人机画面所在的位置（像素）。窗口带工具栏或边框时填写，例如 8,32,800,480" />
-                        <TextBlock Grid.Column="5" Text="点击方式" VerticalAlignment="Center" Margin="16,0,8,0" />
-                        <ComboBox Grid.Column="6" ItemsSource="{Binding ClickModes}" SelectedItem="{Binding SelectedClickMode}" HorizontalAlignment="Stretch" />
+                        <TextBlock Grid.Column="2" Text="点击方式" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="3" ItemsSource="{Binding ClickModes}" SelectedItem="{Binding SelectedClickMode}" HorizontalAlignment="Stretch" />
                     </Grid>
                     <WrapPanel>
                         <WrapPanel.Styles>
@@ -46,15 +51,19 @@
                                 <Setter Property="Margin" Value="0,0,6,0" />
                             </Style>
                         </WrapPanel.Styles>
-                        <Button Content="截取当前画面" Command="{Binding CaptureCurrentCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}" />
+                        <Button Content="批量上传图片…" Command="{Binding ImportFilesCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}"
+                                ToolTip.Tip="一次选择多张截图（png / jpg / webp / bmp），按文件名顺序导入" />
+                        <Button Content="截取当前画面" Command="{Binding CaptureCurrentCommand}" IsEnabled="{Binding !IsBusy}" />
                         <Button Content="自动遍历画面…" Command="{Binding CrawlCommand}" IsEnabled="{Binding !IsBusy}" />
                         <Button Content="停止" Command="{Binding StopCommand}" IsEnabled="{Binding IsBusy}" Margin="0,0,18,0" />
-                        <Button Content="从文件夹导入截图…" Command="{Binding ImportFolderCommand}" IsEnabled="{Binding !IsBusy}"
+                        <Button Content="从文件夹导入…" Command="{Binding ImportFolderCommand}" IsEnabled="{Binding !IsBusy}"
                                 ToolTip.Tip="人机截图功能存到 USB / SD 卡的图片，或手动保存的截图" />
                         <Button Content="导入多语言文字表…" Command="{Binding ImportTextTableCommand}" IsEnabled="{Binding !IsBusy}" Margin="0,0,18,0"
                                 ToolTip.Tip="GP-Pro EX 文字表导出的 CSV / Excel（每种语言一列）：为画面元件和释义库补上英文、简中文字" />
                         <Button Content="清空截图" Command="{Binding ClearCommand}" IsEnabled="{Binding !IsBusy}" />
                     </WrapPanel>
+                    <CheckBox IsChecked="{Binding ClassifyWithAi}" FontSize="12"
+                              Content="应用时用 AI 补全空说明（只补空白，写入后标记待确认；模型不可用会提示）" />
                     <Expander Header="遍历设置" Padding="8">
                         <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
                             <Grid.Styles>
@@ -137,8 +146,9 @@
                     <Border BorderBrush="#D1D5DB" BorderThickness="1" HorizontalAlignment="Left">
                         <Image Source="{Binding Image}" MaxHeight="480" Stretch="Uniform" />
                     </Border>
-                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                               Text="应用后：有对应画面的换上新截图，原有元件按文字重新定位、说明保留，找不到的元件保留但不标号；新出现的文字会在完整性检查中提示，请到工作台的画面编辑器补上说明。没有对应画面的会作为本机型画面模块加入手册，文字按释义库带出说明。" />
+                    <TextBlock Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="应用后：有对应画面的换上新截图，原有元件按文字重新定位、说明保留，找不到的元件保留但不标号；新出现的文字会在完整性检查中提示，请到工作台的画面编辑器补上说明。没有对应画面的会作为本机型画面模块加入手册，文字按释义库带出说明。"
+                               Text="应用后：已有画面换新图（说明保留），新画面加入手册；新文字会在完整性检查中提示。" />
                 </StackPanel>
             </ScrollViewer>
         </Grid>

@@ -460,10 +460,10 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
             var confirmed = confirmations.TryGetValue(node.NodeKey, out var replacement);
             if (confirmed)
             {
-                title = ConfirmPending(title, replacement);
+                title = ConfirmPending(title, replacement!);
                 if (content is not null)
                 {
-                    content = content with { Title = ConfirmPending(content.Title, replacement) };
+                    content = content with { Title = ConfirmPending(content.Title, replacement!) ?? content.Title };
                 }
             }
             if (content is { } current)
@@ -471,7 +471,7 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
                 foreach (var block in current.Blocks)
                 {
                     if (confirmed)
-                        block.MapTexts(text => ConfirmPending(text, replacement) ?? text);
+                        block.MapTexts(text => ConfirmPending(text, replacement!) ?? text);
                     if (block is not ScreenBlock screen) continue;
                     foreach (var element in screen.Elements)
                         if (descriptions.TryGetValue((node.NodeKey, screen.Id, element.Id), out var description))

@@ -9,35 +9,24 @@
         WindowStartupLocation="CenterScreen"
         FontFamily="Microsoft YaHei UI, Microsoft JhengHei UI, Segoe UI">
 
-    <Grid ColumnDefinitions="148,*">
-        <Border Background="#1F2937">
+    <Grid ColumnDefinitions="176,*">
+        <Border Background="{DynamicResource NavBg}">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Margin="14,16,14,18" Spacing="2">
-                    <TextBlock Text="ManualStudio" Foreground="White" FontWeight="SemiBold" FontSize="16" />
-                    <TextBlock Text="操作手册组装" Foreground="#9CA3AF" FontSize="12" />
+                <StackPanel DockPanel.Dock="Top" Margin="18,20,18,14" Spacing="3"
+                            ToolTip.Tip="{Binding DataFolder}" ToolTip.ShowDelay="600">
+                    <TextBlock Text="ManualStudio" Foreground="White" FontWeight="SemiBold" FontSize="17" />
+                    <TextBlock Text="操作手册组装" Foreground="#9CA3AF" FontSize="11" />
                 </StackPanel>
-                <TextBlock DockPanel.Dock="Bottom" Margin="14,0,14,12" Foreground="#6B7280" FontSize="10"
-                           TextWrapping="Wrap" Text="{Binding DataFolder, StringFormat='数据：{0}'}" />
-                <ListBox ItemsSource="{Binding Pages}" SelectedIndex="{Binding PageIndex}" Background="Transparent">
-                    <ListBox.Styles>
-                        <Style Selector="ListBoxItem">
-                            <Setter Property="Foreground" Value="#D1D5DB" />
-                            <Setter Property="Padding" Value="16,10" />
-                        </Style>
-                        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
-                            <Setter Property="Background" Value="#374151" />
-                        </Style>
-                        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
-                            <Setter Property="Background" Value="#2D3748" />
-                        </Style>
-                        <Style Selector="ListBoxItem:selected">
-                            <Setter Property="Foreground" Value="White" />
-                        </Style>
-                    </ListBox.Styles>
+                <Border DockPanel.Dock="Top" Height="1" Background="#14FFFFFF" Margin="16,0,16,8" />
+                <ListBox ItemsSource="{Binding Pages}" SelectedIndex="{Binding PageIndex}" Classes="nav"
+                         Background="Transparent" Padding="10,0,10,10">
+                    <!-- 导航项的样式定义在 App.axaml（ListBox.nav 选择器），确保作用到生成的容器 -->
                 </ListBox>
             </DockPanel>
         </Border>
 
-        <ContentControl Grid.Column="1" Content="{Binding CurrentPage}" />
+        <Border Grid.Column="1" Background="{DynamicResource PageCanvas}">
+            <ContentControl Content="{Binding CurrentPage}" />
+        </Border>
     </Grid>
 </Window>

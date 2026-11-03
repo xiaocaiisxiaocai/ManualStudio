@@ -1,5 +1,6 @@
 using ManualStudio.Core.Json;
 using ManualStudio.Core.Model;
+using ManualStudio.Data.Translation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Design;
@@ -22,6 +23,7 @@ public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioD
     public DbSet<LabelPattern> LabelPatterns => Set<LabelPattern>();
     public DbSet<Term> Terms => Set<Term>();
     public DbSet<TranslationEntry> Translations => Set<TranslationEntry>();
+    public DbSet<TranslationJobRow> TranslationJobs => Set<TranslationJobRow>();
     public DbSet<MachineDocument> MachineDocuments => Set<MachineDocument>();
 
     public static DbContextOptions<ManualStudioDbContext> CreateOptions(string databasePath) =>
@@ -106,6 +108,12 @@ public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioD
             e.Property(x => x.Translations).HasJson();
             e.Property(x => x.Definitions).HasJson();
             e.Ignore(x => x.SourceForms);
+        });
+
+        model.Entity<TranslationJobRow>(e =>
+        {
+            e.HasIndex(x => new { x.ManualId, x.CreatedAtUtc });
+            e.HasIndex(x => x.Status);
         });
 
         model.Entity<TranslationEntry>(e =>

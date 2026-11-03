@@ -257,6 +257,18 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         return assistant.CheckTranslationsAsync(language, pairs, terms, cancellationToken);
     }
 
+    /// <summary>
+    /// Reviews translations for wording that must not ship (vulgar, discriminatory, violent, misleading). Report only:
+    /// nothing is rewritten, and a missing model surfaces as an error the caller must show.
+    /// </summary>
+    public Task<IReadOnlyList<ManualAssistant.SafetyHit>> CheckTranslationSafetyAsync(string language,
+        IReadOnlyList<(string Source, string Target)> pairs, CancellationToken cancellationToken = default)
+    {
+        if (Options().Problem is { } problem)
+            throw new InvalidOperationException(problem + "请在「设置」页填写大模型接口。");
+        return Assistant().CheckTranslationSafetyAsync(language, pairs, cancellationToken);
+    }
+
     private ManualAssistant Assistant(AiOptions? options = null)
     {
         options ??= Options();

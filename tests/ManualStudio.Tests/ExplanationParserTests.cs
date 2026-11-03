@@ -216,7 +216,7 @@ public sealed class DocxLocatedReaderTests
             Assert.Equal(1, image.Locator.RowIndex);
             Assert.Equal(0, image.Locator.CellIndex);
             Assert.Contains(located.Blocks, b => b.Kind == LocatedBlockKind.ImageAnchor);
-            var table = Assert.Single(located.Blocks.Where(b => b.Kind == LocatedBlockKind.Table));
+            var table = Assert.Single(located.Blocks, b => b.Kind == LocatedBlockKind.Table);
             Assert.NotNull(table.CellLocators);
             Assert.Contains(table.CellLocators!, c => c.RowIndex == 1 && c.CellIndex == 0);
             Assert.False(located.StructureComplete);

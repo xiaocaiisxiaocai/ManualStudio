@@ -142,6 +142,45 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         return findings;
     }
 
+    /// <summary>
+    /// One safety finding: which sentence, what is wrong, and whether it must not be delivered at all.
+    /// </summary>
+    public sealed record SafetyHit(int Index, string Problem, string Severity);
+
+    /// <summary>
+    /// Reviews translated text for wording that must not ship in a product manual: vulgar or discriminatory language,
+    /// violence, political sensitivity, misleading claims. Translation quality is checked elsewhere; this only reports,
+    /// never rewrites.
+    /// </summary>
+    public async Task<IReadOnlyList<SafetyHit>> CheckTranslationSafetyAsync(string language,
+        IReadOnlyList<(string Source, string Target)> pairs, CancellationToken cancellationToken = default)
+    {
+        var findings = new List<SafetyHit>();
+        for (var start = 0; start < pairs.Count; start += TranslationBatchSize)
+        {
+            var batch = pairs.Skip(start).Take(TranslationBatchSize).ToList();
+            var prompt = new StringBuilder();
+            prompt.Append($"## 語言：{language}\n");
+            for (var i = 0; i < batch.Count; i++)
+                prompt.AppendLine($"{start + i + 1}. 原文：{batch[i].Source}");
+            prompt.Append($$"""
+
+                ## 任務
+                逐句檢查上方編號句子的「譯文」是否含不適合出現在產品說明書的表達：粗俗不雅、歧視或人身攻擊、暴力血腥、政治敏感、誇大或誤導性說法。不要評論翻譯質量或風格；沒有問題的句子不要輸出。
+
+                ## 輸出格式
+                {"findings":[{"index":1,"problem":"…","severity":"warning 或 blocking"}]}
+                """);
+            var json = await AskJsonAsync("译文安全检查", prompt.ToString(), cancellationToken);
+            findings.AddRange(json.Items("findings")
+                .Select(f => new SafetyHit(int.TryParse(f.Text("index"), out var index) ? index : 0,
+                    f.Text("problem"),
+                    f.Text("severity")))
+                .Where(f => f.Problem.Length > 0 && f.Index > start && f.Index <= start + batch.Count));
+        }
+        return findings;
+    }
+
     /// <summary>Drafts descriptions for screen elements that neither the label library nor the templates could explain.</summary>
     public async Task<IReadOnlyList<LabelDraft>> DraftLabelsAsync(MachineContext? machine, string screenTitle,
         IReadOnlyList<ElementContext> elements, IReadOnlyList<string> otherScreenTexts, CancellationToken cancellationToken = default,

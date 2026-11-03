@@ -8,6 +8,7 @@ using ManualStudio.Data.Knowledge;
 using ManualStudio.Data.Publication;
 using ManualStudio.Data.Seed;
 using ManualStudio.Data.Services;
+using ManualStudio.Data.Translation;
 using ManualStudio.Ocr;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -32,13 +33,17 @@ public sealed class AppServices
         Terms = new TermService(factory);
         Translation = new TranslationService(factory, Settings);
         Ai = new AiService(factory, Settings, Manuals, chatClients, paths.AiLogsDir);
+        // 整份翻译作业：一次提交一个作业、单一术语表、单一输出；合规检查未配置模型时明确记 Unavailable。
+        TranslationJobs = new TranslationJobService(factory, Manuals, Translation,
+            new ServiceTranslationRunner(Translation), new AiTranslationSafetyChecker(Ai),
+            new GoogleDocumentTranslationEngine(Manuals, Translation, Assets));
         WorkflowBlobs = new WorkflowBlobStore(paths);
         AutomationTasks = new TaskStore(factory);
         Sources = new SourceStore(factory, paths);
         KnowledgeImport = new KnowledgeImportService(factory, Sources);
         KnowledgeReleases = new KnowledgeReleaseService(factory, WorkflowBlobs);
-        // The published release is the authority for label lookup; the legacy table is only the fallback.
-        Labels = new LabelService(factory, KnowledgeReleases);
+        // 已发布的知识版本是释义查询的唯一权威，兼容表只在没有活动版本时使用（见 LabelService.Matcher）。
+        Labels = new LabelService(factory);
         Hmi = new HmiService(factory, Settings, Manuals, Labels, Assets);
         DraftBuilds = new DraftBuildService(factory, KnowledgeReleases);
         WorkflowEngine = new FrameworkWorkflowAdapter(Path.Combine(paths.WorkflowDir, "framework-checkpoints"));
@@ -83,6 +88,7 @@ public sealed class AppServices
     public ImportService Import { get; }
     public TermService Terms { get; }
     public TranslationService Translation { get; }
+    public TranslationJobService TranslationJobs { get; }
     public AiService Ai { get; }
     public HmiService Hmi { get; }
     public DiagnosticsService Diagnostics { get; }

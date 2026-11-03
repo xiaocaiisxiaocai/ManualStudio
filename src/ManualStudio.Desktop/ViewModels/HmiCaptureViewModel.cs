@@ -3,6 +3,7 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ManualStudio.Capture;
+using ManualStudio.Core.Content;
 using ManualStudio.Core.Model;
 using ManualStudio.Data.Services;
 using ManualStudio.Desktop.Services;
@@ -124,6 +125,8 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
     [ObservableProperty] public partial string NotCapturedText { get; set; } = "";
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial bool HasRows { get; set; }
+    /// <summary>Optional AI pass while writing screens: fills empty explanations, never overwrites a person's text.</summary>
+    [ObservableProperty] public partial bool ClassifyWithAi { get; set; }
 
     public void Activate()
     {
@@ -331,6 +334,74 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
         Status = $"已导入 {added.Count} 个画面" + (duplicates > 0 ? $"，{duplicates} 张与已有画面相同而跳过。" : "。");
     });
 
+    /// <summary>
+    /// One-shot batch upload: the acceptance entry for R1 while automatic capture stays deferred. Files are taken in
+    /// natural name order, oversized/unsupported ones are skipped with a summary instead of failing the whole batch.
+    /// </summary>
+    [RelayCommand]
+    private async Task ImportFiles()
+    {
+        var files = await services.Dialogs.PickFilesAsync("选择要导入的截图（可多选）", "截图图片",
+            ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]);
+        if (files.Count > 0) await ImportFilesAsync(files);
+    }
+
+    private const int MaxBatchFiles = 300;
+    private const long MaxFileBytes = 20L * 1024 * 1024;
+    private const long MaxBatchBytes = 500L * 1024 * 1024;
+    private static readonly string[] UploadExtensions = [".png", ".jpg", ".jpeg", ".webp", ".bmp"];
+
+    public Task ImportFilesAsync(IReadOnlyList<string> files) => RunAsync("正在识别截图…", async token =>
+    {
+        if (files.Count > MaxBatchFiles)
+            throw new InvalidOperationException($"一次最多导入 {MaxBatchFiles} 张，本次选择了 {files.Count} 张。请分批导入。");
+        var ordered = files.OrderBy(Path.GetFileName, NaturalFileNameComparer.Instance).ToList();
+        var crawler = Crawler(ReadSettings(), needsWindow: false);
+        var added = new List<CapturedScreen>();
+        var unsupported = new List<string>();
+        var tooLarge = new List<string>();
+        var duplicates = 0;
+        long totalBytes = 0;
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var path = ordered[i];
+            var name = Path.GetFileName(path);
+            var extension = Path.GetExtension(path).ToLowerInvariant();
+            if (!UploadExtensions.Contains(extension))
+            {
+                unsupported.Add(name);
+                continue;
+            }
+            var length = new FileInfo(path).Length;
+            if (length > MaxFileBytes)
+            {
+                tooLarge.Add(name);
+                continue;
+            }
+            totalBytes += length;
+            if (totalBytes > MaxBatchBytes)
+                throw new InvalidOperationException(
+                    $"这批图片超过 {MaxBatchBytes / 1024 / 1024} MB 上限，已在第 {i + 1} 张（{name}）停止。请分批导入。");
+            Status = $"正在识别 {i + 1}/{ordered.Count}：{name}";
+            var (screen, isNew) = await crawler.IdentifyAsync(await File.ReadAllBytesAsync(path, token),
+                cancellationToken: token);
+            if (!isNew)
+            {
+                duplicates++;
+                continue;
+            }
+            screen.Title = Path.GetFileNameWithoutExtension(name);
+            screen.Origin = name;
+            added.Add(screen);
+        }
+        AddRows(added);
+        var parts = new List<string> { $"已导入 {added.Count} 个画面" };
+        if (duplicates > 0) parts.Add($"{duplicates} 张与已有画面相同而跳过");
+        if (tooLarge.Count > 0) parts.Add($"{tooLarge.Count} 张超过单张 {MaxFileBytes / 1024 / 1024} MB 而跳过");
+        if (unsupported.Count > 0) parts.Add($"{unsupported.Count} 个文件不是支持的图片格式而跳过");
+        Status = string.Join("，", parts) + "。";
+    });
+
     [RelayCommand]
     private async Task ImportTextTable()
     {
@@ -469,9 +540,9 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
         await ApplyAsync(rows);
     }
 
-    public Task ApplyAsync(IReadOnlyList<CaptureRowViewModel> rows) => RunAsync("正在写入手册…", _ =>
+    public Task ApplyAsync(IReadOnlyList<CaptureRowViewModel> rows) => RunAsync("正在写入手册…", async token =>
     {
-        int located = 0, notFound = 0, newTexts = 0, created = 0;
+        int located = 0, notFound = 0, newTexts = 0, created = 0, aiFilled = 0;
         foreach (var row in rows)
         {
             if (row.Existing is { } existing)
@@ -483,7 +554,10 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
             }
             else
             {
-                row.CreatedNode = services.Hmi.CreateScreen(_manual!, row.Capture, row.Title.Length > 0 ? row.Title : $"畫面 {row.Capture.Number}", services.Author);
+                var elements = services.Hmi.ProposeElements(_manual!.MachineId, row.Capture);
+                if (ClassifyWithAi) aiFilled += await FillWithAiAsync(row, elements, token);
+                row.CreatedNode = services.Hmi.CreateScreen(_manual!, row.Capture,
+                    row.Title.Length > 0 ? row.Title : $"畫面 {row.Capture.Number}", services.Author, elements);
                 created++;
             }
             row.Applied = true;
@@ -491,6 +565,26 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
         Recompare(auto: false);
         Status = $"已写入手册：更新 {rows.Count - created} 个画面（{located} 个元件已定位，{notFound} 个在新截图上找不到），新增 {created} 个画面。"
             + (newTexts > 0 || notFound > 0 ? $" 截图上有 {newTexts} 处新文字未说明——在工作台的检查结果中可以看到，打开画面编辑器处理。" : "");
-        return Task.CompletedTask;
+        if (aiFilled > 0) Status += $" AI 补全 {aiFilled} 个元件的说明，已标记为待确认。";
     });
+
+    /// <summary>
+    /// Optional AI classification for one screen. Only empty fields are filled (see <see cref="AiLabelApplier"/>); a missing
+    /// or failing model is reported and the import continues with rule-based labels instead of pretending AI ran.
+    /// </summary>
+    private async Task<int> FillWithAiAsync(CaptureRowViewModel row, List<ScreenElement> elements, CancellationToken token)
+    {
+        try
+        {
+            var drafts = await services.Ai.DraftLabelsAsync(null, row.Title,
+                new ScreenBlock { Elements = elements }, token);
+            return AiLabelApplier.Apply(elements, drafts);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "AI 分类不可用，已按规则导入：" + ex.Message;
+            return 0;
+        }
+    }
 }

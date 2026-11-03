@@ -2,8 +2,10 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ManualStudio.AI;
+using ManualStudio.Automation.Contracts.Jobs;
 using ManualStudio.Core.Model;
 using ManualStudio.Data.Services;
+using ManualStudio.Data.Translation;
 using ManualStudio.Desktop.Services;
 using ManualStudio.Translation;
 
@@ -127,6 +129,9 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
 
     public ObservableCollection<ManualSummary> Manuals { get; } = [];
     public ObservableCollection<SegmentRowViewModel> Rows { get; } = [];
+
+    /// <summary>Recent whole-manual translation jobs: one submit, one output, with the reasons a job was not delivered.</summary>
+    public ObservableCollection<TranslationJobSummary> Jobs { get; } = [];
     public IReadOnlyList<Choice> Filters { get; } =
     [
         new("全部句子", "all"),
@@ -248,6 +253,7 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
         }
         ApplyFilter();
         UpdateSummary();
+        _ = LoadJobsAsync();
     }
 
     private void ApplyFilter()
@@ -446,9 +452,25 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
         try
         {
             var progress = new Progress<TranslationProgress>(p => Status = $"正在翻译 {ManualLanguages.NameOf(p.Language)}：{p.Done}/{p.Total}");
-            var result = await services.Translation.TranslateMissingAsync(manual, Languages(answer.Choice), route, services.Author, progress);
+            // One submit = one job = one output: completeness, placeholders and the safety report are checked together, and
+            // a blocked job stores no deliverable at all.
+            var job = await services.TranslationJobs.RunAsync(manual.Id, Languages(answer.Choice), Human(), progress);
             Reload();
-            Status = $"机器翻译完成：{string.Join("，", result.Translated.Select(t => $"{ManualLanguages.NameOf(t.Key)} {t.Value} 句"))}（约 {result.Characters:N0} 字符）。译文为草稿，请审核。";
+            if (!job.IsSuccess)
+            {
+                Status = "整份翻译未完成：" + (job.Message ?? "翻译服务不可用");
+                return;
+            }
+            var result = job.Value!;
+            var notes = result.Notes.Count > 0 ? " " + string.Join("；", result.Notes) : "";
+            Status = result.Status switch
+            {
+                TranslationJobStatus.Completed =>
+                    $"整份翻译完成（作业 {result.JobId.ToString("N")[..8]}）：{result.SegmentCount} 句，译文与占位符校验通过。" + notes,
+                TranslationJobStatus.NeedsConfirmation =>
+                    $"翻译完成，需人工确认后才能交付：{string.Join("；", result.Reasons)}" + notes,
+                _ => $"翻译未完成，未产生交付文件：{string.Join("；", result.Reasons.Take(3))}" + notes,
+            };
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException)
         {
@@ -466,6 +488,16 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
     /// Has the model compare translations in the current list with their source: omissions, mistranslations, wrong numbers,
     /// changed placeholders, unused glossary terms. Findings are shown on the cells; nothing is changed.
     /// </summary>
+    private static ActorContext Human() => new(ActorKind.Human, Environment.UserName, Environment.UserName);
+
+    private async Task LoadJobsAsync()
+    {
+        Jobs.Clear();
+        if (SelectedManual is not { } manual) return;
+        foreach (var job in await services.TranslationJobs.ListAsync(manual.Id))
+            Jobs.Add(job);
+    }
+
     [RelayCommand]
     private async Task CheckWithAi()
     {

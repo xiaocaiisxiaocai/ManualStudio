@@ -124,17 +124,59 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
     }
 
     /// <summary>
+    /// Recognized texts → elements, with what the manual needs next: the OCR score per element, a review flag for
+    /// low-confidence labels (never silently treated as verified), and a cropped illustration per element. Crops are
+    /// content-addressed, so re-importing the same screen adds no duplicate assets.
+    /// </summary>
+    public List<ScreenElement> ProposeElements(int machineId, CapturedScreen capture)
+    {
+        var merge = ScreenOcrMerger.Merge([], capture.Texts, labels.Matcher(), Lineage(machineId), settings.OcrIgnore());
+        var accepted = merge.Candidates.Where(c => !c.Ignored).ToList();
+        var elements = new List<ScreenElement>(accepted.Count);
+        foreach (var candidate in accepted)
+        {
+            var element = ScreenOcrMerger.ToElement(candidate);
+            element.OcrScore = candidate.Text.Score;
+            element.NeedsReview = candidate.Text.Score < ElementArt.LowConfidence;
+            element.ImageAsset = Illustrate(capture, element);
+            elements.Add(element);
+        }
+        return elements;
+    }
+
+    /// <summary>
+    /// Element crop for the manual. Low-confidence labels and boxes outside the picture get no illustration instead of a
+    /// misleading image.
+    /// </summary>
+    private string? Illustrate(CapturedScreen capture, ScreenElement element)
+    {
+        if (element.NeedsReview || element.Box is not { } box) return null;
+        if (ElementArt.CropArea(box, capture.Width, capture.Height) is not { } area) return null;
+        try
+        {
+            return assets.ImportBytes(Images.Crop(capture.Image, area), ".png");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+        {
+            Log.LogWarning(ex, "元件插图生成失败：{Label}", element.Label);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Adds a captured screen as a new machine screen module, in the chapter that holds most of the manual's screens.
     /// Recognized texts become elements with descriptions from the label library.
     /// </summary>
-    public ManualNode CreateScreen(Manual manual, CapturedScreen capture, string title, string? author)
+    public ManualNode CreateScreen(Manual manual, CapturedScreen capture, string title, string? author,
+        IReadOnlyList<ScreenElement>? elements = null)
     {
         var parent = Screens(manual).GroupBy(s => s.Node.Parent).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
-        var merge = ScreenOcrMerger.Merge([], capture.Texts, labels.Matcher(), Lineage(manual.MachineId), settings.OcrIgnore());
         var block = new ScreenBlock
         {
             Asset = assets.ImportBytes(capture.Image, ".png"),
-            Elements = merge.Candidates.Where(c => !c.Ignored).Select(ScreenOcrMerger.ToElement).ToList(),
+            Elements = elements is { Count: > 0 }
+                ? elements.Select(e => e.Clone()).ToList()
+                : ProposeElements(manual.MachineId, capture),
             OcrTexts = capture.Texts.ToList(),
         };
         // Create the module with its content at once, so the history does not start with an empty placeholder version.

@@ -17,7 +17,7 @@ public sealed record LabelLookup(LabelEntry? Exact, IReadOnlyList<LabelEntry> Si
 /// entries instead of the compatibility table, so a flattened row can never disagree with the versioned knowledge.
 /// Context-specific variants are not flattened here; they must be resolved through the knowledge catalog.
 /// </summary>
-public sealed class LabelService(DataContextFactory factory, IKnowledgeCatalog? catalog = null)
+public sealed class LabelService(DataContextFactory factory)
 {
     public IReadOnlyList<LabelEntry> List(string? search = null)
     {

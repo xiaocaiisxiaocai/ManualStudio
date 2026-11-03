@@ -280,7 +280,7 @@ public sealed class ReviewPublicationTests : IDisposable
         var final = Path.Combine(_output.AuthorizedPath,
             approved.Value!.Attempt.Artifacts.Single().FinalRelativePath.Replace('/', Path.DirectorySeparatorChar));
         using var document = WordprocessingDocument.Open(final, false);
-        var text = document.MainDocumentPart!.Document.Body!.InnerText;
+        var text = document.MainDocumentPart!.Document!.Body!.InnerText;
         Assert.Contains("現場確認：按此鍵使右列橫移伺服前進。", text);
         Assert.DoesNotContain("按此鍵可使右列橫移伺服寸動前進", text);
         await using var db = _factory.Create();

@@ -13,8 +13,9 @@
                 <Button Content="← 返回" Command="{Binding BackCommand}" />
                 <TextBlock Classes="h1" Text="参照旧手册导入" VerticalAlignment="Center" />
             </StackPanel>
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="要模仿某本旧手册时才上传那一本。系统会拆出章节、画面、表格和图片，每一节可选择改用模块库中已有的内容、导入为本机型模块或收录为内建模块。检测到的旧型号会在读取后逐项映射；不同的电源或气压值保留原文，等待人工核对。" />
+            <TextBlock Classes="muted" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="要模仿某本旧手册时才上传那一本。系统会拆出章节、画面、表格和图片，每一节可选择改用模块库中已有的内容、导入为本机型模块或收录为内建模块。检测到的旧型号会在读取后逐项映射；不同的电源或气压值保留原文，等待人工核对。"
+                       Text="仅模仿旧手册时上传：拆出章节、画面、表格与图片，每节可选用模块库内容或收录；旧型号与电压气压逐项核对。" />
             <Grid ColumnDefinitions="Auto,*,Auto,Auto,220" RowDefinitions="Auto,Auto,Auto" IsEnabled="{Binding !IsBusy}">
                 <Grid.Styles>
                     <Style Selector="TextBlock">
