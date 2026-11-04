@@ -4,173 +4,240 @@
              x:Class="ManualStudio.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
 
+    <UserControl.Styles>
+        <!-- 表单标签：与输入框上下居中 -->
+        <Style Selector="TextBlock.lab">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,10,6" />
+        </Style>
+        <!-- 一行式说明：默认只显示摘要，完整内容放 ToolTip -->
+        <Style Selector="TextBlock.sechint">
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="TextBox.row, ComboBox.row">
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+    </UserControl.Styles>
+
     <ScrollViewer>
-        <StackPanel Margin="20" Spacing="8" MaxWidth="820" HorizontalAlignment="Left">
+        <StackPanel Margin="20" Spacing="12" MaxWidth="860" HorizontalAlignment="Left">
             <TextBlock Classes="h1" Text="设置" />
+            <TextBlock Classes="sechint" Text="改动后请点页面底部的「保存设置」。" />
 
-            <TextBlock Classes="h2" Text="作者" Margin="0,8,0,0" />
-            <TextBox Text="{Binding Author}" Width="260" HorizontalAlignment="Left" PlaceholderText="记录在模块版本历史中（默认为登录名）" />
-
-            <TextBlock Classes="h2" Text="Word 模板" Margin="0,8,0,0" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="可选。指定公司的 .docx 模板后，导出时会沿用模板中的样式（标题、正文、表格文字等）；未指定则使用内建样式。" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
-                <TextBox Text="{Binding TemplatePath}" Width="520" IsReadOnly="True" PlaceholderText="未指定（使用内建样式）" />
-                <Button Content="选择…" Command="{Binding BrowseTemplateCommand}" />
-                <Button Content="清除" Command="{Binding ClearTemplateCommand}" />
-            </StackPanel>
-
-            <TextBlock Classes="h2" Text="封面标志" Margin="0,8,0,0" />
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <Border BorderBrush="#D1D5DB" BorderThickness="1" Padding="4" MinWidth="120" MinHeight="40">
-                    <Image Source="{Binding LogoPreview}" MaxHeight="60" Stretch="Uniform" />
-                </Border>
-                <Button Content="更换…" Command="{Binding ChangeLogoCommand}" VerticalAlignment="Center" />
-            </StackPanel>
-
-            <TextBlock Classes="h2" Text="公司变量" Margin="0,8,0,0" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="所有机型共用，如 {公司電話}。机型资料中同名变量优先。" />
-            <ItemsControl ItemsSource="{Binding GlobalVariables}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:VariableRowViewModel">
-                        <Grid ColumnDefinitions="140,420,*" Margin="0,0,0,4">
-                            <TextBox Text="{Binding Key}" Margin="0,0,6,0" />
-                            <TextBox Grid.Column="1" Text="{Binding Value}" Margin="0,0,6,0" />
-                            <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+            <!-- ============ 基本信息 ============ -->
+            <Border Classes="panel">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="基本信息" />
+                    <Grid ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto">
+                        <TextBlock Classes="lab" Text="作者" />
+                        <TextBox Grid.Column="1" Text="{Binding Author}" PlaceholderText="记录在模块版本历史中（默认为登录名）" />
+                        <TextBlock Grid.Row="1" Classes="lab" Text="Word 模板" />
+                        <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,6">
+                            <TextBox Text="{Binding TemplatePath}" IsReadOnly="True" PlaceholderText="未指定（使用内建样式）" />
+                            <Button Grid.Column="1" Content="选择…" Command="{Binding BrowseTemplateCommand}" Margin="6,0,0,0" />
+                            <Button Grid.Column="2" Content="清除" Command="{Binding ClearTemplateCommand}" Margin="6,0,0,0" />
                         </Grid>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <Button Content="＋ 自定义变量" Command="{Binding AddVariableCommand}" Classes="small" HorizontalAlignment="Left" />
-
-            <TextBlock Classes="h2" Text="数据" Margin="0,8,0,0" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{Binding DataFolder}" VerticalAlignment="Center" FontSize="12" />
-                <Button Content="打开文件夹" Command="{Binding OpenDataFolderCommand}" Classes="small" />
-            </StackPanel>
-            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
-                       Text="数据库、图片、导出文件和日志都在此文件夹。软件每天第一次启动时会自动备份数据库到其中的 backups（保留最近 7 份）；完整备份（含图片）请用「备份全部数据」，并把备份文件存到另一个磁盘或网盘。" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="备份全部数据…" Command="{Binding BackupCommand}" />
-                <Button Content="从备份恢复…" Command="{Binding RestoreCommand}" />
-                <Button Content="打开自动备份文件夹" Command="{Binding OpenBackupsCommand}" Classes="small" />
-                <TextBlock Text="{Binding BackupStatus}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="460" Foreground="#2563EB" />
-            </StackPanel>
-
-            <TextBlock Classes="h2" Text="Google 翻译" Margin="0,12,0,0" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="两种通道，切换后「翻译」页的机器翻译与这里的自检都用所选通道。免费网页通道不需要任何密钥，只要网络能到 Google（国内网络必须填代理）；Cloud Translation v3 需要服务账号密钥，并可以把术语库套成术语表强制生效。" />
-            <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto">
-                <Grid.Styles>
-                    <Style Selector="TextBlock">
-                        <Setter Property="VerticalAlignment" Value="Center" />
-                        <Setter Property="Margin" Value="0,0,8,6" />
-                    </Style>
-                    <Style Selector="TextBox, ComboBox">
-                        <Setter Property="Margin" Value="0,0,0,6" />
-                    </Style>
-                </Grid.Styles>
-                <TextBlock Text="翻译通道" />
-                <ComboBox Grid.Column="1" ItemsSource="{Binding Engines}" SelectedItem="{Binding Engine}"
-                          Width="420" HorizontalAlignment="Left" />
-                <TextBlock Grid.Row="1" Text="代理地址" />
-                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding GoogleProxy}" Width="420" HorizontalAlignment="Left"
-                         PlaceholderText="http://127.0.0.1:7890（免费网页通道必需；留空则用系统代理）" />
-            </Grid>
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="下面这些只在「Cloud Translation v3」通道下需要。需要一个开通了 Cloud Translation API 的项目和服务账号密钥（.json）；同步术语表还需要一个 Cloud Storage bucket，且服务账号对它有写入权限。" />
-            <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-                <Grid.Styles>
-                    <Style Selector="TextBlock">
-                        <Setter Property="VerticalAlignment" Value="Center" />
-                        <Setter Property="Margin" Value="0,0,8,6" />
-                    </Style>
-                    <Style Selector="TextBox, ComboBox">
-                        <Setter Property="Margin" Value="0,0,0,6" />
-                    </Style>
-                </Grid.Styles>
-                <TextBlock Text="服务账号密钥" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                    <TextBox Text="{Binding GoogleCredentials}" Width="460" PlaceholderText="选择 .json 密钥文件" />
-                    <Button Content="选择…" Command="{Binding BrowseCredentialsCommand}" Margin="0,0,0,6" />
+                        <TextBlock Grid.Row="2" Classes="lab" Text="封面标志" />
+                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                            <Border BorderBrush="{DynamicResource CardBorder}" BorderThickness="1" Padding="4"
+                                    MinWidth="120" MinHeight="40">
+                                <Image Source="{Binding LogoPreview}" MaxHeight="56" Stretch="Uniform" />
+                            </Border>
+                            <Button Content="更换…" Command="{Binding ChangeLogoCommand}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Classes="sechint"
+                               ToolTip.Tip="Word 模板：指定公司 .docx 模板后，导出沿用模板中的样式（标题、正文、表格文字等），未指定则用内建样式。封面标志显示在手册封面。"
+                               Text="Word 模板可选，沿用公司样式；封面标志显示在手册封面。" />
                 </StackPanel>
-                <TextBlock Grid.Row="1" Text="项目 ID" />
-                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding GoogleProject}" Width="300" HorizontalAlignment="Left" />
-                <TextBlock Grid.Row="2" Text="区域" />
-                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding GoogleLocation}" Width="300" HorizontalAlignment="Left"
-                         PlaceholderText="us-central1（术语表需要区域，不能用 global）" />
-                <TextBlock Grid.Row="3" Text="Storage bucket" />
-                <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding GoogleBucket}" Width="300" HorizontalAlignment="Left"
-                         PlaceholderText="存放术语表 CSV 的 bucket 名称" />
-                <TextBlock Grid.Row="4" Text="术语表 ID" />
-                <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding GoogleGlossary}" Width="300" HorizontalAlignment="Left" />
-                <TextBlock Grid.Row="5" Text="翻译模型" />
-                <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding Models}" SelectedItem="{Binding Model}" Width="360" />
-                <TextBlock Grid.Row="6" Text="翻译路线" />
-                <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding Routes}" SelectedItem="{Binding Route}" Width="360" />
-                <TextBlock Grid.Row="7" Text="术语表" />
-                <CheckBox Grid.Row="7" Grid.Column="1" IsChecked="{Binding UseGlossary}"
-                          Content="翻译时套用术语表（在「术语库」页同步一次后自动开启）" />
-            </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="保存并测试连接" Command="{Binding TestGoogleCommand}" IsEnabled="{Binding !IsTesting}" />
-                <TextBlock Text="{Binding GoogleStatus}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="600" Foreground="#B45309" />
-            </StackPanel>
+            </Border>
 
-            <TextBlock Classes="h2" Text="大模型（AI 起草与校对）" Margin="0,12,0,0" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="支持任何 OpenAI 兼容接口。AI 只依据机型资料和参考资料起草，资料中没有的内容会标【待確認】，所有结果都要人工确认后才写入手册。API Key 加密保存在本机（仅当前 Windows 用户可解密）。" />
-            <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto">
-                <Grid.Styles>
-                    <Style Selector="TextBlock">
-                        <Setter Property="VerticalAlignment" Value="Center" />
-                        <Setter Property="Margin" Value="0,0,8,6" />
-                    </Style>
-                    <Style Selector="TextBox">
-                        <Setter Property="Margin" Value="0,0,0,6" />
-                    </Style>
-                </Grid.Styles>
-                <TextBlock Text="接口地址" />
-                <TextBox Grid.Column="1" Text="{Binding AiEndpoint}" Width="460" HorizontalAlignment="Left"
-                         PlaceholderText="https://api.deepseek.com/v1" />
-                <TextBlock Grid.Row="1" Text="API Key" />
-                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AiKey}" Width="460" HorizontalAlignment="Left" PasswordChar="●"
-                         PlaceholderText="本地模型可留空" />
-                <TextBlock Grid.Row="2" Text="模型名称" />
-                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding AiModel}" Width="300" HorizontalAlignment="Left"
-                         PlaceholderText="deepseek-chat" />
-                <TextBlock Grid.Row="3" Text="输出格式" />
-                <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding AiJsonMode}"
-                          Content="要求 JSON 输出（服务器报错不支持 response_format 时关闭）" />
-            </Grid>
-            <ItemsControl ItemsSource="{Binding AiExamples}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="x:String">
-                        <TextBlock Text="{Binding}" Classes="muted" FontSize="11" />
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="保存并测试连接" Command="{Binding TestAiCommand}" IsEnabled="{Binding !IsTesting}" />
-                <TextBlock Text="{Binding AiStatus}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="600" Foreground="#B45309" />
-            </StackPanel>
+            <!-- ============ 公司变量 ============ -->
+            <Border Classes="panel">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="公司变量" />
+                    <ItemsControl ItemsSource="{Binding GlobalVariables}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:VariableRowViewModel">
+                                <Grid ColumnDefinitions="160,*,220" Margin="0,0,0,4">
+                                    <TextBox Text="{Binding Key}" />
+                                    <TextBox Grid.Column="1" Text="{Binding Value}" Margin="0,0,6,0" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="muted" FontSize="11"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding Hint}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="＋ 自定义变量" Command="{Binding AddVariableCommand}" Classes="small"
+                            HorizontalAlignment="Left" />
+                    <TextBlock Classes="sechint"
+                               ToolTip.Tip="所有机型共用，如 {公司電話}。机型资料中同名变量优先。"
+                               Text="所有机型共用，如 {公司電話}；机型资料中同名变量优先。" />
+                </StackPanel>
+            </Border>
 
-            <TextBlock Classes="h2" Text="日志与诊断" Margin="0,12,0,0" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="程序运行情况和出错的详细信息都记录在日志文件夹中（按日滚动，保留 30 天）。出问题时，请点「导出诊断包」，把生成的压缩包连同错误编号一起发给维护人员；诊断包不含 API Key。" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{Binding Version}" VerticalAlignment="Center" FontSize="12" />
-                <TextBlock Text="{Binding LogsFolder}" VerticalAlignment="Center" FontSize="12" Classes="muted" />
-            </StackPanel>
-            <CheckBox IsChecked="{Binding RecordAiTranscripts}"
-                      Content="记录 AI 的请求与原样回复（排查 AI 写得不对的原因；含手册内容，只存在本机，保存 14 天）" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="打开日志文件夹" Command="{Binding OpenLogsCommand}" />
-                <Button Content="导出诊断包" Command="{Binding ExportDiagnosticsCommand}" />
-                <TextBlock Text="{Binding DiagnosticsStatus}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" Foreground="#2563EB" />
-            </StackPanel>
+            <!-- ============ 数据与备份 ============ -->
+            <Border Classes="panel">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="数据与备份" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding DataFolder}" VerticalAlignment="Center" FontSize="12"
+                                   TextTrimming="CharacterEllipsis" MaxWidth="420"
+                                   ToolTip.Tip="{Binding DataFolder}" />
+                        <Button Content="打开文件夹" Command="{Binding OpenDataFolderCommand}" Classes="small" />
+                    </StackPanel>
+                    <TextBlock Classes="sechint"
+                               ToolTip.Tip="数据库、图片、导出文件和日志都在此文件夹。软件每天第一次启动时会自动备份数据库到其中的 backups（保留最近 7 份）；完整备份（含图片）请用「备份全部数据」，并把备份文件存到另一个磁盘或网盘。"
+                               Text="每天首次启动自动备份数据库（保留 7 份）；完整备份请用「备份全部数据」并存到另一块盘。" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="备份全部数据…" Command="{Binding BackupCommand}" />
+                        <Button Content="从备份恢复…" Command="{Binding RestoreCommand}" />
+                        <Button Content="打开自动备份文件夹" Command="{Binding OpenBackupsCommand}" Classes="small" />
+                        <TextBlock Text="{Binding BackupStatus}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   MaxWidth="460" Foreground="#2563EB" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
-            <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,12,0,0">
+            <!-- ============ Google 翻译 ============ -->
+            <Border Classes="panel">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Google 翻译" />
+                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto">
+                        <Grid.Styles>
+                            <Style Selector="TextBox, ComboBox">
+                                <Setter Property="Margin" Value="0,0,0,6" />
+                            </Style>
+                        </Grid.Styles>
+                        <TextBlock Classes="lab" Text="翻译通道" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Engines}" SelectedItem="{Binding Engine}"
+                                  MaxWidth="420" HorizontalAlignment="Left" />
+                        <TextBlock Grid.Row="1" Classes="lab" Text="代理地址" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding GoogleProxy}" MaxWidth="420"
+                                 HorizontalAlignment="Left"
+                                 PlaceholderText="http://127.0.0.1:7890（免费网页通道必需；留空则用系统代理）" />
+                    </Grid>
+                    <TextBlock Classes="sechint"
+                               ToolTip.Tip="两种通道，切换后「翻译」页的机器翻译与这里的自检都用所选通道。免费网页通道不需要任何密钥，只要网络能到 Google（国内网络必须填代理）；Cloud Translation v3 需要服务账号密钥，并可以把术语库套成术语表强制生效。"
+                               Text="免费网页通道无需密钥；Cloud v3 需要服务账号密钥并可强制术语表。" />
+                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                        <Grid.Styles>
+                            <Style Selector="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Margin" Value="0,0,10,6" />
+                            </Style>
+                            <Style Selector="TextBox, ComboBox">
+                                <Setter Property="Margin" Value="0,0,0,6" />
+                            </Style>
+                        </Grid.Styles>
+                        <TextBlock Text="服务账号密钥" />
+                        <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                            <TextBox Text="{Binding GoogleCredentials}" PlaceholderText="选择 .json 密钥文件" />
+                            <Button Grid.Column="1" Content="选择…" Command="{Binding BrowseCredentialsCommand}" Margin="6,0,0,0" />
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="项目 ID" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding GoogleProject}" Width="300"
+                                 HorizontalAlignment="Left" />
+                        <TextBlock Grid.Row="2" Text="区域" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding GoogleLocation}" Width="300"
+                                 HorizontalAlignment="Left" PlaceholderText="us-central1（术语表需要区域，不能用 global）" />
+                        <TextBlock Grid.Row="3" Text="Storage bucket" />
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding GoogleBucket}" Width="300"
+                                 HorizontalAlignment="Left" PlaceholderText="存放术语表 CSV 的 bucket 名称" />
+                        <TextBlock Grid.Row="4" Text="术语表 ID" />
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding GoogleGlossary}" Width="300"
+                                 HorizontalAlignment="Left" />
+                        <TextBlock Grid.Row="5" Text="翻译模型" />
+                        <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding Models}" SelectedItem="{Binding Model}"
+                                  Width="300" HorizontalAlignment="Left" />
+                        <TextBlock Grid.Row="6" Text="翻译路线" />
+                        <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding Routes}" SelectedItem="{Binding Route}"
+                                  Width="300" HorizontalAlignment="Left" />
+                        <CheckBox Grid.Row="7" Grid.Column="1" IsChecked="{Binding UseGlossary}"
+                                  Content="翻译时套用术语表（在「术语库」页同步一次后自动开启）" />
+                    </Grid>
+                    <TextBlock Classes="sechint"
+                               ToolTip.Tip="下面这些只在「Cloud Translation v3」通道下需要。需要一个开通了 Cloud Translation API 的项目和服务账号密钥（.json）；同步术语表还需要一个 Cloud Storage bucket，且服务账号对它有写入权限。"
+                               Text="以上密钥等仅在 Cloud Translation v3 通道下需要。" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="保存并测试连接" Command="{Binding TestGoogleCommand}" IsEnabled="{Binding !IsTesting}" />
+                        <TextBlock Text="{Binding GoogleStatus}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   MaxWidth="600" Foreground="#B45309" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ============ 大模型 ============ -->
+            <Border Classes="panel">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="大模型（AI 起草、校对与合规检查）" />
+                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                        <Grid.Styles>
+                            <Style Selector="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Margin" Value="0,0,10,6" />
+                            </Style>
+                            <Style Selector="TextBox">
+                                <Setter Property="Margin" Value="0,0,0,6" />
+                            </Style>
+                        </Grid.Styles>
+                        <TextBlock Text="接口地址" />
+                        <TextBox Grid.Column="1" Text="{Binding AiEndpoint}" MaxWidth="460" HorizontalAlignment="Left"
+                                 PlaceholderText="https://api.deepseek.com/v1（本机 Ollama：http://localhost:11434/v1）" />
+                        <TextBlock Grid.Row="1" Text="API Key" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AiKey}" MaxWidth="460" HorizontalAlignment="Left"
+                                 PasswordChar="●" PlaceholderText="本地模型可留空" />
+                        <TextBlock Grid.Row="2" Text="模型名称" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding AiModel}" Width="300" HorizontalAlignment="Left"
+                                 PlaceholderText="deepseek-chat" />
+                        <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding AiJsonMode}"
+                                  Content="要求 JSON 输出（服务器报错不支持 response_format 时关闭）" />
+                    </Grid>
+                    <Expander Header="常见模型端点示例" Classes="small">
+                        <ItemsControl ItemsSource="{Binding AiExamples}" Margin="0,4,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Text="{Binding}" Classes="muted" FontSize="11" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Expander>
+                    <TextBlock Classes="sechint"
+                               ToolTip.Tip="支持任何 OpenAI 兼容接口。AI 只依据机型资料和参考资料起草，资料中没有的内容会标【待確認】，所有结果都要人工确认后才写入手册。API Key 加密保存在本机（仅当前 Windows 用户可解密）。"
+                               Text="任何 OpenAI 兼容接口；AI 结果都会标记，需人工确认后才写入手册。" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="保存并测试连接" Command="{Binding TestAiCommand}" IsEnabled="{Binding !IsTesting}" />
+                        <TextBlock Text="{Binding AiStatus}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   MaxWidth="600" Foreground="#B45309" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ============ 日志与诊断 ============ -->
+            <Border Classes="panel">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="日志与诊断" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding Version}" VerticalAlignment="Center" FontSize="12" />
+                        <TextBlock Text="{Binding LogsFolder}" VerticalAlignment="Center" FontSize="12"
+                                   Classes="muted" TextTrimming="CharacterEllipsis" MaxWidth="420"
+                                   ToolTip.Tip="{Binding LogsFolder}" />
+                    </StackPanel>
+                    <CheckBox IsChecked="{Binding RecordAiTranscripts}"
+                              Content="记录 AI 的请求与原样回复（含手册内容，只存本机，保留 14 天）" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="打开日志文件夹" Command="{Binding OpenLogsCommand}" />
+                        <Button Content="导出诊断包" Command="{Binding ExportDiagnosticsCommand}" />
+                        <TextBlock Text="{Binding DiagnosticsStatus}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   MaxWidth="520" Foreground="#2563EB" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Content="保存设置" Command="{Binding SaveCommand}" Classes="accent" />
                 <TextBlock Text="{Binding Status}" Foreground="#2563EB" VerticalAlignment="Center" />
             </StackPanel>
