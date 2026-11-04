@@ -1,9 +1,16 @@
 # 项目踩坑记录
 
+## 同运行接管与局部重写身份（2026-11-04）
+
+- 新 generation 与同 run 接管不是同一测试。`87cbd88` 已挡住普通取消和新代次迟到内容，但同 run 的旧 FenceToken 仍能写草稿，随后旧 worker 的无条件失败收尾还会污染当前任务状态；业务写入与收尾都必须核对 fence/lease。
+- 局部重写不能把旧审核包 OperationId 与重新 Assemble 后的新 ChangeOperationId 比较。应固定原修订与 NodeKey，保留原文；拒绝已有正文的改写必须恢复 before，不能按“新建空模块”清空。
+- 草稿翻译已改走 SegmentTexts；验证应使用可翻译中文，纯大写技术标识被跳过不是正文漏译。当前桌面已显式准备重写后的审核包，不再沿用旧的缺包结论。
+- 详细修复状态与隔离证据见 `docs/implementation/CODEX-RECHECK-2026-11-04.html`。真实模型、桌面全流程和 Word 视觉验收另行证明。
+
 ## 自动制册适配器与完整流程复核（2026-11-03）
 
-- `IWorkflowAssistant` 替身调用成功不能证明生产适配器使用了任务资料。当前 `AiWorkflowAssistant` 仍读取机型 `MachineDocuments`，未接任务证据，且未传章节键；安全模块应在调用前排除，不能仅依赖后置阻断。
-- `DraftRendering.Manual` 的 ModuleId 是临时身份；交给使用 `EfModuleStore` 的普通翻译服务会漏掉草稿正文。翻译必须使用同一草稿内容源。
+- `IWorkflowAssistant` 替身调用成功不能证明生产适配器使用了任务资料。曾出现仅读取机型 `MachineDocuments`、未接任务证据与章节键的缺陷；`87cbd88` 已接任务资料和安全键，后续仍须验证发送策略在实际调用前生效。
+- `DraftRendering.Manual` 的 ModuleId 是临时身份；曾因交给使用 `EfModuleStore` 的普通翻译服务而漏掉草稿正文。`87cbd88` 已改用同一草稿内容源收集 SegmentTexts。
 - 重写验收必须检查要求进入执行、正文改变、新审核包创建；仅检查新 generation 启动不够。取消验收须检查零迟到业务写入，不能只看任务状态。
 - 候选 locator 去重必须包含 `SourceRevisionId`，增量删除须移除旧来源修订。已有值的机型变量变化也要纳入审核包失效检查，不能只测试缺失变量后来补值。
 - 本轮可重复证据及逐项状态见 `docs/implementation/CODEX-RECHECK2-2026-11-03.html`；`out/codex-ai-review-probes/observations-20261103-round2.json` 为隔离探针结果，不是真实模型或 Word 视觉验收。

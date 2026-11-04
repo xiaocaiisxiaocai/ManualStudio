@@ -423,6 +423,60 @@ public sealed class ReviewPublicationTests : IDisposable
     }
 
     [Fact]
+    public async Task Changing_an_existing_machine_variable_stales_the_prepared_package()
+    {
+        // Unlike the missing-variable case, the variable has a value at prepare time; N05 regressed because the
+        // export hash only covered global variables, so a changed machine parameter published the old value.
+        await using (var db = _factory.Create())
+        {
+            db.Modules.Add(new Module
+            {
+                Key = "text.machine-var", Title = "变数", Type = ModuleType.Text, Scope = ModuleScope.Builtin,
+                Blocks = [new ParagraphBlock { Text = "壓力為 {MACHINE_PRESSURE} MPa。" }],
+            });
+            db.Templates.Add(new ManualTemplate
+            {
+                Name = "机型变数模板",
+                Nodes = [new TemplateNode { Kind = NodeKind.Chapter, Title = "操作",
+                    Children = [new TemplateNode { Kind = NodeKind.Module, ModuleKey = "text.machine-var" }] }],
+            });
+            db.Machines.Add(new Machine { Code = "MVR-01", Name = "机型变数测试机",
+                Variables = new Dictionary<string, string> { ["MACHINE_PRESSURE"] = "0.5" } });
+            await db.SaveChangesAsync();
+        }
+        int machineId, templateId;
+        await using (var db = _factory.Create())
+        {
+            machineId = (await db.Machines.SingleAsync(m => m.Code == "MVR-01")).Id;
+            templateId = (await db.Templates.SingleAsync(t => t.Name == "机型变数模板")).Id;
+        }
+        var created = await _tasks.CreateTaskAsync(new CreateTaskCommand("机型变数测试", machineId,
+            "{\"manualNo\":\"MVR-01-001\"}", ["zh-TW"], templateId, _output.Id, "{}"), ActorContext.System("test"));
+        var run = await _tasks.StartFirstRunAsync(created.Value!.Id, created.Value.RowVersion, ActorContext.System("test"));
+        var draft = (await _drafts.BuildAsync(created.Value!.Id, run.Value!.RunId, ["zh-TW"])).Value!;
+        var prepared = (await _review.PrepareReviewAsync(draft.Id, draft.ContentHash,
+            new ExportPlan(["zh-TW"], _output.Id, draft.Document.Version, OverwritePolicy.VersionedName))).Value!;
+        var artifact = prepared.Artifacts.Single();
+        var attested = (await _review.RecordVisualCheckAsync(new VisualCheckAttestationCommand(
+            prepared.Id, prepared.PackageHash, [artifact.BlobHash], "Word", "已检查"), Human())).Value!;
+
+        await using (var db = _factory.Create())
+        {
+            var machine = await db.Machines.SingleAsync(m => m.Code == "MVR-01");
+            machine.Variables = new Dictionary<string, string> { ["MACHINE_PRESSURE"] = "0.7" };
+            await db.SaveChangesAsync();
+        }
+        var approved = await _review.ApproveAndPublishAsync(new HostApprovalCommand(attested.Id, attested.PackageHash,
+            draft.Id, [], attested.QaManifestHash!, attested.PublicationPlanHash, attested.PreparedArtifactManifestHash),
+            Human());
+        Assert.False(approved.IsSuccess);
+        Assert.Equal(AutomationErrorCodes.DraftStale, approved.ErrorCode);
+        await using var check = _factory.Create();
+        Assert.Equal(0, await check.PublicationAttempts.CountAsync());
+        Assert.Equal(0, await check.Manuals.CountAsync());
+    }
+
+    [Fact]
     public async Task Pending_text_needs_an_explicit_accept_and_a_rebuild_is_required_for_edited_text()
     {
         var (package, run) = await SeedPendingTask();

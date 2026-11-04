@@ -23,6 +23,8 @@ namespace ManualStudio.Data.Automation;
 /// </summary>
 public sealed class AutomationRuntime
 {
+    private static readonly JsonSerializerOptions JsonWebOptions = new(JsonSerializerDefaults.Web);
+
     private static readonly string[] Steps =
     [
         "Ingest", "Extract", "ResolveProfile", "Assemble", "ResolveHmi", "DraftContent", "Translate", "Validate",
@@ -335,11 +337,11 @@ public sealed class AutomationRuntime
     /// Reads the task's own current sources as plain text. Machine page documents are a fallback, not the primary input:
     /// a task may carry a newer specification that was never copied to the machine.
     /// </summary>
-    private async Task<IReadOnlyList<DraftSourceDocument>> LoadTaskSourcesAsync(Guid workPackageId,
-        CancellationToken ct)
+    private async Task<IReadOnlyList<(DraftSourceDocument Document, Guid SourceRevisionId)>> LoadTaskSourcesAsync(
+        Guid workPackageId, CancellationToken ct)
     {
         var summaries = await _tasks.ListSourcesAsync(workPackageId, ct);
-        var documents = new List<DraftSourceDocument>();
+        var documents = new List<(DraftSourceDocument, Guid)>();
         foreach (var source in summaries)
         {
             if (string.Equals(source.PrivacyClass, nameof(SourcePrivacyClass.SecretNeverSend), StringComparison.Ordinal))
@@ -349,12 +351,38 @@ public sealed class AutomationRuntime
                 continue;
             var text = await _sources.ReadBlobTextAsync(source.SourceRevisionId, ct);
             if (text.IsSuccess && !string.IsNullOrWhiteSpace(text.Value))
-                documents.Add(new DraftSourceDocument(source.DisplayName, source.Role.ToString(), text.Value!));
+                documents.Add((new DraftSourceDocument(source.DisplayName, source.Role.ToString(), text.Value!),
+                    source.SourceRevisionId));
         }
         return documents;
     }
 
     private sealed record RewriteRequest(string Instruction, IReadOnlyList<Guid> OperationIds);
+
+    /// <summary>
+    /// Resolves rewrite target operations from the last revision produced by an earlier run: a new generation assembles
+    /// a fresh change set, but the selected operations and their node keys live in the previous revision.
+    /// </summary>
+    private async Task<IReadOnlyList<ChangeOperationDto>> LoadPreviousRunChangesAsync(RunScope scope,
+        IReadOnlyList<Guid> operationIds, CancellationToken ct)
+    {
+        await using var db = _factory.Create();
+        var row = await (from draft in db.AutomationDrafts.AsNoTracking()
+                         join revision in db.DraftRevisions.AsNoTracking() on draft.Id equals revision.DraftId
+                         where draft.WorkPackageId == scope.WorkPackageId && revision.CreatedByRunId != scope.RunId
+                         orderby revision.RevisionNo descending
+                         select revision.ChangesJson).FirstOrDefaultAsync(ct);
+        if (row is not { Length: > 0 } json) return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<ChangeOperationDto>>(json, JsonWebOptions)?
+                .Where(c => operationIds.Contains(c.OperationId)).ToList() ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     private async Task<RewriteRequest?> LoadRewriteRequestAsync(Guid workPackageId, CancellationToken ct)
     {
@@ -414,13 +442,30 @@ public sealed class AutomationRuntime
             else
             {
                 var taskSources = await LoadTaskSourcesAsync(scope.WorkPackageId, ct);
+                var documents = taskSources.Select(p => p.Document).ToList();
                 var toWrite = new Dictionary<Guid, IReadOnlyList<Block>>();
+                // The model quotes the source file names it used; mapping them back to the task's source revisions keeps
+                // the drafted change reviewable against real evidence instead of free-form strings.
+                var evidenceByNode = new Dictionary<Guid, IReadOnlyList<Guid>>();
+                void RecordEvidence(Guid nodeKey, IReadOnlyList<string> quotedSources)
+                {
+                    var ids = taskSources
+                        .Where(p => quotedSources.Any(s => s.Contains(p.Document.Name, StringComparison.Ordinal)))
+                        .Select(p => p.SourceRevisionId).Distinct().ToList();
+                    if (ids.Count > 0) evidenceByNode[nodeKey] = ids;
+                }
                 var byKey = nodes.Where(n => n.Content is not null).ToDictionary(n => n.NodeKey);
                 if (rewrite is { } request)
                 {
                     var targets = request.OperationIds.Count > 0
                         ? latest.Value.Changes.Where(c => request.OperationIds.Contains(c.OperationId)).ToList()
                         : latest.Value.Changes.Where(c => NodeKeyOf(c) is not null).ToList();
+                    if (targets.Count == 0 && request.OperationIds.Count > 0)
+                    {
+                        // The assembly rebuilt the draft, so the selected operations live in the previous revision.
+                        // Their node keys still identify the same modules because the assembler carries them forward.
+                        targets = (await LoadPreviousRunChangesAsync(scope, request.OperationIds, ct)).ToList();
+                    }
                     foreach (var change in targets)
                     {
                         if (NodeKeyOf(change) is not Guid nodeKey || !byKey.TryGetValue(nodeKey, out var node)
@@ -433,13 +478,14 @@ public sealed class AutomationRuntime
                         }
                         var call = await _assistant.DraftModuleAsync(new DraftModuleRequest(
                             latest.Value.Document.TargetMachineId, content.Type, content.Title, content.Key,
-                            content.Blocks, taskSources, request.Instruction), ct);
+                            content.Blocks, documents, request.Instruction), ct);
                         if (!call.IsSuccess)
                         {
                             draftingState = "Unavailable：" + (call.Message ?? "模型调用失败");
                             break;
                         }
                         toWrite[nodeKey] = call.Value!.Blocks;
+                        RecordEvidence(nodeKey, call.Value!.Sources);
                     }
                 }
                 foreach (var node in emptyModules)
@@ -453,17 +499,19 @@ public sealed class AutomationRuntime
                     }
                     var call = await _assistant.DraftModuleAsync(new DraftModuleRequest(
                         latest.Value!.Document.TargetMachineId, content.Type, content.Title, content.Key,
-                        content.Blocks, taskSources), ct);
+                        content.Blocks, documents), ct);
                     if (!call.IsSuccess)
                     {
                         draftingState = "Unavailable：" + (call.Message ?? "模型调用失败");
                         break;
                     }
                     toWrite[node.NodeKey] = call.Value!.Blocks;
+                    RecordEvidence(node.NodeKey, call.Value!.Sources);
                 }
                 if (toWrite.Count > 0)
                 {
-                    var applied = await _drafts.ApplyDraftedContentAsync(scope.WorkPackageId, toWrite, ct, scope);
+                    var applied = await _drafts.ApplyDraftedContentAsync(scope.WorkPackageId, toWrite, ct, scope,
+                        evidenceByNode);
                     if (!applied.IsSuccess) return Failed(inputHash, applied.ErrorCode!, applied.Message!);
                     drafted = toWrite.Count;
                     latest = applied;

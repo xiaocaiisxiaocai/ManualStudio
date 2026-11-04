@@ -276,8 +276,16 @@ public static class DraftAssembler
             module.Key, title, module.Type, blocks, condition, module.Id,
             revision?.Version ?? module.Version, ModuleContentHash(blocks, condition));
         var fingerprint = DraftFingerprint(module?.Key, title ?? "", blocks, condition);
-        if (previous.TryGetValue(path, out var prior) && DraftFingerprint(prior.ModuleKey, prior.Title ?? "", prior.Content?.Blocks ?? [], prior.Condition) == fingerprint)
+        if (previous.TryGetValue(path, out var prior) && prior.ModuleKey is not null && prior.ModuleKey == module?.Key)
+        {
+            // The same module slot keeps its identity across generations, and its content too: AI drafts and human
+            // edits exist only in the previous revision — the library still has the template text. Without this
+            // carry every new generation wiped the draft back to the template and lost the rewrite targets.
             key = prior.NodeKey;
+            if (content is not null && prior.Content is { } priorContent
+                && DraftFingerprint(prior.ModuleKey, prior.Title ?? "", priorContent.Blocks, prior.Condition) != fingerprint)
+                content = priorContent with { Title = title, Condition = condition };
+        }
         return new DraftNodeDto(key, node.Kind, title, node.Numbered, node.SortOrder, condition,
             module?.Key, node.ModuleId, node.PinnedVersion, node.Mode, content, children);
     }

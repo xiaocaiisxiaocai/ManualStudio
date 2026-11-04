@@ -160,19 +160,27 @@ public sealed class AutomationRuntimeTests : IDisposable
     {
         public int DraftCalls { get; private set; }
         public int TranslateCalls { get; private set; }
+        public List<DraftModuleRequest> Requests { get; } = [];
+        public List<IReadOnlyList<string>> TranslationInputs { get; } = [];
 
         public Task<CommandResult<DraftedModule>> DraftModuleAsync(DraftModuleRequest request,
             CancellationToken ct = default)
         {
             DraftCalls++;
+            Requests.Add(request);
+            // A rewrite call must visibly apply the instruction, so the test can assert the draft changed accordingly.
+            var text = string.IsNullOrWhiteSpace(request.Instruction)
+                ? $"模型起草：{request.Title}【待確認】"
+                : $"按「{request.Instruction}」改寫：{request.Title}";
             return Task.FromResult(CommandResult<DraftedModule>.Ok(new DraftedModule(
-                [new ParagraphBlock { Text = $"模型起草：{request.Title}【待確認】" }], ["spec.txt"])));
+                [new ParagraphBlock { Text = text }], ["spec.txt"])));
         }
 
         public Task<CommandResult<int>> TranslateMissingAsync(IReadOnlyList<string> sourceTexts,
             IReadOnlyList<string> languages, CancellationToken ct = default)
         {
             TranslateCalls++;
+            TranslationInputs.Add(sourceTexts);
             return Task.FromResult(CommandResult<int>.Ok(0));
         }
     }
@@ -196,6 +204,70 @@ public sealed class AutomationRuntimeTests : IDisposable
         var step = await db.StepExecutions.AsNoTracking().SingleAsync(s => s.StepKey == "DraftContent");
         Assert.Contains("\"drafted\":1", step.OutputJson);
         Assert.True(await db.ReviewPackages.CountAsync() == 0);
+    }
+
+    [Fact]
+    public async Task The_translator_receives_the_draft_body_not_library_modules()
+    {
+        var spy = new SpyAssistant();
+        var runtime = new AutomationRuntime(_factory, _paths, _catalog, _drafts, null, spy);
+        var (package, _) = await SeedTask(emptyModule: true, languages: ["zh-TW", "en"]);
+        var result = await runtime.RunAsync(package.Id, "worker-1");
+        Assert.True(result.IsSuccess, result.Message);
+
+        // The AI-drafted sentence exists only in the draft revision; the library module was empty. N02 regressed when
+        // the translation input was re-resolved from the database and the draft body never reached the translator.
+        var inputs = spy.TranslationInputs.SelectMany(t => t).ToList();
+        Assert.Equal(1, spy.TranslateCalls);
+        Assert.Contains("模型起草：前言【待確認】", inputs);
+        // The library text that never made it into the draft must not be translated either.
+        Assert.DoesNotContain("這是前言。", inputs);
+    }
+
+    [Fact]
+    public async Task A_rewrite_request_rewrites_the_selected_operation_with_the_instruction()
+    {
+        var spy = new SpyAssistant();
+        var runtime = new AutomationRuntime(_factory, _paths, _catalog, _drafts, null, spy);
+        var (package, _) = await SeedTask(emptyModule: true);
+        // Task evidence whose display name the spy quotes, so the drafted change must link the real source revision.
+        var sources = new SourceStore(_factory, _paths);
+        Guid specRevision;
+        await using (var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("任務規格 內容")))
+        {
+            var stored = await sources.StoreAsync(package.Id, "spec.txt", SourceRole.Spec, "text/plain", stream,
+                SourcePrivacyClass.Normal, "{}", ActorContext.System("test"));
+            Assert.True(stored.IsSuccess, stored.Message);
+            specRevision = stored.Value!.SourceRevisionId;
+        }
+        var first = await runtime.RunAsync(package.Id, "worker-1");
+        Assert.True(first.IsSuccess, first.Message);
+        var head = (await _drafts.LoadLatestAsync(package.Id)).Value!;
+        var change = Assert.Single(head.Changes, c => c.Kind == ChangeOperationKind.CreateLocalModule);
+        Assert.Equal([specRevision], change.EvidenceIds);
+        var nodeKey = Guid.Parse(JsonDocument.Parse(change.AfterPayloadJson).RootElement.GetProperty("NodeKey").GetString()!);
+
+        const string instruction = "把前言改成升降說明";
+        var requested = await _tasks.StartNextRunAsync(package.Id, instruction,
+            new ActorContext(ActorKind.Human, "reviewer", "审核员"), [change.OperationId]);
+        Assert.True(requested.IsSuccess, requested.Message);
+        var second = await runtime.RunAsync(package.Id, "worker-1");
+        Assert.True(second.IsSuccess, second.Message);
+
+        // The instruction reached the model request and only the selected module was rewritten.
+        Assert.Equal(2, spy.DraftCalls);
+        var rewriteCall = Assert.Single(spy.Requests, r => !string.IsNullOrWhiteSpace(r.Instruction));
+        Assert.Equal(instruction, rewriteCall.Instruction);
+        Assert.Equal("前言", rewriteCall.Title);
+        var rewritten = (await _drafts.LoadLatestAsync(package.Id)).Value!;
+        Assert.NotEqual(head.Id, rewritten.Id);
+        var node = FindNode(rewritten.Document.Roots, nodeKey);
+        Assert.Equal($"按「{instruction}」改寫：前言", node.Content!.Blocks.OfType<ParagraphBlock>().Single().Text);
+        // The rest of the document (template chapter) is untouched and the new change carries the evidence again.
+        Assert.Contains(rewritten.Document.Roots, r => r.Title == "操作");
+        var rewriteChange = Assert.Single(rewritten.Changes, c =>
+            c.Kind == ChangeOperationKind.CreateLocalModule && c.OperationId != change.OperationId);
+        Assert.Equal([specRevision], rewriteChange.EvidenceIds);
     }
 
     [Fact]
@@ -427,7 +499,7 @@ public sealed class AutomationRuntimeTests : IDisposable
     }
 
     private async Task<(WorkPackageSummary Package, RunHandle Run)> SeedTask(string? targetSpec = null,
-        bool emptyModule = false)
+        bool emptyModule = false, IReadOnlyList<string>? languages = null)
     {
         await using (var db = _factory.Create())
         {
@@ -456,7 +528,7 @@ public sealed class AutomationRuntimeTests : IDisposable
         }
         var output = await _tasks.EnsureOutputRootAsync("输出", Path.Combine(_root, "exports"));
         var created = await _tasks.CreateTaskAsync(new CreateTaskCommand("运行时测试", machineId, targetSpec ?? "{}",
-            ["zh-TW"], templateId, output.Id, "{}"), ActorContext.System("test"));
+            languages ?? ["zh-TW"], templateId, output.Id, "{}"), ActorContext.System("test"));
         var started = await _tasks.StartFirstRunAsync(created.Value!.Id, created.Value.RowVersion, ActorContext.System("test"));
         return (created.Value, started.Value!);
     }

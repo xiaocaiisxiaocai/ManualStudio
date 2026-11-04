@@ -592,6 +592,37 @@ public sealed class AiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Task_sources_title_and_instruction_reach_the_prompt_and_sections_differ()
+    {
+        var service = Service();
+        service.SaveOptions(new AiOptions { Endpoint = "http://localhost:11434/v1", Model = "qwen" });
+        // The machine page holds old material; the task carries its own newer spec, which must win.
+        service.AddDocument(_manual.MachineId, "舊規格書.docx", "機型頁舊內容 OLDSPEC-111");
+        _client = new FakeChatClient("""{"blocks":[{"type":"paragraph","text":"內容"}],"sources":[],"missing":[]}""");
+
+        var taskSources = new List<SourceDocument> { new("任務規格.txt", "Spec", "任務專屬資料 NEWTASK-222") };
+        var draft = await service.DraftSectionAsync(_manual.MachineId, ModuleType.Text, [], moduleKey: "flow.motion",
+            taskSources: taskSources, sectionTitle: "維護保養", instruction: "只寫保養週期 CHECK-INSTR-333");
+        Assert.NotEmpty(draft.Blocks);
+
+        var prompt = _client.Prompt();
+        Assert.Contains("NEWTASK-222", prompt);       // the task's own material enters the prompt
+        Assert.Contains("任務規格.txt", prompt);
+        Assert.DoesNotContain("OLDSPEC-111", prompt); // machine page material is not mixed in
+        Assert.Contains("維護保養", prompt);           // the section title is the drafting target
+        Assert.Contains("CHECK-INSTR-333", prompt);   // the rewrite instruction
+
+        // A different section drafts with a different prompt and without the other instruction.
+        _client = new FakeChatClient("""{"blocks":[{"type":"paragraph","text":"內容"}],"sources":[],"missing":[]}""");
+        await service.DraftSectionAsync(_manual.MachineId, ModuleType.Text, [], moduleKey: "flow.motion",
+            taskSources: taskSources, sectionTitle: "故障排除", instruction: null);
+        var otherPrompt = _client.Prompt();
+        Assert.Contains("故障排除", otherPrompt);
+        Assert.DoesNotContain("維護保養", otherPrompt);
+        Assert.DoesNotContain("CHECK-INSTR-333", otherPrompt);
+    }
+
+    [Fact]
     public async Task Review_findings_are_linked_to_manual_nodes()
     {
         var service = Service();

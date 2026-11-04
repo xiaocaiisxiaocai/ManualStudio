@@ -349,7 +349,7 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
     /// </summary>
     public async Task<CommandResult<DraftRevisionDto>> ApplyDraftedContentAsync(Guid workPackageId,
         IReadOnlyDictionary<Guid, IReadOnlyList<Block>> drafted, CancellationToken ct = default,
-        RunScope? runScope = null)
+        RunScope? runScope = null, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>? evidenceByNode = null)
     {
         if (drafted.Count == 0) return Fail(AutomationErrorCodes.SourceInvalid, "没有可写入的起草内容。");
         var latest = await LoadLatestAsync(workPackageId, ct);
@@ -366,7 +366,8 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
                 var preview = string.Join(" ", blocks.SelectMany(block => block.Texts())).Trim();
                 changes.Add(new ChangeOperationDto(Guid.NewGuid(), ChangeOperationKind.CreateLocalModule,
                     JsonSerializer.Serialize(new { nodeKey = node.NodeKey.ToString("D") }), null,
-                    CanonicalJson.Serialize(new { NodeKey = node.NodeKey, Blocks = blocks }), [],
+                    CanonicalJson.Serialize(new { NodeKey = node.NodeKey, Blocks = blocks }),
+                    evidenceByNode?.GetValueOrDefault(node.NodeKey) ?? [],
                     ChangeOrigin.Ai, ReviewRequirement.NeedsReview, [RiskCodes.MissingEvidence],
                     OperationReviewStatus.NeedsReview, $"AI 起草：{content.Title}", null,
                     preview.Length > 200 ? preview[..200] : preview));
