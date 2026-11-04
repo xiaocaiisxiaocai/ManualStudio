@@ -1,8 +1,8 @@
 namespace ManualStudio.Data.Translation;
 
 /// <summary>
-/// One translation job: a single submit over the whole manual, one glossary, one output. A blocked job keeps its reasons
-/// but never stores an output document, so a half-finished translation can never be mistaken for a deliverable.
+/// One translation job: a single submit over the whole manual, one output. A blocked job keeps its reasons but never
+/// stores an output document, so a half-finished translation can never be mistaken for a deliverable.
 /// </summary>
 public sealed class TranslationJobRow
 {

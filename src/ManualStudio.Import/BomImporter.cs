@@ -14,6 +14,9 @@ public static class BomImporter
 
     public static BomTable Read(string path)
     {
+        var info = new FileInfo(path);
+        if (info.Length > 100L * 1024 * 1024)
+            throw new InvalidDataException($"BOM 文件超过 100 MB（{info.Length / 1024 / 1024:N0} MB），请先拆分或导出为 CSV 后再导入。");
         using var workbook = new XLWorkbook(path);
         foreach (var sheet in workbook.Worksheets)
         {
@@ -35,11 +38,21 @@ public static class BomImporter
                     columns.Add(("單位", unit));
 
                 var rows = new List<IReadOnlyList<string>>();
-                for (var r = row.RowNumber() + 1; r <= used.LastRow().RowNumber(); r++)
+                // A single formatted cell far below the table would otherwise be scanned cell by cell for a million rows.
+                var lastRow = Math.Min(used.LastRow().RowNumber(), row.RowNumber() + 20_000);
+                var emptyRun = 0;
+                for (var r = row.RowNumber() + 1; r <= lastRow; r++)
                 {
                     var values = columns.Select(c => sheet.Cell(r, c.Column).GetFormattedString().Trim()).ToList();
                     if (values[0].Length > 0)
+                    {
                         rows.Add(values);
+                        emptyRun = 0;
+                    }
+                    else if (++emptyRun >= 200)
+                    {
+                        break;
+                    }
                 }
                 return new BomTable(sheet.Name, columns.Select(c => c.Name).ToList(), rows);
             }

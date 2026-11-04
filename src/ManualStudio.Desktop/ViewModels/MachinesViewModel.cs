@@ -8,11 +8,18 @@ using ManualStudio.Import;
 
 namespace ManualStudio.Desktop.ViewModels;
 
-public sealed partial class VariableRowViewModel(string key, string value, string hint) : ViewModelBase
+public sealed partial class VariableRowViewModel(string key, string value, string hint, Action<VariableRowViewModel>? remove = null)
+    : ViewModelBase
 {
     [ObservableProperty] public partial string Key { get; set; } = key;
     [ObservableProperty] public partial string Value { get; set; } = value;
     public string Hint { get; } = hint;
+
+    /// <summary>Only company variables on the settings page can be removed; machine variables cannot.</summary>
+    public bool CanRemove => remove is not null;
+
+    [RelayCommand]
+    private void Remove() => remove?.Invoke(this);
 }
 
 /// <summary>A reference document of the machine; changing the kind saves immediately.</summary>
@@ -48,6 +55,11 @@ public sealed partial class DocumentRowViewModel : ViewModelBase
 public sealed partial class MachinesViewModel(AppServices services) : ViewModelBase, IActivatable, IUnsavedWork
 {
     private static readonly Choice None = new("（无）", 0);
+
+    /// <summary>Built-in machine variables always exist; only a custom row can be removed.</summary>
+    private static readonly HashSet<string> BuiltinVariableKeys =
+        VariableCatalog.OfSource(VariableSource.Machine).Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+
     private Machine? _editing;
     private string _snapshot = "";
     private bool _suppressSelection;
@@ -288,7 +300,10 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
             var definition = VariableCatalog.All.FirstOrDefault(v => v.Key == key);
             var inherited = baseLineage?.Variable(key);
             var hint = inherited is not null ? $"未填则继承：{inherited}" : definition?.Description ?? "";
-            Variables.Add(new VariableRowViewModel(key, machine.Variables.GetValueOrDefault(key, ""), hint));
+            var remove = BuiltinVariableKeys.Contains(key)
+                ? null
+                : new Action<VariableRowViewModel>(row => Variables.Remove(row));
+            Variables.Add(new VariableRowViewModel(key, machine.Variables.GetValueOrDefault(key, ""), hint, remove));
         }
     }
 
@@ -325,7 +340,12 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
     }
 
     [RelayCommand]
-    private void AddVariable() => Variables.Add(new VariableRowViewModel("", "", "自定义变量，在内容中以 {名称} 引用"));
+    private void AddVariable()
+    {
+        VariableRowViewModel? row = null;
+        row = new VariableRowViewModel("", "", "自定义变量，在内容中以 {名称} 引用", r => Variables.Remove(r));
+        Variables.Add(row);
+    }
 
     [RelayCommand]
     private async Task AddSeries()
@@ -351,6 +371,21 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
     {
         if (_editing is null)
             return false;
+        var rows = Variables.Select(v => (Key: v.Key.Trim(), Value: v.Value.Trim())).ToList();
+        var orphan = rows.Where(r => r.Key.Length == 0 && r.Value.Length > 0).Select(r => r.Value).FirstOrDefault();
+        if (orphan is not null)
+        {
+            await services.Dialogs.ShowMessageAsync("变量缺少名称",
+                $"有一行变量只填了值「{orphan}」，但没有名称；请补上名称或删除这一行。");
+            return false;
+        }
+        var duplicate = rows.Where(r => r.Key.Length > 0).GroupBy(r => r.Key).FirstOrDefault(g => g.Count() > 1)?.Key;
+        if (duplicate is not null)
+        {
+            await services.Dialogs.ShowMessageAsync("变量名称重复",
+                $"变量「{duplicate}」重复了；请合并成一行后再保存。");
+            return false;
+        }
         var machine = new Machine
         {
             Id = _editing.Id,
@@ -358,7 +393,7 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
             Name = Name,
             SeriesId = SelectedSeries is { Value: int seriesId and > 0 } ? seriesId : null,
             BaseMachineId = SelectedBase is { Value: int baseId and > 0 } ? baseId : null,
-            Variables = Variables.Where(v => v.Key.Trim().Length > 0).GroupBy(v => v.Key.Trim()).ToDictionary(g => g.Key, g => g.Last().Value),
+            Variables = rows.Where(r => r.Key.Length > 0).ToDictionary(r => r.Key, r => r.Value),
             Features = FeaturesText.Split([' ', ',', '，', '、', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries).ToList(),
             Mechanisms = MechanismsText.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList(),
         };

@@ -1,6 +1,7 @@
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
 using DocumentFormat.OpenXml.Wordprocessing;
+using SkiaSharp;
 using ManualStudio.Assembly;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Model;
@@ -13,6 +14,22 @@ public sealed class ExportTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("ms-export-").FullName;
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    [Fact]
+    public void A_tiny_image_with_callouts_is_written_instead_of_crashing()
+    {
+        var source = Path.Combine(_dir, "tiny.png");
+        using (var bitmap = new SKBitmap(10, 10))
+        using (var image = SKImage.FromBitmap(bitmap))
+        using (var data = image.Encode(SKEncodedImageFormat.Png, 100))
+        using (var stream = File.Create(source))
+            data.SaveTo(stream);
+        var output = Path.Combine(_dir, "tiny-callout.png");
+
+        CalloutRenderer.Render(source, [(1, new PixelBox(0, 0, 5, 5))], output);
+
+        Assert.True(new FileInfo(output).Length > 0);
+    }
 
     // 2x1 transparent PNG.
     private static readonly byte[] Png = Convert.FromBase64String(

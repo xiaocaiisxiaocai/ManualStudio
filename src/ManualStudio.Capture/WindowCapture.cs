@@ -45,7 +45,8 @@ public static class WindowCapture
             string process;
             try
             {
-                process = Process.GetProcessById((int)processId).ProcessName;
+                using var owner = Process.GetProcessById((int)processId);
+                process = owner.ProcessName;
             }
             catch (ArgumentException)
             {
@@ -123,13 +124,29 @@ public static class WindowCapture
 
         Native.ShowWindow(handle, Native.SwRestore);
         if (!Native.SetForegroundWindow(handle))
-            Log.LogWarning("无法把窗口 {Handle} 切到最前面，点击可能落在别的窗口上", handle);
+        {
+            // Never click blind: SendInput goes to whatever window has focus, which may be a real machine HMI.
+            Log.LogWarning("无法把窗口 {Handle} 切到最前面，已取消点击", handle);
+            throw new InvalidOperationException("无法把模拟器窗口切到最前面，已取消点击，以免误点其他窗口。请先手动切到该窗口再重试。");
+        }
         Thread.Sleep(150);
+        if (Native.GetForegroundWindow() != handle)
+        {
+            Log.LogWarning("窗口 {Handle} 没有保持在前台，已取消点击", handle);
+            throw new InvalidOperationException("模拟器窗口没有保持在前台，已取消点击，以免误点其他窗口。");
+        }
         var screen = new Native.Point { X = x, Y = y };
         Native.ClientToScreen(handle, ref screen);
         Native.GetCursorPos(out var previous);
         Native.SetCursorPos(screen.X, screen.Y);
         Thread.Sleep(50);
+        if (Native.GetForegroundWindow() != handle)
+        {
+            // Focus can still be stolen during the settle delay; check immediately before the click as well.
+            Native.SetCursorPos(previous.X, previous.Y);
+            Log.LogWarning("发送点击前窗口 {Handle} 已失去焦点，已取消点击", handle);
+            throw new InvalidOperationException("模拟器窗口在点击前失去焦点，已取消点击，以免误点其他窗口。");
+        }
         var inputs = new[]
         {
             Native.MouseInput(Native.MouseLeftDown),
@@ -286,6 +303,7 @@ public static class WindowCapture
         [DllImport("user32.dll")] public static extern nint ChildWindowFromPointEx(nint handle, Point point, uint flags);
         [DllImport("user32.dll")] public static extern bool ShowWindow(nint handle, int command);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint handle);
+        [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool PrintWindow(nint handle, nint dc, uint flags);
         [DllImport("user32.dll")] public static extern nint GetDC(nint handle);
         [DllImport("user32.dll")] public static extern int ReleaseDC(nint handle, nint dc);

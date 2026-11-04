@@ -1,10 +1,6 @@
 using ClosedXML.Excel;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
-using Google.Api.Gax.Grpc;
-using TranslateTextRequest = Google.Cloud.Translate.V3.TranslateTextRequest;
-using TranslateTextResponse = Google.Cloud.Translate.V3.TranslateTextResponse;
-using TranslationServiceClient = Google.Cloud.Translate.V3.TranslationServiceClient;
 using ManualStudio.Assembly;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Model;
@@ -77,20 +73,6 @@ public class TranslationUnitTests
     }
 
     [Fact]
-    public void Glossary_csv_lists_every_spelling_with_its_translations()
-    {
-        var csv = TermTools.GlossaryCsv([Homing, Jog, new Term { Source = "未翻譯" }, new Term { Source = "逗號", Translations = { ["en"] = "a, b" } }]);
-        var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        Assert.Equal("zh-TW,en,th,vi", lines[0]);
-        Assert.Contains("原點復歸,homing,,", lines);
-        Assert.Contains("原點複歸,homing,,", lines);
-        Assert.Contains("JOG,JOG,JOG,JOG", lines);
-        Assert.Contains("逗號,\"a, b\",,", lines);
-        Assert.DoesNotContain(lines, l => l.StartsWith("未翻譯"));
-    }
-
-    [Fact]
     public async Task Batch_translation_skips_existing_entries_and_pivots_through_english()
     {
         var provider = new FakeProvider();
@@ -111,51 +93,6 @@ public class TranslationUnitTests
         provider.Calls.Clear();
         await new BatchTranslator(provider, memory, []).TranslateMissingAsync(sources, ["th"], TranslationRoute.Direct);
         Assert.Empty(provider.Calls);
-    }
-
-    private sealed class FakeGoogleClient : TranslationServiceClient
-    {
-        public TranslateTextRequest? Request { get; private set; }
-        public bool ReturnGlossaryResults { get; set; } = true;
-
-        public override Task<TranslateTextResponse> TranslateTextAsync(TranslateTextRequest request, CallSettings? callSettings = null)
-        {
-            Request = request;
-            var response = new TranslateTextResponse();
-            foreach (var content in request.Contents)
-            {
-                response.Translations.Add(new Google.Cloud.Translate.V3.Translation { TranslatedText = "plain " + content });
-                if (ReturnGlossaryResults)
-                    response.GlossaryTranslations.Add(new Google.Cloud.Translate.V3.Translation { TranslatedText = "glossary " + content });
-            }
-            return Task.FromResult(response);
-        }
-    }
-
-    [Fact]
-    public async Task Google_provider_sends_html_with_the_glossary_and_uses_glossary_results()
-    {
-        var client = new FakeGoogleClient();
-        var options = new GoogleTranslationOptions { CredentialsPath = "unused.json", ProjectId = "p1", UseGlossary = true };
-
-        var results = await new GoogleTranslationProvider(options, client).TranslateAsync(["<b>原點</b>"], "zh-TW", "th");
-
-        Assert.Equal(["glossary <b>原點</b>"], results);
-        var request = client.Request!;
-        Assert.Equal(("projects/p1/locations/us-central1", "zh-TW", "th", "text/html"),
-            (request.Parent, request.SourceLanguageCode, request.TargetLanguageCode, request.MimeType));
-        Assert.Equal("projects/p1/locations/us-central1/models/general/nmt", request.Model);
-        Assert.Equal("projects/p1/locations/us-central1/glossaries/manualstudio-terms", request.GlossaryConfig.Glossary);
-
-        var plain = await new GoogleTranslationProvider(new GoogleTranslationOptions { CredentialsPath = "x", ProjectId = "p1" }, client).TranslateAsync(["a"], "zh-TW", "en");
-        Assert.Equal(["plain a"], plain);
-        Assert.Null(client.Request!.GlossaryConfig);
-        Assert.Contains("密钥", new GoogleTranslationOptions().Problem);
-
-        client.ReturnGlossaryResults = false;
-        var incomplete = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new GoogleTranslationProvider(options, client).TranslateAsync(["a"], "zh-TW", "en"));
-        Assert.Contains("术语表译文数量不完整", incomplete.Message);
     }
 
     private sealed class DictionaryLookup(string language, Dictionary<string, TranslationHit> hits) : ITranslationLookup
@@ -444,5 +381,30 @@ public sealed class SimilarSentenceTests : IDisposable
         Assert.False(cell.Reviewed);
         Assert.True(cell.IsDirty);
         Assert.False(cell.HasSuggestion);
+    }
+
+    [Fact]
+    public void A_saved_translation_becomes_a_suggestion_without_a_restart()
+    {
+        var paths = new AppPaths(_root);
+        var factory = new DataContextFactory(paths);
+        var assets = new AssetStore(paths);
+        var settings = new SettingsService(factory);
+        var manuals = new ManualService(factory, settings, assets);
+        var translation = new TranslationService(factory, settings);
+        DataBootstrap.Initialize(paths, factory, assets, SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory));
+        var machine = new MachineService(factory).List().Single();
+        var manual = manuals.Load(manuals.Create(machine.Id, manuals.Templates().Single().Id, "M", "No").Manual.Id)!;
+        var sentence = translation.Segments(manual).Select(r => r.Segment.Text).First(t => t.Length >= 16 && !t.Contains('{'));
+        var oldWording = sentence[..^2] + "了" + sentence[^1];
+
+        // This read caches the suggestion index while nothing similar has been translated yet.
+        Assert.Empty(translation.Segments(manual).First(r => r.Segment.Text == sentence).Suggestions);
+
+        translation.Save(oldWording, "en", "NEW TRANSLATION", TranslationStatus.Reviewed, "人工", "tester");
+
+        // The cache must have been dropped by the write above, or this row would still have no suggestion.
+        var suggestion = translation.Segments(manual).First(r => r.Segment.Text == sentence).Suggestions["en"];
+        Assert.Equal(("NEW TRANSLATION", true), (suggestion.Text, suggestion.Reviewed));
     }
 }

@@ -20,15 +20,25 @@ public static class DocumentText
 
     public static bool IsImage(string path) => ImageExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
-    public static string Extract(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    public static string Extract(string path)
     {
-        ".txt" => Normalize(Decode(File.ReadAllBytes(path))),
-        ".csv" or ".tsv" => Rows(Decode(File.ReadAllBytes(path))),
-        ".xlsx" or ".xlsm" => Workbook(path),
-        ".docx" or ".doc" => Word(path),
-        ".pdf" => Pdf(path),
-        var other => throw new InvalidDataException($"不支持的文件类型：{other}。支持 {string.Join(" ", TextExtensions.Concat(ImageExtensions))}。"),
-    };
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        if (!TextExtensions.Contains(extension))
+            throw new InvalidDataException(
+                $"不支持的文件类型：{extension}。支持 {string.Join(" ", TextExtensions.Concat(ImageExtensions))}。");
+        // Bound memory before any parser reads the whole file; the individual readers have their own tighter limits.
+        var info = new FileInfo(path);
+        if (info.Length > 300L * 1024 * 1024)
+            throw new InvalidDataException($"文件超过 300 MB（{info.Length / 1024 / 1024:N0} MB），请先压缩或拆分后再导入。");
+        return extension switch
+        {
+            ".txt" => Normalize(Decode(File.ReadAllBytes(path))),
+            ".csv" or ".tsv" => Rows(Decode(File.ReadAllBytes(path))),
+            ".xlsx" or ".xlsm" => Workbook(path),
+            ".docx" or ".doc" => Word(path),
+            _ => Pdf(path),
+        };
+    }
 
     /// <summary>OCR result of a picture (e.g. a timing chart) as lines in reading order.</summary>
     public static string FromOcr(IReadOnlyList<OcrText> texts)
@@ -54,6 +64,11 @@ public static class DocumentText
     {
         if (bytes is [0xEF, 0xBB, 0xBF, ..])
             return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+        // UTF-32 first: its BOM starts with the UTF-16 one, so checking UTF-16 first would decode it as garbage \0 text.
+        if (bytes is [0xFF, 0xFE, 0x00, 0x00, ..])
+            return Encoding.UTF32.GetString(bytes, 4, bytes.Length - 4);
+        if (bytes is [0x00, 0x00, 0xFE, 0xFF, ..])
+            return new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetString(bytes, 4, bytes.Length - 4);
         if (bytes is [0xFF, 0xFE, ..])
             return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
         if (bytes is [0xFE, 0xFF, ..])
@@ -226,11 +241,16 @@ public static class DocumentText
         return text.ToString().Trim();
     }
 
+    private const int MaxPdfPages = 500;
+
     private static string Pdf(string path)
     {
         using var document = PdfDocument.Open(path);
+        var pages = document.GetPages().ToList();
+        if (pages.Count > MaxPdfPages)
+            throw new InvalidDataException($"PDF 有 {pages.Count} 页，超过 {MaxPdfPages} 页上限；请拆分后再导入。");
         var text = new StringBuilder();
-        foreach (var page in document.GetPages())
+        foreach (var page in pages)
         {
             string pageText;
             try

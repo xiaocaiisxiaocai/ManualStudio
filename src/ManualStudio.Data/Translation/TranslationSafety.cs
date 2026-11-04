@@ -41,8 +41,8 @@ public interface ITranslationSafetyChecker
 }
 
 /// <summary>
-/// Runs one translation job: a single call over the whole manual, one glossary, one output. The runner is an interface so
-/// the job logic (atomic output, placeholder checks, safety decision) is testable without a provider.
+/// Runs one translation job: a single call over the whole manual, one output. The runner is an interface so the job logic
+/// (atomic output, placeholder checks, safety decision) is testable without a provider.
 /// </summary>
 public interface ITranslationRunner
 {

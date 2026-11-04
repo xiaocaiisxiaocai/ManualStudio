@@ -6,7 +6,7 @@ using ManualStudio.Desktop.Services;
 
 namespace ManualStudio.Desktop.ViewModels;
 
-/// <summary>Term base (术语库): fixed translations and explanations, Excel round trip, Google glossary sync.</summary>
+/// <summary>Term base (术语库): fixed translations and explanations, Excel round trip.</summary>
 public sealed partial class TermsViewModel(AppServices services) : ViewModelBase, IActivatable, IUnsavedWork
 {
     private Term? _term;
@@ -31,7 +31,6 @@ public sealed partial class TermsViewModel(AppServices services) : ViewModelBase
     [ObservableProperty] public partial string Notes { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
     [ObservableProperty] public partial string Count { get; set; } = "";
-    [ObservableProperty] public partial bool IsBusy { get; set; }
 
     public void Activate()
     {
@@ -149,7 +148,7 @@ public sealed partial class TermsViewModel(AppServices services) : ViewModelBase
     private async Task Save()
     {
         if (await SaveCoreAsync())
-            Status = "已保存。术语改动需要「同步到 Google」后才会在机器翻译中生效。";
+            Status = "已保存。「翻译」页会标出没有使用术语库译名的句子。";
     }
 
     /// <summary>Writes the form; returns false when the term base refused the change.</summary>
@@ -224,32 +223,6 @@ public sealed partial class TermsViewModel(AppServices services) : ViewModelBase
         {
             UiLog.Failure(ex);
             await services.Dialogs.ShowMessageAsync("无法导入", ex.Message);
-        }
-    }
-
-    [RelayCommand]
-    private async Task SyncGoogle()
-    {
-        if (services.Translation.GoogleOptions().Problem is { } problem)
-        {
-            await services.Dialogs.ShowMessageAsync("Google 翻译尚未设置", problem);
-            return;
-        }
-        IsBusy = true;
-        Status = "正在上传术语表并建立 Google 术语表（约 1–2 分钟）…";
-        try
-        {
-            var entries = await services.Translation.SyncGlossaryAsync();
-            Status = $"已同步到 Google：{entries} 条术语。之后的机器翻译会强制使用术语库的译名。";
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException or Grpc.Core.RpcException or Google.GoogleApiException)
-        {
-            UiLog.Failure(ex);
-            Status = "同步失败：" + ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 }

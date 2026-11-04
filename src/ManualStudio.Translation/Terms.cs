@@ -1,4 +1,3 @@
-using System.Text;
 using ManualStudio.Core.Model;
 
 namespace ManualStudio.Translation;
@@ -36,26 +35,4 @@ public static class TermTools
     /// <summary>Texts machine translation must leave untouched.</summary>
     public static IReadOnlyList<string> DoNotTranslate(IEnumerable<Term> terms) =>
         terms.Where(t => t.DoNotTranslate).SelectMany(t => t.SourceForms).Distinct().ToList();
-
-    /// <summary>
-    /// Google glossary input in "equivalent term sets" form: a header of language codes, then one row per term spelling.
-    /// Do-not-translate terms repeat themselves in every language; empty cells mean "no fixed translation".
-    /// </summary>
-    public static string GlossaryCsv(IEnumerable<Term> terms)
-    {
-        var csv = new StringBuilder();
-        csv.AppendLine(string.Join(",", ManualLanguages.All));
-        foreach (var term in terms)
-        {
-            var targets = ManualLanguages.Targets.Select(l => term.In(l) ?? "").ToList();
-            if (targets.All(t => t.Length == 0))
-                continue;
-            foreach (var form in term.SourceForms)
-                csv.AppendLine(string.Join(",", new[] { form }.Concat(targets).Select(Quote)));
-        }
-        return csv.ToString();
-    }
-
-    private static string Quote(string value) =>
-        value.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
 }

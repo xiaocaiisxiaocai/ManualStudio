@@ -17,24 +17,17 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
     public string DataFolder => services.Paths.Root;
 
     private string _snapshot = "";
+    private string _translationSnapshot = "";
+
+    /// <summary>Built-in variables always exist; only a custom row can be removed from the page.</summary>
+    private static readonly HashSet<string> BuiltinVariableKeys =
+        VariableCatalog.OfSource(VariableSource.Global).Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
 
     [ObservableProperty] public partial string Author { get; set; } = "";
     [ObservableProperty] public partial string TemplatePath { get; set; } = "";
     [ObservableProperty] public partial string? LogoAsset { get; set; }
     [ObservableProperty] public partial Bitmap? LogoPreview { get; set; }
     [ObservableProperty] public partial string Status { get; set; } = "";
-
-    public IReadOnlyList<Choice> Engines { get; } =
-    [
-        new("免费网页通道（无需密钥，填代理即可用）", nameof(TranslationEngine.Web)),
-        new("Cloud Translation v3（需要服务账号密钥，可强制术语表）", nameof(TranslationEngine.Cloud)),
-    ];
-
-    public IReadOnlyList<Choice> Models { get; } =
-    [
-        new("标准神经网络翻译（NMT，支持术语表）", "general/nmt"),
-        new("Translation LLM（大模型翻译）", "general/translation-llm"),
-    ];
 
     public IReadOnlyList<Choice> Routes { get; } =
     [
@@ -43,14 +36,7 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
     ];
 
     [ObservableProperty] public partial string GoogleProxy { get; set; } = "";
-    [ObservableProperty] public partial Choice? Engine { get; set; }
-    [ObservableProperty] public partial string GoogleCredentials { get; set; } = "";
-    [ObservableProperty] public partial string GoogleProject { get; set; } = "";
-    [ObservableProperty] public partial string GoogleLocation { get; set; } = "";
-    [ObservableProperty] public partial string GoogleBucket { get; set; } = "";
-    [ObservableProperty] public partial string GoogleGlossary { get; set; } = "";
-    [ObservableProperty] public partial bool UseGlossary { get; set; }
-    [ObservableProperty] public partial Choice? Model { get; set; }
+    [ObservableProperty] public partial string TranslationEndpoint { get; set; } = "";
     [ObservableProperty] public partial Choice? Route { get; set; }
     [ObservableProperty] public partial string GoogleStatus { get; set; } = "";
     [ObservableProperty] public partial bool IsTesting { get; set; }
@@ -76,18 +62,8 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
 
     public void Activate()
     {
-        var engine = services.Translation.Engine();
-        Engine = Engines.FirstOrDefault(e => (string)e.Value == engine.ToString()) ?? Engines[0];
         GoogleProxy = services.Translation.WebOptions().Proxy;
-
-        var google = services.Translation.GoogleOptions();
-        GoogleCredentials = google.CredentialsPath;
-        GoogleProject = google.ProjectId;
-        GoogleLocation = google.Location;
-        GoogleBucket = google.Bucket;
-        GoogleGlossary = google.GlossaryId;
-        UseGlossary = google.UseGlossary;
-        Model = Models.FirstOrDefault(m => (string)m.Value == google.Model) ?? Models[0];
+        TranslationEndpoint = services.Settings.Get(TranslationSettingKeys.Endpoint) ?? "";
         Route = Routes.First(r => (string)r.Value == services.Translation.Route().ToString());
         GoogleStatus = services.Translation.ProviderProblem() ?? "";
 
@@ -102,6 +78,7 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
         Author = services.Settings.Get(SettingKeys.Author) ?? "";
         TemplatePath = services.Settings.Get(SettingKeys.WordTemplate) ?? "";
         LogoAsset = services.Settings.Get(SettingKeys.CoverLogo);
+        LogoPreview?.Dispose();
         LogoPreview = services.Assets.Exists(LogoAsset) ? new Bitmap(services.Assets.GetPath(LogoAsset!)) : null;
 
         var values = services.Settings.GlobalVariables();
@@ -109,27 +86,33 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
         foreach (var key in VariableCatalog.OfSource(VariableSource.Global).Select(v => v.Key).Concat(values.Keys).Distinct())
         {
             var hint = VariableCatalog.All.FirstOrDefault(v => v.Key == key)?.Description ?? "自定义变量";
-            GlobalVariables.Add(new VariableRowViewModel(key, values.GetValueOrDefault(key, ""), hint));
+            var remove = BuiltinVariableKeys.Contains(key)
+                ? null
+                : new Action<VariableRowViewModel>(row => GlobalVariables.Remove(row));
+            GlobalVariables.Add(new VariableRowViewModel(key, values.GetValueOrDefault(key, ""), hint, remove));
         }
         Status = "";
         _snapshot = Snapshot();
+        _translationSnapshot = TranslationSnapshot();
     }
 
-    /// <summary>Every editable setting, so "anything changed?" needs no per-property tracking.</summary>
+    /// <summary>Every non-translation editable setting, so "anything changed?" needs no per-property tracking.</summary>
     private string Snapshot() => string.Join('\u0001',
-        Author, TemplatePath, LogoAsset, GoogleProxy, Engine?.Value, GoogleCredentials, GoogleProject, GoogleLocation,
-        GoogleBucket, GoogleGlossary, UseGlossary, Model?.Value, Route?.Value,
+        Author, TemplatePath, LogoAsset,
         AiEndpoint, AiKey, AiModel, AiJsonMode, RecordAiTranscripts,
         string.Join('\u0002', GlobalVariables.Select(v => v.Key + "\u0003" + v.Value)));
 
-    public bool HasUnsavedChanges => Snapshot() != _snapshot;
+    /// <summary>The translation settings have their own snapshot, because "保存并测试连接" saves them alone.</summary>
+    private string TranslationSnapshot() => string.Join('\u0001', GoogleProxy, TranslationEndpoint, Route?.Value);
+
+    public bool HasUnsavedChanges => Snapshot() != _snapshot || TranslationSnapshot() != _translationSnapshot;
 
     public Task<bool> TrySavePendingAsync()
     {
         try
         {
-            Save();
-            return Task.FromResult(true);
+            // Navigation must not continue when a variable row is incomplete; the page keeps the edits and the message.
+            return Task.FromResult(SaveCore());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -155,11 +138,22 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
         if (await services.Dialogs.PickImageAsync() is not { } path)
             return;
         LogoAsset = services.Assets.Import(path);
+        LogoPreview?.Dispose();
         LogoPreview = new Bitmap(services.Assets.GetPath(LogoAsset));
     }
 
     [RelayCommand]
-    private void AddVariable() => GlobalVariables.Add(new VariableRowViewModel("", "", "自定义变量，在内容中以 {名称} 引用"));
+    private void AddVariable() =>
+        GlobalVariables.Add(new VariableRowViewModel("", "", "自定义变量，在内容中以 {名称} 引用",
+            row => GlobalVariables.Remove(row)));
+
+    [RelayCommand]
+    private void ClearLogo()
+    {
+        LogoAsset = null;
+        LogoPreview?.Dispose();
+        LogoPreview = null;
+    }
 
     [RelayCommand]
     private void OpenDataFolder() => services.Dialogs.OpenWithShell(services.Paths.Root);
@@ -254,18 +248,11 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
         }
     }
 
-    [RelayCommand]
-    private async Task BrowseCredentials()
-    {
-        if (await services.Dialogs.PickFileAsync("选择 Google 服务账号密钥", "JSON 密钥", ["*.json"]) is { } path)
-            GoogleCredentials = path;
-    }
-
-    /// <summary>Saves the Google settings and translates one sentence with the selected engine.</summary>
+    /// <summary>Saves the translation settings and translates one sentence.</summary>
     [RelayCommand]
     private async Task TestGoogle()
     {
-        Save();
+        SaveTranslationSettings();
         if (services.Translation.ProviderProblem() is { } problem)
         {
             GoogleStatus = problem;
@@ -276,13 +263,14 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
         try
         {
             var result = await services.Translation.TestProviderAsync();
-            var engine = services.Translation.Engine() == TranslationEngine.Web ? "免费网页通道" : "Cloud Translation v3";
-            var limitation = services.Translation.Engine() == TranslationEngine.Web
-                ? "\n" + GoogleWebTranslationProvider.Limitation
-                : "";
-            GoogleStatus = $"连接成功（{engine}）：「按此鍵可使輸送馬達反轉。」→「{HtmlProtection.FromHtml(result)}」{limitation}";
+            GoogleStatus = "连接成功：「按此鍵可使輸送馬達反轉。」→「" + HtmlProtection.FromHtml(result) + "」\n" + GoogleWebTranslationProvider.Limitation;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException or Grpc.Core.RpcException)
+        catch (OperationCanceledException ex)
+        {
+            UiLog.Failure(ex);
+            GoogleStatus = "连接失败：请求超时或已取消。请检查代理是否可用。";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException)
         {
             UiLog.Failure(ex);
             GoogleStatus = "连接失败：" + ex.Message;
@@ -324,26 +312,71 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
     [RelayCommand]
     private void Save()
     {
+        if (!SaveCore())
+            return;
+        // A connection test result is still valid after saving; Activate would otherwise clear it.
+        var tested = GoogleStatus.StartsWith("连接成功", StringComparison.Ordinal) ? GoogleStatus : null;
+        Activate();
+        if (tested is not null)
+            GoogleStatus = tested;
+        Status = "设置已保存。";
+    }
+
+    /// <summary>
+    /// Validates and writes the page. Returns false when a company variable is incomplete or duplicated: the message is
+    /// already in <see cref="Status"/> and nothing was written, so the user can fix the row instead of losing it silently.
+    /// </summary>
+    private bool SaveCore()
+    {
+        var rows = GlobalVariables.Select(v => (Key: v.Key.Trim(), Value: v.Value.Trim())).ToList();
+        // An empty built-in row is a placeholder, not an incomplete edit; an empty custom row would silently disappear.
+        var missingValue = rows
+            .Where(r => r.Key.Length > 0 && r.Value.Length == 0 && !BuiltinVariableKeys.Contains(r.Key))
+            .Select(r => r.Key)
+            .FirstOrDefault();
+        if (missingValue is not null)
+        {
+            Status = $"公司变量「{missingValue}」还没有值；请填写，或删除这一行。";
+            return false;
+        }
+        var missingKey = rows.Where(r => r.Key.Length == 0 && r.Value.Length > 0).Select(r => r.Value).FirstOrDefault();
+        if (missingKey is not null)
+        {
+            Status = $"有一行公司变量只填了值「{missingKey}」，但没有名称；请补上名称或删除这一行。";
+            return false;
+        }
+        var duplicate = rows.Where(r => r.Key.Length > 0).GroupBy(r => r.Key).FirstOrDefault(g => g.Count() > 1)?.Key;
+        if (duplicate is not null)
+        {
+            Status = $"公司变量「{duplicate}」重复了；请合并成一行后再保存。";
+            return false;
+        }
+        var variables = rows.Where(r => r.Key.Length > 0).ToDictionary(r => r.Key, r => r.Value);
+
         services.Ai.SaveOptions(new AiOptions { Endpoint = AiEndpoint, ApiKey = AiKey, Model = AiModel, JsonMode = AiJsonMode });
         services.Ai.RecordTranscripts = RecordAiTranscripts;
-        services.Settings.Set(TranslationSettingKeys.Engine, Engine?.Value as string);
-        services.Settings.Set(TranslationSettingKeys.Proxy, GoogleProxy.Trim());
-        services.Settings.Set(TranslationSettingKeys.Credentials, GoogleCredentials.Trim());
-        services.Settings.Set(TranslationSettingKeys.Project, GoogleProject.Trim());
-        services.Settings.Set(TranslationSettingKeys.Location, GoogleLocation.Trim());
-        services.Settings.Set(TranslationSettingKeys.Bucket, GoogleBucket.Trim());
-        services.Settings.Set(TranslationSettingKeys.Glossary, GoogleGlossary.Trim());
-        services.Settings.Set(TranslationSettingKeys.UseGlossary, UseGlossary ? "true" : "false");
-        services.Settings.Set(TranslationSettingKeys.Model, Model?.Value as string);
-        services.Settings.Set(TranslationSettingKeys.Route, Route?.Value as string);
-        services.Settings.Set(SettingKeys.Author, Author.Trim());
-        services.Settings.Set(SettingKeys.WordTemplate, TemplatePath.Trim());
-        services.Settings.Set(SettingKeys.CoverLogo, LogoAsset);
-        services.Settings.SetGlobalVariables(GlobalVariables
-            .Where(v => v.Key.Trim().Length > 0)
-            .GroupBy(v => v.Key.Trim())
-            .ToDictionary(g => g.Key, g => g.Last().Value));
-        Activate();
-        Status = "设置已保存。";
+        services.Settings.SetMany(new Dictionary<string, string?>
+        {
+            [TranslationSettingKeys.Proxy] = GoogleProxy.Trim(),
+            [TranslationSettingKeys.Endpoint] = TranslationEndpoint.Trim(),
+            [TranslationSettingKeys.Route] = Route?.Value as string,
+            [SettingKeys.Author] = Author.Trim(),
+            [SettingKeys.WordTemplate] = TemplatePath.Trim(),
+            [SettingKeys.CoverLogo] = LogoAsset,
+        }, variables);
+        return true;
+    }
+
+    /// <summary>Persists only the translation settings, so testing the connection does not save unrelated edits.</summary>
+    private void SaveTranslationSettings()
+    {
+        services.Settings.SetMany(new Dictionary<string, string?>
+        {
+            [TranslationSettingKeys.Proxy] = GoogleProxy.Trim(),
+            [TranslationSettingKeys.Endpoint] = TranslationEndpoint.Trim(),
+            [TranslationSettingKeys.Route] = Route?.Value as string,
+        });
+        // What "保存并测试连接" wrote is saved; the rest of the page keeps its own dirty state.
+        _translationSnapshot = TranslationSnapshot();
     }
 }

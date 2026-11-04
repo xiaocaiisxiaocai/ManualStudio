@@ -14,9 +14,14 @@ namespace ManualStudio.Translation;
 /// <param name="OutputPath">The written .docx.</param>
 /// <param name="Paragraphs">Paragraphs whose text was replaced.</param>
 /// <param name="Sentences">Distinct sentences sent to the engine.</param>
-/// <param name="Characters">Characters of source text sent.</param>
-/// <param name="Skipped">Paragraphs left alone because they contain no letters or no text nodes.</param>
-public sealed record WordTranslateResult(string OutputPath, int Paragraphs, int Sentences, int Characters, int Skipped);
+/// <param name="Characters">Characters sent after protection tokens are substituted (a placeholder grows to a token).</param>
+/// <param name="Skipped">Paragraphs with text but no letter, which therefore need no translation.</param>
+/// <param name="TermMismatches">
+/// Distinct sentences whose translation does not use a fixed term translation. This path has no glossary, so the count is
+/// the only signal the caller gets; it is advisory, never a failure.
+/// </param>
+public sealed record WordTranslateResult(string OutputPath, int Paragraphs, int Sentences, int Characters, int Skipped,
+    int TermMismatches);
 
 /// <summary>
 /// Translates a whole .docx while keeping its formatting: every style, picture, table and page layout stays, and only
@@ -26,7 +31,7 @@ public sealed record WordTranslateResult(string OutputPath, int Paragraphs, int 
 /// (<c>op=docs</c>, rpcids=LBEnTe) answers a plain HTTP replay with the original file, and through a real browser it
 /// answered <c>DocumentTranslationFailure</c> for a 977 KB manual and sent no request at all for a small one. Measured
 /// on a proxy exit, that channel is not dependable. Rewriting the text nodes with the already working sentence engine
-/// is. It uses the configured provider (including a Cloud glossary when enabled), but intentionally does not read from or
+/// is. It uses the configured provider, but intentionally does not read from or
 /// write to the sentence translation memory because this path can translate arbitrary external documents.
 ///
 /// Formatting trade-off: translation happens per paragraph, not per run. A paragraph whose words carry different
@@ -40,13 +45,6 @@ public sealed partial class WordTranslator(ITranslationProvider provider, IReadO
     private const int BatchSize = 40;
 
     private static readonly ILogger Log = AppLog.For("WordTranslate");
-
-    /// <summary>Placeholders wrapped in tokens so the engine cannot translate what is inside them.</summary>
-    [GeneratedRegex(@"\{[^{}\r\n]{1,40}\}|【待確認】")]
-    private static partial Regex Placeholder();
-
-    [GeneratedRegex(@"WPZ\s*(\d+)\s*ZPW", RegexOptions.IgnoreCase)]
-    private static partial Regex PlaceholderToken();
 
     [GeneratedRegex(@"\p{L}")]
     private static partial Regex Letter();
@@ -74,33 +72,60 @@ public sealed partial class WordTranslator(ITranslationProvider provider, IReadO
         var started = Stopwatch.GetTimestamp();
         try
         {
-        File.Copy(inputPath, stagingPath, overwrite: false);
+            File.Copy(inputPath, stagingPath, overwrite: false);
 
-        // Read the distinct sentences, then translate, then reopen and write. The document cannot stay open across the
-        // translation because that is a long await, and objects from a closed document are detached from the file.
-        List<string> unique;
-        int skipped;
-        using (var document = WordprocessingDocument.Open(stagingPath, true))
-        {
-            var sentences = new List<string>();
-            skipped = 0;
-            foreach (var text in ParagraphTexts(document))
-            {
-                if (!NeedsTranslation(text))
-                {
-                    skipped++;
-                    continue;
-                }
-                sentences.Add(text);
-            }
-            unique = sentences.Distinct(StringComparer.Ordinal).ToList();
+            // Read, translate, write as three steps: the document cannot stay open across the long await, and objects
+            // collected from a closed document are detached from the file.
+            var (unique, skipped) = ReadSentences(stagingPath);
+            Log.LogInformation("整份翻译开始：{File} → {Language}，去重后 {Sentences} 句",
+                Path.GetFileName(inputPath), targetLanguage, unique.Count);
+
+            var (translations, characters) = await TranslateSentencesAsync(unique, targetLanguage, progress, cancellationToken);
+            var replaced = WriteTranslations(stagingPath, translations);
+            Commit(stagingPath, outputPath);
+
+            var termMismatches = CountTermMismatches(translations, targetLanguage);
+            Log.LogInformation("整份翻译完成：{File} → {Output}，替换 {Paragraphs} 段，{Sentences} 句 {Characters} 字符，"
+                + "术语不一致 {TermMismatches} 句，{Ms} ms",
+                Path.GetFileName(inputPath), Path.GetFileName(outputPath), replaced, unique.Count, characters, termMismatches,
+                AppLog.Since(started));
+
+            return new WordTranslateResult(outputPath, replaced, unique.Count, characters, skipped, termMismatches);
         }
+        finally
+        {
+            // A failed or cancelled translation must leave both the chosen output and the input untouched.
+            if (File.Exists(stagingPath))
+                File.Delete(stagingPath);
+        }
+    }
 
-        Log.LogInformation("整份翻译开始：{File} → {Language}，去重后 {Sentences} 句",
-            Path.GetFileName(inputPath), targetLanguage, unique.Count);
+    /// <summary>Distinct sentences that need translation, and how many paragraphs were left alone.</summary>
+    private static (List<string> Unique, int Skipped) ReadSentences(string stagingPath)
+    {
+        using var document = WordprocessingDocument.Open(stagingPath, false);
+        var sentences = new List<string>();
+        var skipped = 0;
+        foreach (var text in ParagraphTexts(document))
+        {
+            if (!NeedsTranslation(text))
+            {
+                skipped++;
+                continue;
+            }
+            sentences.Add(text);
+        }
+        return (sentences.Distinct(StringComparer.Ordinal).ToList(), skipped);
+    }
 
+    /// <summary>Translates distinct sentences in batches; protected text goes out as tokens and is restored per sentence.</summary>
+    private async Task<(Dictionary<string, string> Translations, int Characters)> TranslateSentencesAsync(
+        List<string> unique, string targetLanguage, IProgress<TranslationProgress>? progress, CancellationToken cancellationToken)
+    {
         var translations = new Dictionary<string, string>(StringComparer.Ordinal);
         var characters = 0;
+        // BatchTranslator reports the initial (0, Total) too; without it a long first batch looks stuck on "读取中".
+        progress?.Report(new TranslationProgress(targetLanguage, 0, unique.Count));
         for (var offset = 0; offset < unique.Count; offset += BatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -118,46 +143,41 @@ public sealed partial class WordTranslator(ITranslationProvider provider, IReadO
             characters += protectedTexts.Sum(p => p.Text.Length);
             progress?.Report(new TranslationProgress(targetLanguage, Math.Min(offset + batch.Count, unique.Count), unique.Count));
         }
-
-        var replaced = 0;
-        using (var document = WordprocessingDocument.Open(stagingPath, true))
-        {
-            foreach (var paragraph in Collect(document))
-            {
-                var runs = ParagraphTexts(paragraph);
-                if (runs.Count == 0)
-                    continue;
-                // Matched by text, not by position: the second pass builds a fresh object tree, so nothing collected
-                // while reading can be written back.
-                if (!translations.TryGetValue(string.Concat(runs.Select(r => r.Text)), out var translated)
-                    || translated.Length == 0)
-                    continue;
-
-                // The translated sentence goes into the first run, which carries the paragraph's dominant formatting;
-                // the remaining runs keep their formatting but lose their text, so no stale source text is left behind.
-                runs[0].Text = translated;
-                runs[0].Space = SpaceProcessingModeValues.Preserve;
-                for (var i = 1; i < runs.Count; i++)
-                    runs[i].Text = string.Empty;
-                replaced++;
-            }
-            if (document.MainDocumentPart?.Document is { } mainDocument)
-                mainDocument.Save();
-        }
-
-        Commit(stagingPath, outputPath);
-        Log.LogInformation("整份翻译完成：{File} → {Output}，替换 {Paragraphs} 段，{Sentences} 句 {Characters} 字符，{Ms} ms",
-            Path.GetFileName(inputPath), Path.GetFileName(outputPath), replaced, unique.Count, characters, AppLog.Since(started));
-
-        return new WordTranslateResult(outputPath, replaced, unique.Count, characters, skipped);
-        }
-        finally
-        {
-            // A failed or cancelled translation must leave both the chosen output and the input untouched.
-            if (File.Exists(stagingPath))
-                File.Delete(stagingPath);
-        }
+        return (translations, characters);
     }
+
+    /// <summary>Second pass: matched by text, because the fresh object tree shares nothing with the reading pass.</summary>
+    private static int WriteTranslations(string stagingPath, Dictionary<string, string> translations)
+    {
+        var replaced = 0;
+        using var document = WordprocessingDocument.Open(stagingPath, true);
+        foreach (var paragraph in Collect(document))
+        {
+            var runs = ParagraphTexts(paragraph);
+            if (runs.Count == 0)
+                continue;
+            if (!translations.TryGetValue(string.Concat(runs.Select(r => r.Text)), out var translated)
+                || translated.Length == 0)
+                continue;
+
+            // The translated sentence goes into the first run, which carries the paragraph's dominant formatting;
+            // the remaining runs keep their formatting but lose their text, so no stale source text is left behind.
+            runs[0].Text = translated;
+            runs[0].Space = SpaceProcessingModeValues.Preserve;
+            for (var i = 1; i < runs.Count; i++)
+                runs[i].Text = string.Empty;
+            replaced++;
+        }
+        if (document.MainDocumentPart?.Document is { } mainDocument)
+            mainDocument.Save();
+        return replaced;
+    }
+
+    /// <summary>Advisory only: this path has no glossary, so the caller is told how many sentences ignored a fixed term.</summary>
+    private int CountTermMismatches(Dictionary<string, string> translations, string targetLanguage) =>
+        terms is { Count: > 0 }
+            ? translations.Count(t => TermTools.Mismatches(t.Key, t.Value, terms, targetLanguage).Count > 0)
+            : 0;
 
     /// <summary>Text of every paragraph that has text at all, in document order.</summary>
     private static IEnumerable<string> ParagraphTexts(WordprocessingDocument document) =>
@@ -195,69 +215,39 @@ public sealed partial class WordTranslator(ITranslationProvider provider, IReadO
 
     /// <summary>Text with no letter needs no translation. Language detection is intentionally not guessed.</summary>
     private static bool NeedsTranslation(string text) =>
-        text.Length > 0 && Letter().IsMatch(PlaceholderToken().Replace(Placeholder().Replace(text, ""), ""));
+        text.Length > 0 && Letter().IsMatch(
+            ProtectedText.Token().Replace(ProtectedText.Placeholder().Replace(text, ""), ""));
 
     /// <summary>
     /// Wraps <c>{變數}</c> and 【待確認】 in ASCII tokens. Without this the engine translates the words inside a
     /// placeholder, which then no longer matches the variable it refers to.
     /// </summary>
-    public static (string Text, List<string> Keep) Protect(string text)
-    {
-        var keep = new List<string>();
-        var result = Placeholder().Replace(text, match =>
-        {
-            keep.Add(match.Value);
-            return $"WPZ{keep.Count - 1}ZPW";
-        });
-        return (result, keep);
-    }
+    public static (string Text, List<string> Keep) Protect(string text) =>
+        ProtectedText.Tokenize(text, ProtectedText.Placeholder());
 
     /// <summary>
-    /// Wraps <c>{變數}</c> and 【待確認】 in ASCII tokens, and — unlike the batch path, which uses the glossary — also the
-    /// terms marked 不要翻譯, so the whole-document route protects the same words the workbench does.
+    /// Wraps <c>{變數}</c>, 【待確認】 and the terms marked 不要翻譯 in ASCII tokens, so the whole-document route protects
+    /// the same words the workbench does. The pattern is built once per translator; rebuilding it per paragraph showed up
+    /// as a hotspot on long manuals.
     /// </summary>
-    private (string Text, List<string> Keep) ProtectText(string text)
+    private (string Text, List<string> Keep) ProtectText(string text) =>
+        ProtectedText.Tokenize(text, ProtectPattern());
+
+    private Regex ProtectPattern()
     {
+        if (_protectPattern is not null)
+            return _protectPattern;
         var protectedTerms = (terms ?? []).Where(t => t.DoNotTranslate)
             .SelectMany(t => t.SourceForms).Where(t => t.Length > 0)
             .OrderByDescending(t => t.Length).Distinct(StringComparer.Ordinal).ToList();
-        var alternatives = new[] { Placeholder().ToString() }.Concat(protectedTerms.Select(Regex.Escape));
-        var keep = new List<string>();
-        var current = Regex.Replace(text, string.Join("|", alternatives), match =>
-        {
-            keep.Add(match.Value);
-            return $"WPZ{keep.Count - 1}ZPW";
-        });
-        return (current, keep);
+        var alternatives = new[] { ProtectedText.Placeholder().ToString() }.Concat(protectedTerms.Select(Regex.Escape));
+        return _protectPattern = new Regex(string.Join("|", alternatives));
     }
 
-    public static string Unprotect(string translated, List<string> keep)
-    {
-        if (keep.Count == 0)
-            return translated;
-        ValidateTokens(translated, keep.Count);
-        return PlaceholderToken().Replace(translated, match =>
-        {
-            var index = int.Parse(match.Groups[1].Value);
-            return index >= 0 && index < keep.Count ? keep[index] : match.Value;
-        });
-    }
+    private Regex? _protectPattern;
 
-    private static void ValidateTokens(string translated, int expected)
-    {
-        var counts = new int[expected];
-        foreach (Match match in PlaceholderToken().Matches(translated))
-        {
-            var index = int.Parse(match.Groups[1].Value);
-            if (index < 0 || index >= expected)
-                throw new InvalidOperationException($"机器翻译返回了未知的保护标记 WPZ{index}ZPW，未写入文件。");
-            counts[index]++;
-        }
-        var invalidIndex = Array.FindIndex(counts, count => count != 1);
-        if (invalidIndex >= 0)
-            throw new InvalidOperationException(
-                $"机器翻译未完整保留变量或不翻译术语（保护标记 WPZ{invalidIndex}ZPW 出现 {counts[invalidIndex]} 次），未写入文件。");
-    }
+    public static string Unprotect(string translated, List<string> keep) =>
+        ProtectedText.Restore(translated, keep, "机器翻译", "未写入文件。");
 
     private static void Commit(string stagingPath, string outputPath)
     {

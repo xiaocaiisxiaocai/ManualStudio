@@ -34,11 +34,19 @@ public sealed class GoogleWebOptions
 
     public string Endpoint { get; init; } = DefaultEndpoint;
 
-    /// <summary>Null when the settings can be used.</summary>
+    /// <summary>Overall request timeout. A proxy that accepts the connection but never answers must not hang a batch.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Null when the settings can be used. An empty proxy is not a problem: it means "use the Windows system proxy,
+    /// then go direct", which is the normal setup outside mainland networks.
+    /// </summary>
     public string? Problem
     {
         get
         {
+            if (!Uri.TryCreate(Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https"))
+                return $"接口地址「{Endpoint}」无效，应为 http:// 或 https:// 开头的完整地址。";
             if (Proxy.Length == 0)
                 return null;
             if (!Uri.TryCreate(Proxy, UriKind.Absolute, out var uri))
@@ -53,8 +61,7 @@ public sealed class GoogleWebOptions
 /// <summary>
 /// Machine translation through the free Google web channel, so no Cloud project, service account or glossary is needed.
 ///
-/// What it costs compared with <see cref="GoogleTranslationProvider"/> (Cloud Translation v3):
-/// there is no glossary, so fixed term translations are not enforced server-side. Terms marked
+/// What it costs: there is no glossary, so fixed term translations are not enforced server-side. Terms marked
 /// 不要翻译 are still protected here: <see cref="HtmlProtection"/> marks them and this provider replaces those spans
 /// with checked ASCII tokens before sending. Every result is stored as a draft and
 /// goes through the usual term check on render, so an inconsistent term still shows up as a <c>translation.term</c> issue.
@@ -106,7 +113,7 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
         var ownsHandler = handler is null;
         _http = new HttpClient(handler ?? BuildHandler(options.Proxy), disposeHandler: ownsHandler)
         {
-            Timeout = TimeSpan.FromSeconds(60),
+            Timeout = options.Timeout,
         };
         // Without a browser user agent this endpoint answers 429; a bare HttpClient default looks like a bot.
         _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
@@ -121,7 +128,7 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
 
     /// <summary>What the UI shows next to the test result, describing the limitation honestly.</summary>
     public static string Limitation =>
-        "网页通道不需要服务账号密钥，但无法套用术语表（术语一致性靠事后的术语检查）。";
+        "网页通道不需要任何密钥，但无法套用术语表（术语一致性靠事后的术语检查）。";
 
     private static HttpMessageHandler BuildHandler(string proxy)
     {
@@ -160,7 +167,9 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
             {
                 results[index] = await TranslateOneAsync(html[index], sourceLanguage, targetLanguage, cancellationToken);
             }
-            catch (OperationCanceledException)
+            // Only a caller cancellation may escape; a request timeout is a failure of this sentence, so it is reported
+            // with the others instead of surfacing as TaskCanceledException (which the UI does not expect).
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
@@ -182,8 +191,11 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
             Log.LogError(first, "网页通道翻译失败：{From}→{To}，{Failed}/{Total} 句失败", sourceLanguage, targetLanguage,
                 failures.Count, html.Count);
             var sample = failures[0].Index < html.Count ? Describe(html[failures[0].Index]) : "";
+            var reason = first is OperationCanceledException
+                ? $"请求超时（{_options.Timeout.TotalSeconds:0} 秒内没有完成），请检查代理是否可用"
+                : first.Message;
             throw new InvalidOperationException(
-                $"{failures.Count} / {html.Count} 句翻译失败：{first.Message}"
+                $"{failures.Count} / {html.Count} 句翻译失败：{reason}"
                 + (sample.Length > 0 ? $"\n失败的句子：{sample}" : ""), first);
         }
 
@@ -317,29 +329,11 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
         if (openTag > closeTag)
             cut = openTag;
 
-        foreach (Match token in Token().Matches(text))
+        foreach (Match token in ProtectedText.Token().Matches(text))
             if (token.Index < cut && cut < token.Index + token.Length)
                 cut = token.Index;
         return cut;
     }
-
-    /// <summary>
-    /// Only ASCII letters survive this channel untouched. Tokens must stay unambiguous after translation, so they are
-    /// uppercase letters and digits only, and <see cref="Detokenize"/> tolerates the case and spacing changes a
-    /// machine translator sometimes introduces.
-    /// </summary>
-    private const string TokenLead = "ZQX";
-
-    private const string TokenTail = "XQZ";
-
-    private const int MaxTokenizePasses = 3;
-
-    [GeneratedRegex("""<span\b[^>]*\btranslate\s*=\s*["']?no["']?[^>]*>(.*?)</span>""",
-        RegexOptions.Singleline | RegexOptions.IgnoreCase)]
-    private static partial Regex ProtectedSpan();
-
-    [GeneratedRegex(@"ZQX\s*(\d+)\s*XQZ", RegexOptions.IgnoreCase)]
-    private static partial Regex Token();
 
     [GeneratedRegex(@"\p{L}")]
     private static partial Regex Letter();
@@ -349,58 +343,21 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
     ///
     /// This channel does not honour the attribute when the source is Chinese: it translated the placeholder inside the
     /// span anyway ({軸} came back as {axis}), and for Thai and Vietnamese it rewrote the attribute itself
-    /// (<c>&lt;spantranslation="no"&gt;</c>, <c>&lt;span dịch="no"&gt;</c>). A plain token is what survives: measured
+    /// (<c>&lt;span translation="no"&gt;</c>, <c>&lt;span dịch="no"&gt;</c>). A plain token is what survives: measured
     /// intact in all three target languages.
     /// </summary>
-    public static (string Text, List<string> Keep) Tokenize(string html)
-    {
-        var keep = new List<string>();
-        var current = html;
-        // Nested or escaped spans can be revealed by an earlier pass, so a few passes are needed; the count is bounded
-        // because every pass strictly removes one span pair.
-        for (var pass = 0; pass < MaxTokenizePasses; pass++)
-        {
-            if (!ProtectedSpan().IsMatch(current))
-                break;
-            current = ProtectedSpan().Replace(current, match =>
-            {
-                keep.Add(match.Groups[1].Value);
-                return $"{TokenLead}{keep.Count - 1}{TokenTail}";
-            });
-        }
-        return (current, keep);
-    }
+    public static (string Text, List<string> Keep) Tokenize(string html) => ProtectedText.TokenizeSpans(html);
 
     /// <summary>Puts the protected content back where its token ended up in the translation.</summary>
-    public static string Detokenize(string translated, List<string> keep)
-    {
-        if (keep.Count == 0)
-            return translated;
-        var counts = new int[keep.Count];
-        foreach (Match match in Token().Matches(translated))
-        {
-            var index = int.Parse(match.Groups[1].Value);
-            if (index < 0 || index >= keep.Count)
-                throw new InvalidOperationException($"Google 返回了未知的保护标记 ZQX{index}XQZ。");
-            counts[index]++;
-        }
-        var invalidIndex = Array.FindIndex(counts, count => count != 1);
-        if (invalidIndex >= 0)
-            throw new InvalidOperationException(
-                $"Google 未完整保留变量或不翻译术语（保护标记 ZQX{invalidIndex}XQZ 出现 {counts[invalidIndex]} 次）。");
-        return Token().Replace(translated, match =>
-        {
-            var index = int.Parse(match.Groups[1].Value);
-            return index >= 0 && index < keep.Count ? keep[index] : match.Value;
-        });
-    }
+    public static string Detokenize(string translated, List<string> keep) =>
+        ProtectedText.Restore(translated, keep, "Google");
 
     /// <summary>
     /// Text with no letter at all (only digits, punctuation or protected tokens) needs no request. Letters rather than
     /// CJK on purpose: the English pivot route sends English, which must still be translated into Thai and Vietnamese.
     /// </summary>
     private static bool NeedsTranslation(string text) =>
-        Letter().IsMatch(Token().Replace(text, ""));
+        Letter().IsMatch(ProtectedText.Token().Replace(text, ""));
 
     private string UrlFor(string text, string sourceLanguage, string targetLanguage) =>
         $"{_options.Endpoint}?client=gtx&sl={Uri.EscapeDataString(sourceLanguage)}&tl={Uri.EscapeDataString(targetLanguage)}"
@@ -446,7 +403,7 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
                     throw new InvalidOperationException($"Google 返回 HTTP {(int)response.StatusCode}：{Trunc(body)}");
                 }
                 var json = await response.Content.ReadAsStringAsync(cancellationToken);
-                return Parse(json, text);
+                return Parse(json);
             }
             catch (Exception ex) when (attempt < MaxAttempts && IsTransient(ex))
             {
@@ -511,16 +468,20 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
     private static TimeSpan ToTimeSpan(long ticks) =>
         TimeSpan.FromMilliseconds(Math.Max(1, ticks * 1000.0 / Stopwatch.Frequency));
 
-    /// <summary>Network hiccups are worth retrying; a wrong proxy configuration is not.</summary>
+    /// <summary>
+    /// Network hiccups are worth retrying; a wrong proxy configuration is not, and neither is our own timeout
+    /// (retrying it would multiply the 60-second wait by the attempt count).
+    /// </summary>
     private static bool IsTransient(Exception ex) =>
-        ex is HttpRequestException or TaskCanceledException or IOException
+        ex is HttpRequestException or IOException
+        || ex is TaskCanceledException canceled && canceled.InnerException is not TimeoutException
         || ex.InnerException is HttpRequestException or IOException;
 
     /// <summary>
     /// Reads <c>{"sentences":[{"trans":…}]}</c> and joins every segment: one sentence comes back as several segments
     /// when a protected span splits it. A null <c>trans</c> (punctuation-only segment) contributes an empty string.
     /// </summary>
-    public static string Parse(string json, string original)
+    public static string Parse(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
             throw new InvalidOperationException("Google 返回了空响应。");
@@ -596,7 +557,12 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
 
     public void Dispose()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
         _http.Dispose();
         _gate.Dispose();
     }
+
+    private bool _disposed;
 }

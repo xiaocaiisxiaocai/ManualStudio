@@ -70,12 +70,18 @@ internal sealed class CompoundFile
         return new CompoundFile(data);
     }
 
+    /// <summary>A single stream larger than this is treated as a damaged file, not allocated.</summary>
+    private const int MaxStreamBytes = 256 * 1024 * 1024;
+
     public byte[]? GetStream(string name)
     {
         foreach (var (entryName, type, start, size) in _entries)
         {
             if (type != 2 || entryName != name)
                 continue;
+            // The size comes from the file itself; a corrupt directory entry must not become an OutOfMemoryException.
+            if (size < 0 || size > MaxStreamBytes)
+                throw new InvalidDataException($"Word 文件中的流 «{name}» 长度异常（{size} 字节），文件可能已损坏。");
             if (size < _miniCutoff)
             {
                 var result = new byte[size];

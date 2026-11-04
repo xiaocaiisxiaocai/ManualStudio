@@ -21,20 +21,30 @@ public sealed class DiagnosticsService(AppPaths paths, DataContextFactory factor
 
     /// <summary>Settings whose values are never written anywhere.</summary>
     private static bool IsSecret(string key) => key == AiSettingKeys.ApiKey || key.Contains("secret", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("password", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".key", StringComparison.OrdinalIgnoreCase);
+        || key.Contains("password", StringComparison.OrdinalIgnoreCase) || key.Contains("credential", StringComparison.OrdinalIgnoreCase)
+        || key.EndsWith(".key", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The value as the diagnostics package may show it: secrets stay out, a proxy/endpoint URL loses its credentials and
-    /// query string, and the service-account path keeps only the file name (the folder reveals the Windows user name).
+    /// Settings of removed features. Their values are dead configuration, and the old service-account row held an
+    /// absolute path that reveals the Windows user name, so nothing of them is exported.
+    /// </summary>
+    private static bool IsObsolete(string key) =>
+        key.StartsWith("google.", StringComparison.OrdinalIgnoreCase) && key != TranslationSettingKeys.Proxy;
+
+    /// <summary>
+    /// The value as the diagnostics package may show it: secrets stay out, obsolete settings stay out, and a
+    /// proxy/endpoint URL loses its credentials and query string.
     /// </summary>
     private static string Redacted(string key, string value)
     {
+        // Obsolete first: an old google.credentials row is both obsolete and secret-looking, and "obsolete" is the
+        // message that explains why it is gone.
+        if (IsObsolete(key))
+            return "（已废弃，不导出）";
         if (IsSecret(key))
             return "（已设置，不导出）";
-        if (key is TranslationSettingKeys.Proxy or AiSettingKeys.Endpoint)
+        if (key is TranslationSettingKeys.Proxy or TranslationSettingKeys.Endpoint or AiSettingKeys.Endpoint)
             return AiTranscriptRecorder.SafeEndpoint(value);
-        if (key == TranslationSettingKeys.Credentials)
-            return value.Length == 0 ? "" : Path.GetFileName(value);
         return value.Replace('\n', '、');
     }
 

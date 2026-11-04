@@ -3,7 +3,7 @@ using ManualStudio.Core.Model;
 namespace ManualStudio.Data.Translation;
 
 /// <summary>
-/// Where a translation ignores a glossary term that appears in the source. Reported as a note on the job (not a blocker):
+/// Where a translation ignores a fixed term that appears in the source. Reported as a note on the job (not a blocker):
 /// the term base is advice the reviewer resolves, and the release gate still shows the sentence.
 /// </summary>
 public static class TermConflictDetector

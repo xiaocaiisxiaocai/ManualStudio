@@ -20,6 +20,15 @@ public interface ITranslationMemory
     void Put(string source, string language, string text, TranslationStatus status, string origin);
 }
 
+/// <summary>
+/// Optional bulk write for batch translation. One request returns up to a hundred sentences; committing them one by one
+/// costs a database round trip per sentence, so a memory that can do better implements this.
+/// </summary>
+public interface IBatchTranslationMemory
+{
+    void PutMany(IReadOnlyList<(string Source, string Language, string Text, TranslationStatus Status, string Origin)> entries);
+}
+
 public enum TranslationRoute
 {
     /// <summary>Chinese straight to each language.</summary>
@@ -70,9 +79,14 @@ public sealed class BatchTranslator(ITranslationProvider provider, ITranslationM
                     viaEnglish ? ManualLanguages.English : ManualLanguages.Source, language, cancellationToken);
                 if (results.Count != chunk.Count)
                     throw new InvalidOperationException($"{provider.Name} 返回了 {results.Count} 条译文，应为 {chunk.Count} 条。");
-                for (var i = 0; i < chunk.Count; i++)
-                    memory.Put(chunk[i].Source, language, HtmlProtection.FromHtml(results[i]), TranslationStatus.Draft,
-                        viaEnglish ? $"{provider.Name}（經英文）" : provider.Name);
+                var origin = viaEnglish ? $"{provider.Name}（經英文）" : provider.Name;
+                var writes = chunk.Select((item, i) => (item.Source, Language: language,
+                    Text: HtmlProtection.FromHtml(results[i]), Status: TranslationStatus.Draft, Origin: origin)).ToList();
+                if (memory is IBatchTranslationMemory batch)
+                    batch.PutMany(writes);
+                else
+                    foreach (var write in writes)
+                        memory.Put(write.Source, write.Language, write.Text, write.Status, write.Origin);
                 characters += chunk.Sum(c => c.Html.Length);
                 done += chunk.Count;
                 progress?.Report(new TranslationProgress(language, done, pending.Count));

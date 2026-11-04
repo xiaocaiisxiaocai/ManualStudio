@@ -57,16 +57,17 @@
                 </WrapPanel.Styles>
                 <Button Content="保存修改" Command="{Binding SaveCommand}" Classes="accent" />
                 <Button Content="机器翻译未译句子（Google）" Command="{Binding MachineTranslateCommand}" IsEnabled="{Binding !IsBusy}" />
+                <Button Content="停止" Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}" />
                 <Button Content="整份 Word 翻译…" Command="{Binding TranslateDocumentCommand}" IsEnabled="{Binding !IsBusy}"
                         ToolTip.Tip="选一份 .docx 整份翻译，另存为译文副本：样式、表格、图片、页眉页脚都保留，只替换文字。也可以翻不是本软件导出的 Word。" />
                 <Button Content="AI 检查译文…" Command="{Binding CheckWithAiCommand}" IsEnabled="{Binding !IsBusy}"
                         ToolTip.Tip="由大模型对照原文检查漏译、误译、数值错误、变量被改动、术语未按术语库" />
-                <Button Content="采用相似句译文" Command="{Binding UseAllSuggestionsCommand}"
+                <Button Content="采用相似句译文" Command="{Binding UseAllSuggestionsCommand}" IsEnabled="{Binding !IsBusy}"
                         ToolTip.Tip="原文改了一点而没有译文的句子，填入最相似句子的译文作为草稿" />
-                <Button Content="当前列表标为已审核…" Command="{Binding MarkReviewedCommand}" />
-                <Button Content="导出审核表（Excel）" Command="{Binding ExportReviewCommand}" />
-                <Button Content="导入审核表" Command="{Binding ImportReviewCommand}" />
-                <Button Content="刷新" Command="{Binding RefreshCommand}" />
+                <Button Content="当前列表标为已审核…" Command="{Binding MarkReviewedCommand}" IsEnabled="{Binding !IsBusy}" />
+                <Button Content="导出审核表（Excel）" Command="{Binding ExportReviewCommand}" IsEnabled="{Binding !IsBusy}" />
+                <Button Content="导入审核表" Command="{Binding ImportReviewCommand}" IsEnabled="{Binding !IsBusy}" />
+                <Button Content="刷新" Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsBusy}" />
             </WrapPanel>
             <!-- 最近整份翻译作业：一次提交一个作业，状态与未交付原因直接可见 -->
             <ItemsControl ItemsSource="{Binding Jobs}">
@@ -89,7 +90,7 @@
         </StackPanel>
 
         <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
-                  GridLinesVisibility="All" HeadersVisibility="Column" IsReadOnly="True">
+                  GridLinesVisibility="All" HeadersVisibility="Column" IsReadOnly="True" IsEnabled="{Binding !IsBusy}">
             <DataGrid.Columns>
                 <DataGridTemplateColumn Header="原文（台灣繁體）" Width="2*">
                     <DataGridTemplateColumn.CellTemplate>

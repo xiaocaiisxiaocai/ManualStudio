@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using System.Xml;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
@@ -218,7 +219,19 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             source + "|" + File.GetLastWriteTimeUtc(source).Ticks + "|" + string.Join(";", callouts)))) ;
         var annotated = Path.Combine(Path.GetTempPath(), "ManualStudio", "callouts", key + ".png");
         if (!File.Exists(annotated))
-            CalloutRenderer.Render(source, callouts, annotated);
+        {
+            try
+            {
+                CalloutRenderer.Render(source, callouts, annotated);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                // A failed annotation must not abort the export; the plain screenshot is still usable.
+                _body.Append(Paragraph($"【標註圖產生失敗，已改用原圖：{ex.Message}】", "Normal"));
+                AppendImage(screen.Asset!, 100, screen.Caption);
+                return;
+            }
+        }
         AppendImagePath(annotated, 100, screen.Caption);
     }
 
@@ -268,6 +281,13 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
     private static Paragraph Spacer() =>
         new(new ParagraphProperties(new ParagraphStyleId { Val = "Spacer" }));
 
+    /// <summary>
+    /// XML 1.0 forbids most control characters. CSV/Excel sources can carry them into a <c>&lt;w:t&gt;</c>, where the
+    /// serializer then fails with an unhelpful error; dropping them keeps the export working.
+    /// </summary>
+    private static string XmlSafe(string text) =>
+        text.All(XmlConvert.IsXmlChar) ? text : new string(text.Where(XmlConvert.IsXmlChar).ToArray());
+
     /// <summary>Bold spans become bold runs; 【待填】/【待確認】 markers are highlighted so reviewers cannot miss them.</summary>
     private static IEnumerable<Run> Runs(string text)
     {
@@ -289,7 +309,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
                 var run = new Run();
                 if (properties.HasChildren)
                     run.Append(properties);
-                run.Append(new Text(part) { Space = SpaceProcessingModeValues.Preserve });
+                run.Append(new Text(XmlSafe(part)) { Space = SpaceProcessingModeValues.Preserve });
                 yield return run;
             }
         }
@@ -469,9 +489,11 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
 
     private Paragraph? Image(string path, int widthPercent)
     {
-        if (!File.Exists(path))
+        // An unreadable/unsupported image (for example a legacy WebP) becomes the documented missing-image placeholder
+        // instead of a Word part labelled PNG with non-PNG bytes, which Word cannot open.
+        if (!File.Exists(path) || ImageInfo.TryRead(path) is not { } size)
             return null;
-        var (pixelWidth, pixelHeight) = ImageInfo.TryRead(path) ?? (800, 600);
+        var (pixelWidth, pixelHeight) = size;
         long cx = pixelWidth * EmuPerPixel;
         long cy = pixelHeight * EmuPerPixel;
         var maxWidth = TextWidth * EmuPerTwip * Math.Clamp(widthPercent, 1, 100) / 100;
@@ -540,9 +562,9 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         var paragraph = new Paragraph(new ParagraphProperties(
             new ParagraphStyleId { Val = "Normal" },
             new SpacingBetweenLines { Before = "20", After = "20" }));
-        if (asset is not null && options.ResolveAsset(asset) is { } path && File.Exists(path))
+        if (asset is not null && options.ResolveAsset(asset) is { } path && ImageInfo.TryRead(path) is { } size)
         {
-            var (pixelWidth, pixelHeight) = ImageInfo.TryRead(path) ?? (4, 3);
+            var (pixelWidth, pixelHeight) = size;
             var cx = ThumbnailWidthEmu;
             var cy = pixelWidth <= 0 ? ThumbnailWidthEmu : (long)(cx * (double)pixelHeight / pixelWidth);
             paragraph.Append(InlineImage(path, cx, cy));
@@ -550,13 +572,29 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         return new TableCell(paragraph);
     }
 
-    private static PartTypeInfo ImagePartTypeFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    /// <summary>Chooses the part type from the bytes; a mislabeled extension must not produce a Word part Word rejects.</summary>
+    private static PartTypeInfo ImagePartTypeFor(string path)
     {
-        ".jpg" or ".jpeg" => ImagePartType.Jpeg,
-        ".gif" => ImagePartType.Gif,
-        ".bmp" => ImagePartType.Bmp,
-        _ => ImagePartType.Png,
-    };
+        Span<byte> header = stackalloc byte[8];
+        var read = 0;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            read = stream.Read(header);
+        }
+        catch (IOException)
+        {
+        }
+        if (read >= 8 && header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
+            return ImagePartType.Png;
+        if (read >= 3 && header[0] == 0xFF && header[1] == 0xD8)
+            return ImagePartType.Jpeg;
+        if (read >= 3 && header[0] == 'G' && header[1] == 'I' && header[2] == 'F')
+            return ImagePartType.Gif;
+        if (read >= 2 && header[0] == 'B' && header[1] == 'M')
+            return ImagePartType.Bmp;
+        return ImagePartType.Png;
+    }
 
     // ---------- numbering ----------
 

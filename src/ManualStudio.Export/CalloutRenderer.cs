@@ -22,23 +22,49 @@ public static class CalloutRenderer
         using var font = new SKFont(SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold), radius * 1.15f);
         using var text = new SKPaint { Color = SKColors.White, IsAntialias = true };
 
-        foreach (var (number, box) in callouts)
+        // A tiny image cannot hold an 8 px circle: Clamp with min > max would throw and abort the whole export.
+        if (source.Width > 2 * radius + 1 && source.Height > 2 * radius + 1)
         {
-            // Sit on the box's top-left corner, kept inside the image.
-            var cx = Math.Clamp(box.X, radius + 1, source.Width - radius - 1);
-            var cy = Math.Clamp(box.Y, radius + 1, source.Height - radius - 1);
-            canvas.DrawCircle(cx, cy, radius, fill);
-            canvas.DrawCircle(cx, cy, radius, outline);
-            var label = number.ToString();
-            var width = font.MeasureText(label);
-            font.GetFontMetrics(out var metrics);
-            canvas.DrawText(label, cx - width / 2, cy - (metrics.Ascent + metrics.Descent) / 2, font, text);
+            foreach (var (number, box) in callouts)
+            {
+                // Sit on the box's top-left corner, kept inside the image.
+                var cx = Math.Clamp(box.X, radius + 1, source.Width - radius - 1);
+                var cy = Math.Clamp(box.Y, radius + 1, source.Height - radius - 1);
+                canvas.DrawCircle(cx, cy, radius, fill);
+                canvas.DrawCircle(cx, cy, radius, outline);
+                var label = number.ToString();
+                var width = font.MeasureText(label);
+                font.GetFontMetrics(out var metrics);
+                canvas.DrawText(label, cx - width / 2, cy - (metrics.Ascent + metrics.Descent) / 2, font, text);
+            }
         }
 
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
-        using var stream = File.Create(outputPath);
-        data.SaveTo(stream);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath))!;
+        Directory.CreateDirectory(directory);
+        // Write beside the destination and move into place: a crash mid-write must not leave a truncated PNG that the
+        // exporter's cache would happily reuse forever.
+        var temp = Path.Combine(directory, $".{Path.GetFileName(outputPath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var stream = File.Create(temp))
+                data.SaveTo(stream);
+            File.Move(temp, outputPath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The next export overwrites the cached image; a leftover temp file is harmless.
+                }
+            }
+        }
     }
 }

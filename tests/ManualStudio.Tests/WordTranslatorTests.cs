@@ -206,15 +206,15 @@ public class WordTranslatorTests
     {
         var (text, keep) = WordTranslator.Protect("{機型} 的手冊編號 {手冊編號} 已經發行。【待確認】");
 
-        Assert.Equal("WPZ0ZPW 的手冊編號 WPZ1ZPW 已經發行。WPZ2ZPW", text);
+        Assert.Equal("ZQX0XQZ 的手冊編號 ZQX1XQZ 已經發行。ZQX2XQZ", text);
         Assert.Equal(["{機型}", "{手冊編號}", "【待確認】"], keep);
         Assert.Equal("{機型} 的手冊編號 {手冊編號} 已經發行。【待確認】",
             WordTranslator.Unprotect(text, keep));
         // A translator may change case or spacing around the token.
-        Assert.Equal("{機型} 已發行", WordTranslator.Unprotect("wpz 0 zpw 已發行", keep[..1]));
+        Assert.Equal("{機型} 已發行", WordTranslator.Unprotect("zqx 0 xqz 已發行", keep[..1]));
         Assert.Throws<InvalidOperationException>(() => WordTranslator.Unprotect("没有保护标记", keep));
-        Assert.Throws<InvalidOperationException>(() => WordTranslator.Unprotect("WPZ0ZPW WPZ0ZPW WPZ1ZPW WPZ2ZPW", keep));
-        Assert.Throws<InvalidOperationException>(() => WordTranslator.Unprotect("WPZ0ZPW WPZ1ZPW WPZ9ZPW", keep));
+        Assert.Throws<InvalidOperationException>(() => WordTranslator.Unprotect("ZQX0XQZ ZQX0XQZ ZQX1XQZ ZQX2XQZ", keep));
+        Assert.Throws<InvalidOperationException>(() => WordTranslator.Unprotect("ZQX0XQZ ZQX1XQZ ZQX9XQZ", keep));
     }
 
     [Theory]
@@ -308,8 +308,8 @@ public class WordTranslatorTests
         var sent = Assert.Single(provider.Texts);
         Assert.DoesNotContain("JOG", sent);
         Assert.DoesNotContain("Tray", sent);
-        Assert.Contains("WPZ", sent);
-        Assert.Equal(3, sent.Split("WPZ", StringSplitOptions.None).Length - 1);
+        Assert.Contains("ZQX", sent);
+        Assert.Equal(3, sent.Split("ZQX", StringSplitOptions.None).Length - 1);
         Assert.Contains("[en] 按下 JOG 鍵，Tray 會前進，再按 JOG 停止。", BodyTexts(Path.Combine(dir, "jog.en.docx")));
         Directory.Delete(dir, true);
     }

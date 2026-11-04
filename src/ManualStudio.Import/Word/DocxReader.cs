@@ -127,8 +127,10 @@ public static partial class DocxReader
         var rows = new List<IReadOnlyList<string>>();
         foreach (var row in table.Elements<TableRow>())
         {
+            // Descendants, not Elements: a nested table inside a cell is otherwise neither read as a table nor as body
+            // text, so its content would disappear from the imported manual without any warning.
             var cells = row.Elements<TableCell>()
-                .Select(cell => string.Join("\n", cell.Elements<Paragraph>().Select(p => ParagraphText(p).Trim()).Where(t => t.Length > 0)))
+                .Select(cell => string.Join("\n", cell.Descendants<Paragraph>().Select(p => ParagraphText(p).Trim()).Where(t => t.Length > 0)))
                 .ToList();
             rows.Add(cells);
         }

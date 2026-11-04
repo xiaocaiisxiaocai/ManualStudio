@@ -5,12 +5,24 @@ namespace ManualStudio.Data;
 /// <summary>Images referenced by blocks. Imported files are named by content hash, so the same picture is stored once.</summary>
 public sealed class AssetStore(AppPaths paths)
 {
+    /// <summary>Formats Word and the exporter can actually embed; anything else is rejected at the door.</summary>
+    private static readonly HashSet<string> AllowedExtensions =
+        new([".png", ".jpg", ".jpeg", ".bmp", ".gif"], StringComparer.OrdinalIgnoreCase);
+
+    private const long MaxAssetBytes = 64L * 1024 * 1024;
+
     public string GetPath(string asset) => Path.Combine(paths.AssetsDir, Path.GetFileName(asset));
 
     public bool Exists(string? asset) => !string.IsNullOrWhiteSpace(asset) && File.Exists(GetPath(asset));
 
     public string Import(string sourceFile)
     {
+        var info = new FileInfo(sourceFile);
+        Span<byte> header = stackalloc byte[8];
+        int read;
+        using (var probe = File.OpenRead(sourceFile))
+            read = probe.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+        Validate(sourceFile, info.Length, header[..read]);
         using var stream = File.OpenRead(sourceFile);
         var hash = Convert.ToHexStringLower(SHA256.HashData(stream))[..20];
         var name = hash + Path.GetExtension(sourceFile).ToLowerInvariant();
@@ -26,6 +38,7 @@ public sealed class AssetStore(AppPaths paths)
     /// <summary>Stores image bytes (e.g. pictures extracted from an imported document) and returns the asset name.</summary>
     public string ImportBytes(byte[] data, string extension)
     {
+        Validate(extension, data.Length, data.AsSpan(0, Math.Min(8, data.Length)));
         var name = ContentName(data, extension);
         var target = GetPath(name);
         if (!File.Exists(target))
@@ -51,6 +64,7 @@ public sealed class AssetStore(AppPaths paths)
     /// <summary>Stores bytes under a preferred name; conflicting existing content gets a content-derived name.</summary>
     public string ImportBytesAs(byte[] data, string name)
     {
+        Validate(name, data.Length, data.AsSpan(0, Math.Min(8, data.Length)));
         name = Path.GetFileName(name);
         var target = GetPath(name);
         if (File.Exists(target))
@@ -68,5 +82,28 @@ public sealed class AssetStore(AppPaths paths)
             return;
         Directory.CreateDirectory(paths.AssetsDir);
         File.Copy(sourceFile, target);
+    }
+
+    /// <summary>
+    /// Keeps the asset folder to formats Word can embed. Imported documents can carry arbitrary bytes with an image
+    /// extension; a 500 MB file or a WebP would otherwise be accepted and only fail much later during export.
+    /// </summary>
+    private static void Validate(string nameOrPath, long length, ReadOnlySpan<byte> header)
+    {
+        var extension = Path.GetExtension(nameOrPath);
+        if (!AllowedExtensions.Contains(extension))
+            throw new InvalidDataException(
+                $"不支持的图片格式：{extension}。支持 {string.Join("、", AllowedExtensions)}。");
+        if (length > MaxAssetBytes)
+            throw new InvalidDataException($"图片超过 {MaxAssetBytes / 1024 / 1024} MB，请先压缩后再导入。");
+        // The extension is user/docx-controlled; a text file renamed to .png used to reach the asset folder and only fail
+        // during export. The header is cheap to check and catches the common mistake immediately.
+        if (!header.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+            && !header.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])
+            && !header.StartsWith("GIF87a"u8)
+            && !header.StartsWith("GIF89a"u8)
+            && !header.StartsWith("BM"u8))
+            throw new InvalidDataException(
+                $"「{Path.GetFileName(nameOrPath)}」的内容不是有效的 PNG/JPEG/BMP/GIF 图片。");
     }
 }

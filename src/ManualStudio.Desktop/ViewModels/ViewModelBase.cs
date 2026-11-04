@@ -15,6 +15,20 @@ public interface IUnsavedWork
 {
     bool HasUnsavedChanges { get; }
 
+    /// <summary>
+    /// False for pages whose state cannot be saved (a read-only import preview, for example). The shared prompt then only
+    /// offers "discard" or "cancel", instead of pretending a save is possible.
+    /// </summary>
+    bool CanSave => true;
+
+    /// <summary>
+    /// Drops edits that cannot be saved. Called only after the user explicitly chose to leave, so a page whose state does
+    /// not survive navigation (the review notes, the reference-import preview) stops asking on every later visit.
+    /// </summary>
+    void DiscardPending()
+    {
+    }
+
     /// <summary>Saves the pending edits; returns false when saving failed (the implementation already told the user).</summary>
     Task<bool> TrySavePendingAsync();
 }
@@ -30,6 +44,14 @@ public static class PendingEdits
     {
         if (!work.HasUnsavedChanges)
             return true;
+        if (!work.CanSave)
+        {
+            if (!await dialogs.ConfirmAsync("未保存的修改",
+                    question + "\n\n这项内容只在当前页面有效，无法保存；离开后会丢失。", "丢弃并离开"))
+                return false;
+            work.DiscardPending();
+            return true;
+        }
         return await dialogs.AskSaveAsync("未保存的修改", question) switch
         {
             SaveDecision.Save => await work.TrySavePendingAsync(),

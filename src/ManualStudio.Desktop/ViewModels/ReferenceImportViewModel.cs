@@ -113,8 +113,21 @@ public sealed partial class ImportRowViewModel : ViewModelBase
 /// then create a new manual for the target machine. Pictures are kept, Simplified text is converted, and hard-coded
 /// model/voltage/pressure values become variables.
 /// </summary>
-public sealed partial class ReferenceImportViewModel(AppServices services, MainViewModel main) : ViewModelBase, IActivatable
+public sealed partial class ReferenceImportViewModel(AppServices services, MainViewModel main) : ViewModelBase, IActivatable, IUnsavedWork
 {
+    /// <summary>
+    /// The read preview and the per-section decisions live only on this page; generating the manual clears them. Leaving
+    /// before that discards a long reading session, so the shell asks first.
+    /// </summary>
+    public bool HasUnsavedChanges => HasDocument;
+
+    public bool CanSave => false;
+
+    public Task<bool> TrySavePendingAsync() => Task.FromResult(false);
+
+    /// <summary>The preview is dropped for real when the user leaves; nothing is written to the database before 生成手册.</summary>
+    public void DiscardPending() => ResetReadResult();
+
     private sealed record ReadInputs(string FilePath, int MachineId, bool ConvertToTaiwan, bool DetectVariables);
     private sealed record ReadConfiguration(ReadInputs Inputs, string SourceHash);
 

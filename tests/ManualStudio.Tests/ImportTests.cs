@@ -1,5 +1,6 @@
 using ClosedXML.Excel;
 using System.Reflection;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
 using ManualStudio.Assembly;
@@ -328,6 +329,9 @@ public sealed class ImportTests : IDisposable
 
         var lookup = _labels.Lookup("原點復歸", null);
         Assert.Equal("原點複歸", lookup.Exact!.Label);
+        var many = _labels.LookupMany(["原點復歸", "JOG+"], null);
+        Assert.Equal(2, many.Count);
+        Assert.NotNull(many["JOG+"].Exact);
         Assert.Equal(["放板時間", "積板時間"], _labels.Lookup("精板時間", null).Similar.Select(e => e.Label).Order());
         // Two equally close entries: the slip is ambiguous, so the sentence template is used instead.
         Assert.Equal(Language.LabelSource.Pattern, LabelSourceOf("精板時間"));
@@ -339,6 +343,15 @@ public sealed class ImportTests : IDisposable
         Assert.Equal("此處顯示空載收 tray 的數量。", updated.History.Single().Description);
         _labels.AddAlias(entry.Id, "空載收Tray產量", "tester");
         Assert.Equal(LabelSourceOf("空載收Tray產量"), Language.LabelSource.Library);
+
+        // A compatibility row projected from a knowledge release is read-only through the legacy label page.
+        var projected = _labels.Save(new LabelEntry
+        {
+            Label = "知識投影測試", Description = "由知識發布維護", Notes = "知识发布投影 ctx:generic",
+        }, "tester");
+        projected.Description = "人工改寫";
+        Assert.True(LabelService.IsProjected(projected));
+        Assert.Throws<InvalidOperationException>(() => _labels.Save(projected, "tester"));
 
         // Databases created before the label library existed receive it on the next start.
         using (var db = _factory.Create())
@@ -379,5 +392,58 @@ public sealed class ImportTests : IDisposable
         using var copy = new MemoryStream();
         stream.CopyTo(copy);
         Assert.Equal((800, 480), ImageInfo.TryRead(copy.ToArray()));
+    }
+}
+
+/// <summary>Failure and edge cases of the Word reader that used to lose content or surface raw exceptions.</summary>
+public sealed class WordImportRobustnessTests
+{
+    [Fact]
+    public void Text_in_a_table_nested_inside_a_cell_is_kept()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ms-nested-" + Guid.NewGuid().ToString("N")[..8] + ".docx");
+        try
+        {
+            using (var document = WordprocessingDocument.Create(path, WordprocessingDocumentType.Document))
+            {
+                var main = document.AddMainDocumentPart();
+                main.Document = new W.Document(new W.Body(
+                    new W.Table(
+                        new W.TableRow(
+                            new W.TableCell(
+                                new W.Paragraph(new W.Run(new W.Text("外層"))),
+                                new W.Table(
+                                    new W.TableRow(
+                                        new W.TableCell(new W.Paragraph(new W.Run(new W.Text("內層")))))))))));
+            }
+
+            var table = Assert.Single(WordDocumentReader.Read(path).OfType<DocTable>());
+
+            Assert.Contains("外層", table.Rows[0][0]);
+            Assert.Contains("內層", table.Rows[0][0]);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void A_corrupt_docx_is_reported_with_a_readable_message()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ms-broken-" + Guid.NewGuid().ToString("N")[..8] + ".docx");
+        try
+        {
+            File.WriteAllBytes(path, [0x50, 0x4B, 0x03, 0x04, 0x00, 0x01, 0x02]);
+
+            var error = Assert.Throws<InvalidDataException>(() => WordDocumentReader.Read(path));
+
+            Assert.Contains("docx", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("另存", error.Message);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }

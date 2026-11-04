@@ -1,4 +1,4 @@
-using OpenccNetLib;
+using OpenCCNET;
 
 namespace ManualStudio.Language;
 
@@ -40,9 +40,13 @@ public sealed class ChineseConverter
         ("觸摸", "觸控"),
     }.OrderByDescending(t => t.Item1.Length).ToList();
 
-    private readonly Opencc _taiwan = new("s2tw");
-    private readonly Opencc _traditional = new("s2t");
     private readonly Lock _gate = new();
+
+    static ChineseConverter()
+    {
+        // OpenCCDotNet loads its embedded dictionaries once; without this every call fails.
+        ZhConverter.Initialize();
+    }
 
     private ChineseConverter()
     {
@@ -56,9 +60,8 @@ public sealed class ChineseConverter
             return text;
         string converted;
         lock (_gate)
-            converted = _taiwan.Convert(text, false);
-        foreach (var (from, to) in TaiwanTerms)
-            converted = converted.Replace(from, to, StringComparison.Ordinal);
+            converted = ConvertOutsideQuotes(text, part => ZhConverter.HansToTW(part, false));
+        converted = ConvertOutsideQuotes(converted, ApplyTaiwanTerms);
         // "皮帶輪" must not become "皮皮帶輪" when the source already said 皮帶輪.
         return converted.Replace("皮皮帶輪", "皮帶輪", StringComparison.Ordinal);
     }
@@ -68,7 +71,39 @@ public sealed class ChineseConverter
         if (string.IsNullOrEmpty(text))
             return text;
         lock (_gate)
-            return _traditional.Convert(text, false);
+            return ConvertOutsideQuotes(text, part => ZhConverter.HansToHant(part));
+    }
+
+    private static string ApplyTaiwanTerms(string text)
+    {
+        foreach (var (from, to) in TaiwanTerms)
+            text = text.Replace(from, to, StringComparison.Ordinal);
+        return text;
+    }
+
+    /// <summary>
+    /// Converts only the text outside 「…」/『…』. Quoted text is what the HMI actually shows, so it must stay exactly as
+    /// printed; converting it would make the manual disagree with the screen.
+    /// </summary>
+    private static string ConvertOutsideQuotes(string text, Func<string, string> convert)
+    {
+        var builder = new System.Text.StringBuilder(text.Length);
+        var start = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var close = text[i] switch { '「' => '」', '『' => '』', _ => '\0' };
+            if (close == '\0')
+                continue;
+            var end = text.IndexOf(close, i + 1);
+            if (end < 0)
+                continue;
+            builder.Append(convert(text[start..i]));
+            builder.Append(text[i..(end + 1)]);
+            start = end + 1;
+            i = end;
+        }
+        builder.Append(convert(text[start..]));
+        return builder.ToString();
     }
 
     /// <summary>
@@ -85,13 +120,33 @@ public sealed class ChineseConverter
     {
         if (string.IsNullOrEmpty(text))
             return [];
-        var converted = ToTraditional(text);
-        if (converted.Length != text.Length)
+        // Quoted device text is intentionally left as printed, so it must not be reported as a simplified leftover.
+        var masked = MaskQuoted(text);
+        var converted = ToTraditional(masked);
+        if (converted.Length != masked.Length)
             return [];
         var found = new List<char>();
-        for (var i = 0; i < text.Length; i++)
-            if (text[i] != converted[i] && !SharedForms.Contains(text[i]) && !found.Contains(text[i]))
-                found.Add(text[i]);
+        for (var i = 0; i < masked.Length; i++)
+            if (masked[i] != '\0' && masked[i] != converted[i] && !SharedForms.Contains(masked[i]) && !found.Contains(masked[i]))
+                found.Add(masked[i]);
         return found;
+    }
+
+    private static string MaskQuoted(string text)
+    {
+        var chars = text.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            var close = chars[i] switch { '「' => '」', '『' => '』', _ => '\0' };
+            if (close == '\0')
+                continue;
+            var end = Array.IndexOf(chars, close, i + 1);
+            if (end < 0)
+                continue;
+            for (var j = i; j <= end; j++)
+                chars[j] = '\0';
+            i = end;
+        }
+        return new string(chars);
     }
 }

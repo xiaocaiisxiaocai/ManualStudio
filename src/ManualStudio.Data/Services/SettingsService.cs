@@ -39,6 +39,42 @@ public sealed class SettingsService(DataContextFactory factory)
         db.SaveChanges();
     }
 
+    /// <summary>
+    /// Writes several settings (and optionally the company variables) in one transaction. Saving them one by one could
+    /// leave the page half saved when a later write fails, for example the author stored but the variables not.
+    /// </summary>
+    public void SetMany(IReadOnlyDictionary<string, string?> values, IReadOnlyDictionary<string, string>? variables = null)
+    {
+        using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
+        foreach (var (key, value) in values)
+        {
+            var setting = db.Settings.Find(key);
+            if (string.IsNullOrEmpty(value))
+            {
+                if (setting is not null)
+                    db.Settings.Remove(setting);
+            }
+            else if (setting is null)
+            {
+                db.Settings.Add(new AppSetting { Key = key, Value = value });
+            }
+            else
+            {
+                setting.Value = value;
+            }
+        }
+        if (variables is not null)
+        {
+            db.Settings.RemoveRange(db.Settings.Where(s => s.Key.StartsWith(SettingKeys.VariablePrefix)));
+            foreach (var (key, value) in variables)
+                if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
+                    db.Settings.Add(new AppSetting { Key = SettingKeys.VariablePrefix + key.Trim(), Value = value.Trim() });
+        }
+        db.SaveChanges();
+        transaction.Commit();
+    }
+
     private const string ProtectedPrefix = "dpapi:";
 
     /// <summary>Stores a secret (API key) encrypted for the current Windows user, so a copied database does not leak it.</summary>

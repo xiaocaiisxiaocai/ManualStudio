@@ -16,9 +16,6 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
-        <Style Selector="TextBox.row, ComboBox.row">
-            <Setter Property="Margin" Value="0,0,0,6" />
-        </Style>
     </UserControl.Styles>
 
     <ScrollViewer>
@@ -46,6 +43,7 @@
                                 <Image Source="{Binding LogoPreview}" MaxHeight="56" Stretch="Uniform" />
                             </Border>
                             <Button Content="更换…" Command="{Binding ChangeLogoCommand}" VerticalAlignment="Center" />
+                            <Button Content="清除" Command="{Binding ClearLogoCommand}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Grid>
                     <TextBlock Classes="sechint"
@@ -61,12 +59,15 @@
                     <ItemsControl ItemsSource="{Binding GlobalVariables}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:VariableRowViewModel">
-                                <Grid ColumnDefinitions="160,*,220" Margin="0,0,0,4">
+                                <Grid ColumnDefinitions="160,*,220,Auto" Margin="0,0,0,4">
                                     <TextBox Text="{Binding Key}" />
                                     <TextBox Grid.Column="1" Text="{Binding Value}" Margin="0,0,6,0" />
                                     <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="muted" FontSize="11"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                                ToolTip.Tip="{Binding Hint}" />
+                                    <Button Grid.Column="3" Content="✕" Command="{Binding RemoveCommand}"
+                                            IsVisible="{Binding CanRemove}" Classes="small" Margin="6,0,0,0"
+                                            ToolTip.Tip="删除这个公司变量" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -106,62 +107,27 @@
             <Border Classes="panel">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Google 翻译" />
-                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto">
+                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto">
                         <Grid.Styles>
                             <Style Selector="TextBox, ComboBox">
                                 <Setter Property="Margin" Value="0,0,0,6" />
                             </Style>
                         </Grid.Styles>
-                        <TextBlock Classes="lab" Text="翻译通道" />
-                        <ComboBox Grid.Column="1" ItemsSource="{Binding Engines}" SelectedItem="{Binding Engine}"
-                                  MaxWidth="420" HorizontalAlignment="Left" />
-                        <TextBlock Grid.Row="1" Classes="lab" Text="代理地址" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding GoogleProxy}" MaxWidth="420"
+                        <TextBlock Classes="lab" Text="代理地址" />
+                        <TextBox Grid.Column="1" Text="{Binding GoogleProxy}" MaxWidth="420"
                                  HorizontalAlignment="Left"
-                                 PlaceholderText="http://127.0.0.1:7890（免费网页通道必需；留空则用系统代理）" />
+                                 PlaceholderText="http://127.0.0.1:7890（留空则用 Windows 系统代理，再直连）" />
+                        <TextBlock Grid.Row="1" Classes="lab" Text="接口地址" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TranslationEndpoint}" MaxWidth="420"
+                                 HorizontalAlignment="Left"
+                                 PlaceholderText="留空用官方接口；改用镜像或网关时才填写完整地址" />
+                        <TextBlock Grid.Row="2" Classes="lab" Text="翻译路线" />
+                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Routes}" SelectedItem="{Binding Route}"
+                                  MaxWidth="420" HorizontalAlignment="Left" />
                     </Grid>
                     <TextBlock Classes="sechint"
-                               ToolTip.Tip="两种通道，切换后「翻译」页的机器翻译与这里的自检都用所选通道。免费网页通道不需要任何密钥，只要网络能到 Google（国内网络必须填代理）；Cloud Translation v3 需要服务账号密钥，并可以把术语库套成术语表强制生效。"
-                               Text="免费网页通道无需密钥；Cloud v3 需要服务账号密钥并可强制术语表。" />
-                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-                        <Grid.Styles>
-                            <Style Selector="TextBlock">
-                                <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="Margin" Value="0,0,10,6" />
-                            </Style>
-                            <Style Selector="TextBox, ComboBox">
-                                <Setter Property="Margin" Value="0,0,0,6" />
-                            </Style>
-                        </Grid.Styles>
-                        <TextBlock Text="服务账号密钥" />
-                        <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
-                            <TextBox Text="{Binding GoogleCredentials}" PlaceholderText="选择 .json 密钥文件" />
-                            <Button Grid.Column="1" Content="选择…" Command="{Binding BrowseCredentialsCommand}" Margin="6,0,0,0" />
-                        </Grid>
-                        <TextBlock Grid.Row="1" Text="项目 ID" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding GoogleProject}" Width="300"
-                                 HorizontalAlignment="Left" />
-                        <TextBlock Grid.Row="2" Text="区域" />
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding GoogleLocation}" Width="300"
-                                 HorizontalAlignment="Left" PlaceholderText="us-central1（术语表需要区域，不能用 global）" />
-                        <TextBlock Grid.Row="3" Text="Storage bucket" />
-                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding GoogleBucket}" Width="300"
-                                 HorizontalAlignment="Left" PlaceholderText="存放术语表 CSV 的 bucket 名称" />
-                        <TextBlock Grid.Row="4" Text="术语表 ID" />
-                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding GoogleGlossary}" Width="300"
-                                 HorizontalAlignment="Left" />
-                        <TextBlock Grid.Row="5" Text="翻译模型" />
-                        <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding Models}" SelectedItem="{Binding Model}"
-                                  Width="300" HorizontalAlignment="Left" />
-                        <TextBlock Grid.Row="6" Text="翻译路线" />
-                        <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding Routes}" SelectedItem="{Binding Route}"
-                                  Width="300" HorizontalAlignment="Left" />
-                        <CheckBox Grid.Row="7" Grid.Column="1" IsChecked="{Binding UseGlossary}"
-                                  Content="翻译时套用术语表（在「术语库」页同步一次后自动开启）" />
-                    </Grid>
-                    <TextBlock Classes="sechint"
-                               ToolTip.Tip="下面这些只在「Cloud Translation v3」通道下需要。需要一个开通了 Cloud Translation API 的项目和服务账号密钥（.json）；同步术语表还需要一个 Cloud Storage bucket，且服务账号对它有写入权限。"
-                               Text="以上密钥等仅在 Cloud Translation v3 通道下需要。" />
+                               ToolTip.Tip="免费网页通道不需要任何密钥，只要网络能到 Google（国内网络通常要填代理）；术语库通过翻译后的术语检查来把关。接口地址一般留空，只有改用镜像或自建网关时才需要填写。"
+                               Text="无需密钥；国内网络通常要填代理，留空则用系统代理。" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button Content="保存并测试连接" Command="{Binding TestGoogleCommand}" IsEnabled="{Binding !IsTesting}" />
                         <TextBlock Text="{Binding GoogleStatus}" VerticalAlignment="Center" TextWrapping="Wrap"

@@ -4,15 +4,48 @@ using CommunityToolkit.Mvvm.Input;
 using ManualStudio.Automation.Contracts.Common;
 using ManualStudio.Automation.Contracts.Drafts;
 using ManualStudio.Automation.Contracts.Jobs;
+using ManualStudio.Automation.Contracts.Publication;
 using ManualStudio.Automation.Contracts.Review;
 using ManualStudio.Desktop.Services;
 
 namespace ManualStudio.Desktop.ViewModels;
 
 /// <summary>One review session: changes/risks/evidence beside the exact prepared files, then one final approval.</summary>
-public sealed partial class ReviewWorkspaceViewModel(AppServices services) : ViewModelBase
+public sealed partial class ReviewWorkspaceViewModel(AppServices services) : ViewModelBase, IUnsavedWork, IActivatable
 {
     private Guid? _packageId;
+    private string _notesSnapshot = NotesSnapshotOf("", "", "");
+
+    /// <summary>Notes typed but not yet attached to a decision would be lost when the review page is replaced.</summary>
+    public bool HasUnsavedChanges => NotesSnapshot() != _notesSnapshot;
+
+    public bool CanSave => false;
+
+    public Task<bool> TrySavePendingAsync() => Task.FromResult(false);
+
+    /// <summary>Called when the user chooses to leave despite the unsaved notes; they really are dropped.</summary>
+    public void DiscardPending() => ClearNotes();
+
+    /// <summary>Returning to the page from the sidebar shows the current state of the opened package, not a stale copy.</summary>
+    public void Activate()
+    {
+        if (_packageId is Guid id)
+            _ = LoadAsync(id);
+    }
+
+    private string NotesSnapshot() => NotesSnapshotOf(DecisionNote, EditedDescription, VisualNote);
+
+    private static string NotesSnapshotOf(string decision, string edited, string visual) =>
+        string.Join('\u0001', decision, edited, visual);
+
+    /// <summary>Drops notes that belonged to a previous package or were just submitted.</summary>
+    private void ClearNotes()
+    {
+        DecisionNote = "";
+        EditedDescription = "";
+        VisualNote = "";
+        _notesSnapshot = NotesSnapshot();
+    }
 
     public ObservableCollection<ReviewOperationDto> Operations { get; } = [];
     public ObservableCollection<ReviewArtifactDto> Artifacts { get; } = [];
@@ -20,6 +53,11 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
     public ObservableCollection<Guid> AcceptedOperationIds { get; } = [];
 
     [ObservableProperty] public partial ReviewPackageDto? Package { get; set; }
+
+    /// <summary>The newest publication attempt of this package, used to offer recovery after a failure or restart.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRecoverPublication), nameof(RecoverySummary))]
+    public partial PublicationAttemptDto? PublicationAttempt { get; set; }
     [ObservableProperty] public partial string Status { get; set; } = "从「制册任务」页准备并打开审核包。";
     [ObservableProperty] public partial string VisualMethod { get; set; } = "Word 逐页检查";
     [ObservableProperty] public partial string VisualNote { get; set; } = "";
@@ -38,13 +76,32 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
     /// </summary>
     public bool CanApplyDecisions => Package is { Status: ReviewPackageStatus.Ready } && HasUnappliedDecisions;
     public bool CanRequestRevision => Package is { Status: ReviewPackageStatus.Ready };
+    public bool CanRecoverPublication => PublicationAttempt is
+        { Status: PublicationAttemptStatus.RecoveryRequired or PublicationAttemptStatus.DbCommitted or PublicationAttemptStatus.Staged };
+    public string RecoverySummary => PublicationAttempt is not { } attempt
+        ? ""
+        : $"发布记录 {attempt.Id.ToString("N")[..8]}：{AttemptStatusName(attempt.Status)}，"
+          + $"文件 {attempt.Artifacts.Count(a => a.State == PublicationArtifactState.Completed)}/{attempt.Artifacts.Count} 完成"
+          + (attempt.LastError is { Length: > 0 } error ? $"；{error}" : "");
     public string RiskSummary => Package is null ? ""
         : $"操作 {Operations.Count} 项 · 高/中风险 {Operations.Count(o => !o.CanBatchAccept)} 项 · 已接受 {AcceptedOperationIds.Count} 项";
 
     public async Task LoadAsync(Guid packageId)
     {
+        // Notes belong to the package they were written for; carrying them into another package would silently become
+        // the "reason" of an unrelated decision.
+        if (_packageId != packageId)
+            ClearNotes();
         _packageId = packageId;
-        await ReloadAsync();
+        try
+        {
+            await ReloadAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "读取审核包失败：" + ex.Message;
+        }
     }
 
     [RelayCommand]
@@ -82,6 +139,11 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
             Status = result.IsSuccess ? $"已逐项记录 {operations.Count} 个低风险决定。" : result.Message ?? "批审失败。";
             if (_packageId is Guid id) await LoadAsync(id);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "批审失败：" + ex.Message;
+        }
         finally { IsBusy = false; }
     }
 
@@ -95,7 +157,17 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
             var result = await services.Review.RecordVisualCheckAsync(new VisualCheckAttestationCommand(Package.Id,
                 Package.PackageHash, Artifacts.Select(a => a.BlobHash).ToList(), VisualMethod, VisualNote), Human());
             Status = result.IsSuccess ? "已记录人工视觉核验；候选 DOCX 哈希与批准文件一致。" : result.Message ?? "记录失败。";
-            if (result.IsSuccess) await LoadAsync(Package.Id);
+            if (result.IsSuccess)
+            {
+                // The note was submitted with the attestation, so it is no longer pending.
+                _notesSnapshot = NotesSnapshot();
+                await LoadAsync(Package.Id);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "记录视觉核验失败：" + ex.Message;
         }
         finally { IsBusy = false; }
     }
@@ -121,6 +193,11 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
                 if (result.Value is not null) await LoadAsync(Package.Id);
             }
             else Status = result.Message ?? "批准失败。";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "批准失败：" + ex.Message;
         }
         finally { IsBusy = false; }
     }
@@ -155,8 +232,14 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
             var result = await services.Review.ApplyDecisionsAsync(Package.Id, Package.PackageHash, Human());
             if (!result.IsSuccess) { Status = result.Message ?? "应用决定失败。"; return; }
             Status = "已按决定重建草稿与审核包；请重新逐页核验新文件后再确认。";
-            VisualNote = "";
+            // A new package is prepared, so notes that belonged to the old one must not become its decision reasons.
+            ClearNotes();
             await LoadAsync(result.Value!.Id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "应用决定失败：" + ex.Message;
         }
         finally { IsBusy = false; }
     }
@@ -177,6 +260,8 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
                 Status = result.Message ?? "请求重写失败。";
                 return;
             }
+            // The note was submitted as the revision request, so it is no longer pending.
+            _notesSnapshot = NotesSnapshot();
             // The next generation was created by the service; run it here so the user is not dropped back on a stale package.
             Status = $"已开始第 {result.Value!.RunGeneration} 轮生成，正在重新整理草稿…";
             await ReloadAsync();
@@ -199,6 +284,11 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
                 }
             }
             await ReloadAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "请求重写失败：" + ex.Message;
         }
         finally { IsBusy = false; }
     }
@@ -226,7 +316,14 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
                     _ => "决定已记录；高风险项已带确认依据。",
                 }
                 : result.Message ?? "决定失败。";
+            if (result.IsSuccess)
+                _notesSnapshot = NotesSnapshot();
             if (_packageId is Guid id) await LoadAsync(id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "决定失败：" + ex.Message;
         }
         finally { IsBusy = false; }
     }
@@ -269,7 +366,57 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
         OnPropertyChanged(nameof(CanApplyDecisions));
         OnPropertyChanged(nameof(CanRequestRevision));
         OnPropertyChanged(nameof(RiskSummary));
+        await LoadPublicationAttemptAsync(id);
+        // Notes are deliberately not touched here: a reload also follows actions that never submitted them (batch accept,
+        // approve, refresh), and resetting the snapshot would hide pending text from the leave prompt.
     }
+
+    /// <summary>Reloads the newest attempt; a package that was never approved simply has none.</summary>
+    private async Task LoadPublicationAttemptAsync(Guid packageId)
+    {
+        var result = await services.Review.GetLatestPublicationAttemptAsync(packageId);
+        PublicationAttempt = result.IsSuccess ? result.Value : null;
+    }
+
+    [RelayCommand]
+    private async Task RecoverPublicationAsync()
+    {
+        if (PublicationAttempt is not { } attempt)
+            return;
+        IsBusy = true;
+        try
+        {
+            var result = await services.Review.ReconcilePublicationAsync(attempt.Id, attempt.RowVersion);
+            if (!result.IsSuccess)
+            {
+                Status = result.Message ?? "发布恢复失败。";
+                return;
+            }
+            var status = result.Value!;
+            Status = status.Status == PublicationAttemptStatus.Completed
+                ? "发布恢复完成；正式文件已就位。"
+                : $"恢复检查完成：{status.CompletedArtifacts}/{status.TotalArtifacts} 个文件完成"
+                  + (status.LastError is { Length: > 0 } error ? $"；{error}" : "。");
+            if (_packageId is Guid id) await LoadAsync(id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "发布恢复失败：" + ex.Message;
+        }
+        finally { IsBusy = false; }
+    }
+
+    private static string AttemptStatusName(PublicationAttemptStatus status) => status switch
+    {
+        PublicationAttemptStatus.Staged => "已登记，待写入文件",
+        PublicationAttemptStatus.DbCommitted => "数据库已提交，待写入文件",
+        PublicationAttemptStatus.RecoveryRequired => "需要恢复",
+        PublicationAttemptStatus.Completed => "已完成",
+        PublicationAttemptStatus.Failed => "失败",
+        PublicationAttemptStatus.Cancelled => "已取消",
+        _ => status.ToString(),
+    };
 
     private static ActorContext Human() => new(ActorKind.Human, Environment.UserName, Environment.UserName);
 }

@@ -146,8 +146,7 @@ public sealed class ReviewPublicationService : IReviewService
         var preparedHash = CanonicalJson.Hash(prepared);
         var preparedBlob = await _blobs.PutJsonAsync("review-artifacts", preparedJson, ct);
         var validationHash = CanonicalJson.Hash(new { draft.Issues, draft.ChangeSetHash, draft.SourceSetHash });
-        var exportHash = ExportOptionsHash(languages, plan, template, logo, db);
-        var packageHash = PackageHash(draft, preparedHash, planHash, qaHashCombined, exportHash, artifacts);
+        var packageHash = PackageHash(draft, preparedHash, planHash, qaHashCombined, prepared.ExportOptionsHash, artifacts);
 
         var operations = BuildOperations(draft);
         var packageJson = JsonSerializer.Serialize(operations);
@@ -157,7 +156,11 @@ public sealed class ReviewPublicationService : IReviewService
             .GroupBy(i => (i.Code, i.Message, i.NodeKey)).Select(g => g.First()).ToList();
         var existing = await db.ReviewPackages.AsNoTracking().FirstOrDefaultAsync(p => p.PackageHash == packageHash, ct);
         if (existing is not null)
+        {
+            // This preparation already produced a full staging tree before the duplicate was detected.
+            DeleteStaging(stagingFull);
             return CommandResult<ReviewPackageDto>.Already(await PackageDtoAsync(db, existing, ct));
+        }
 
         var row = new ReviewPackageRow
         {
@@ -564,22 +567,55 @@ public sealed class ReviewPublicationService : IReviewService
                 ExpectedExistingHash = entry.ExpectedExistingHash, Length = artifact.ByteLength, State = "Planned",
             });
         }
-        var manual = await CreateBusinessManualAsync(db, draft, attempt.Id, artifacts, ct);
-        attempt.ManualId = manual.Id;
-        attempt.DbCommittedAtUtc = DateTime.UtcNow;
-        attempt.Status = nameof(PublicationAttemptStatus.DbCommitted);
-        var packageRow = await db.ReviewPackages.SingleAsync(p => p.Id == row.Id, ct);
-        packageRow.Status = nameof(ReviewPackageStatus.Approved);
-        packageRow.RowVersion++;
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        try
+        {
+            var manual = await CreateBusinessManualAsync(db, draft, attempt.Id, artifacts, ct);
+            attempt.ManualId = manual.Id;
+            attempt.DbCommittedAtUtc = DateTime.UtcNow;
+            attempt.Status = nameof(PublicationAttemptStatus.DbCommitted);
+            var packageRow = await db.ReviewPackages.SingleAsync(p => p.Id == row.Id, ct);
+            packageRow.Status = nameof(ReviewPackageStatus.Approved);
+            packageRow.RowVersion++;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Two approvals of the same prepared package can race between the lookup above and the unique
+            // IdempotencyKey insert; the loser must return the winner's attempt instead of surfacing a database error.
+            await tx.RollbackAsync(ct);
+            await using var raced = _factory.Create();
+            var existingAttempt = await raced.PublicationAttempts.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.IdempotencyKey == idempotency, ct);
+            if (existingAttempt is null)
+                throw;
+            var racedApproval = await raced.ManualFinalApprovals.AsNoTracking()
+                .SingleAsync(a => a.Id == existingAttempt.ManualFinalApprovalId, ct);
+            return CommandResult<ApproveAndPublishResult>.Already(new ApproveAndPublishResult(
+                ToDto(racedApproval), await AttemptDtoAsync(raced, existingAttempt, ct)));
+        }
 
-        var promoted = await PromoteFilesAsync(attempt.Id, ct);
+        // File promotion is a short all-or-nothing step after the database commit. Cancelling halfway would leave a
+        // partial delivery and force recovery, so it deliberately ignores the caller's token.
+        var promoted = await PromoteFilesAsync(attempt.Id, CancellationToken.None);
         var attemptDto = await GetAttemptAsync(attempt.Id, ct);
         if (!promoted.IsSuccess)
             return CommandResult<ApproveAndPublishResult>.Unknown(
                 AutomationErrorCodes.PublicationRecoveryRequired, promoted.Message!, attempt.Id.ToString("D"));
         return CommandResult<ApproveAndPublishResult>.Ok(new ApproveAndPublishResult(ToDto(approval), attemptDto));
+    }
+
+    public async Task<CommandResult<PublicationAttemptDto>> GetLatestPublicationAttemptAsync(Guid reviewPackageId,
+        CancellationToken ct = default)
+    {
+        await using var db = _factory.Create();
+        var attempt = await db.PublicationAttempts.AsNoTracking()
+            .Where(a => a.ReviewPackageId == reviewPackageId)
+            .OrderByDescending(a => a.CreatedAtUtc)
+            .FirstOrDefaultAsync(ct);
+        return attempt is null
+            ? CommandResult<PublicationAttemptDto>.Rejected(AutomationErrorCodes.NotFound, "这个审核包还没有发布记录。")
+            : CommandResult<PublicationAttemptDto>.Ok(await AttemptDtoAsync(db, attempt, ct));
     }
 
     public async Task<CommandResult<PublicationStatusDto>> GetPublicationStatusAsync(Guid attemptId, CancellationToken ct = default)
@@ -607,7 +643,7 @@ public sealed class ReviewPublicationService : IReviewService
         if (attempt.Status is nameof(PublicationAttemptStatus.DbCommitted) or nameof(PublicationAttemptStatus.RecoveryRequired)
             or nameof(PublicationAttemptStatus.Staged))
         {
-            var promoted = await PromoteFilesAsync(attemptId, ct);
+            var promoted = await PromoteFilesAsync(attemptId, CancellationToken.None);
             if (!promoted.IsSuccess)
                 return CommandResult<PublicationStatusDto>.Ok((await GetPublicationStatusAsync(attemptId, ct)).Value!);
         }
@@ -711,24 +747,39 @@ public sealed class ReviewPublicationService : IReviewService
                     return CommandResult.Permanent(AutomationErrorCodes.PublicationPathConflict, artifact.LastError);
                 }
                 var temp = final + "." + Guid.NewGuid().ToString("N") + ".part";
-                File.Copy(staged, temp, overwrite: false);
-                if (ByteHash.Sha256File(temp) != artifact.ApprovedArtifactHash)
-                {
-                    File.Delete(temp);
-                    throw new InvalidDataException($"复制后哈希不一致：{artifact.Language}");
-                }
                 try
                 {
-                    File.Move(temp, final);
-                }
-                catch (IOException) when (File.Exists(final))
-                {
-                    if (ByteHash.Sha256File(final) != artifact.ApprovedArtifactHash)
+                    File.Copy(staged, temp, overwrite: false);
+                    if (ByteHash.Sha256File(temp) != artifact.ApprovedArtifactHash)
+                        throw new InvalidDataException($"复制后哈希不一致：{artifact.Language}");
+                    try
                     {
-                        await FailAttempt(db, attempt, "目标文件被其他进程创建且字节不同，保留两份并进入恢复处理。", ct);
-                        return CommandResult.Permanent(AutomationErrorCodes.PublicationPathConflict, attempt.LastError!);
+                        File.Move(temp, final);
                     }
-                    File.Delete(temp);
+                    catch (IOException) when (File.Exists(final))
+                    {
+                        if (ByteHash.Sha256File(final) != artifact.ApprovedArtifactHash)
+                        {
+                            await FailAttempt(db, attempt, "目标文件被其他进程创建且字节不同，保留两份并进入恢复处理。", ct);
+                            return CommandResult.Permanent(AutomationErrorCodes.PublicationPathConflict, attempt.LastError!);
+                        }
+                    }
+                }
+                finally
+                {
+                    // Any failure (hash mismatch, sharing violation, cancellation) must not leave a partial file in the
+                    // user's output folder; a successful Move has already removed it.
+                    if (File.Exists(temp))
+                    {
+                        try
+                        {
+                            File.Delete(temp);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // Reported through the attempt below; a leftover .part never becomes a delivered file.
+                        }
+                    }
                 }
                 artifact.State = nameof(PublicationArtifactState.Completed);
                 await db.SaveChangesAsync(ct);
@@ -760,6 +811,20 @@ public sealed class ReviewPublicationService : IReviewService
         }
         await finish.SaveChangesAsync(ct);
         return CommandResult.Ok();
+    }
+
+    /// <summary>A duplicate preparation leaves a complete staging tree that no package refers to; drop it.</summary>
+    private static void DeleteStaging(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A leftover staging folder is harmless and must not turn a duplicate into an error.
+        }
     }
 
     private static async Task FailAttempt(ManualStudioDbContext db, PublicationAttemptRow attempt, string message,

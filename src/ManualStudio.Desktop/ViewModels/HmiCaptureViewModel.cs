@@ -12,7 +12,7 @@ using ManualStudio.Import;
 namespace ManualStudio.Desktop.ViewModels;
 
 /// <summary>One captured screen, the manual screen it is paired with and what differs.</summary>
-public sealed partial class CaptureRowViewModel : ViewModelBase
+public sealed partial class CaptureRowViewModel : ViewModelBase, IDisposable
 {
     private readonly Func<CaptureRowViewModel, ExistingScreen?, ScreenComparison> _compare;
     private bool _loading = true;
@@ -34,6 +34,14 @@ public sealed partial class CaptureRowViewModel : ViewModelBase
     public Bitmap Thumbnail { get; }
     public Bitmap Image => _image ??= new Bitmap(new MemoryStream(Capture.Image));
     private Bitmap? _image;
+
+    /// <summary>Thumbnails and full images hold unmanaged pixel buffers; a cleared or removed row must release them.</summary>
+    public void Dispose()
+    {
+        Thumbnail.Dispose();
+        _image?.Dispose();
+        _image = null;
+    }
 
     /// <summary>"（新画面）" followed by every screen of the manual.</summary>
     public IReadOnlyList<Choice> Matches { get; private set; }
@@ -142,6 +150,8 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
     [ObservableProperty] public partial string NotCapturedText { get; set; } = "";
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial bool HasRows { get; set; }
+    [ObservableProperty] public partial string TextTablePreview { get; set; } = "";
+    [ObservableProperty] public partial bool HasTextTablePreview { get; set; }
     /// <summary>Optional AI pass while writing screens: fills empty explanations, never overwrites a person's text.</summary>
     [ObservableProperty] public partial bool ClassifyWithAi { get; set; }
 
@@ -290,6 +300,7 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
     {
         if (!await services.Dialogs.ConfirmAsync("自动遍历画面",
                 "软件会反复截图、识别文字，并点击「画面切换」类按键（文字含「畫面／頁」或在释义库中类型为「画面切换」；「不点击」列表中的文字不会被点）。\n\n" +
+                "注意：名称以「畫面／頁」结尾的按钮，即使文字含「啟動」「復歸」等字样，也会被当作画面切换点击；程序无法分辨模拟器与真实人机。\n\n" +
                 "请只对 GP-Pro EX 模拟器使用，不要对连接着设备的人机使用。遍历期间请不要操作鼠标和键盘，可随时点「停止」。",
                 "开始遍历"))
             return;
@@ -432,7 +443,11 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
             return;
         await RunAsync("正在导入文字表…", token =>
         {
+            TextTablePreview = "";
+            HasTextTablePreview = false;
             var table = HmiTextTableReader.Read(path);
+            TextTablePreview = Preview(table);
+            HasTextTablePreview = true;
             var result = services.Hmi.ApplyTextTable(_manual, table, services.Author);
             Status = $"文字表共 {table.Texts.Count} 条（{Columns(table)}）：释义库补上英文 {result.Labels} 条；"
                 + (_manual is null ? "" : $"手册画面补上英文 / 简中 {result.Elements} 个元件（{result.Modules} 个模块）；")
@@ -452,11 +467,46 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
         return $"繁中 {Name(table.ZhTwColumn)}，简中 {Name(table.ZhCnColumn)}，英文 {Name(table.EnColumn)}";
     }
 
-    [RelayCommand]
-    private void Clear()
+    /// <summary>
+    /// Shows how the reader mapped the columns and a few sample rows. Column detection is content-based, so a wrong
+    /// guess is otherwise only visible much later in the imported manual.
+    /// </summary>
+    private static string Preview(HmiTextTable table)
     {
+        string Name(int? column) => column is int c ? $"第 {c + 1} 列" : "无";
+        var lines = new List<string>
+        {
+            $"识别到的语言列：繁中 {Name(table.ZhTwColumn)}，简中 {Name(table.ZhCnColumn)}，英文 {Name(table.EnColumn)}"
+                + (table.HasHeader ? "（首行按表头处理）" : "（首行按数据行处理）"),
+        };
+        var samples = table.Texts.Take(3).ToList();
+        if (samples.Count > 0)
+        {
+            lines.Add("前几行：");
+            lines.AddRange(samples.Select(t => $"  {Shorten(t.ZhTw)} / {Shorten(t.ZhCn)} / {Shorten(t.En)}"));
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string Shorten(string? text) =>
+        string.IsNullOrEmpty(text) ? "（空）" : text.Length <= 24 ? text : text[..24] + "…";
+
+    [RelayCommand]
+    private async Task Clear()
+    {
+        if (Rows.Count == 0)
+        {
+            Status = "当前没有可清空的截图。";
+            return;
+        }
+        if (!await services.Dialogs.ConfirmAsync("清空截图",
+                $"将移除当前列表中的 {Rows.Count} 张截图。没有应用到手册的截图会丢失；已应用到手册的内容不受影响。继续吗？", "清空"))
+            return;
+        foreach (var row in Rows)
+            row.Dispose();
         Rows.Clear();
         _crawler = null;
+        _crawlerSource = null;
         HasRows = false;
         SelectedRow = null;
         Recompare(auto: false);
@@ -469,6 +519,7 @@ public sealed partial class HmiCaptureViewModel(AppServices services) : ViewMode
         if (SelectedRow is not { } row)
             return;
         Rows.Remove(row);
+        row.Dispose();
         _crawler = null;
         HasRows = Rows.Count > 0;
         Recompare(auto: false);

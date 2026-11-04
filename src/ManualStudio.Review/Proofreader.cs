@@ -38,7 +38,12 @@ public static partial class Proofreader
         var issues = new List<Issue>();
         var modelPattern = ModelPattern(lineage.Machine.Code);
         var ownCodes = lineage.Chain.Select(m => CodeKey(m.Code)).ToHashSet();
-        var otherCodes = options.KnownMachineCodes.Where(c => !ownCodes.Contains(CodeKey(c))).ToList();
+        // Normalize each code once: the check below runs for every text of every section.
+        var otherCodes = options.KnownMachineCodes
+            .Where(c => !ownCodes.Contains(CodeKey(c)))
+            .Select(c => (Code: c, Key: CodeKey(c)))
+            .Where(c => c.Key.Length >= 4)
+            .ToList();
 
         foreach (var section in manual.AllSections())
         {
@@ -81,7 +86,8 @@ public static partial class Proofreader
         return prefix.Length < 2 ? null : new Regex($@"(?<![A-Za-z0-9\-]){Regex.Escape(prefix)}[\-\s]?\d+[A-Za-z0-9]*", RegexOptions.IgnoreCase);
     }
 
-    private static IEnumerable<string> FindOtherModels(string text, Regex? family, HashSet<string> ownCodes, IReadOnlyList<string> otherCodes)
+    private static IEnumerable<string> FindOtherModels(string text, Regex? family, HashSet<string> ownCodes,
+        IReadOnlyList<(string Code, string Key)> otherCodes)
     {
         if (family is not null)
             foreach (Match match in family.Matches(text))
@@ -89,8 +95,8 @@ public static partial class Proofreader
                     yield return match.Value;
         var key = CodeKey(text);
         foreach (var other in otherCodes)
-            if (CodeKey(other).Length >= 4 && key.Contains(CodeKey(other)))
-                yield return other;
+            if (key.Contains(other.Key, StringComparison.Ordinal))
+                yield return other.Code;
     }
 
     // ---------- counts ----------

@@ -21,9 +21,11 @@
                         <StackPanel Spacing="6">
                             <TextBlock Classes="h2" Text="待审操作与差异" />
                             <TextBlock Classes="muted" Text="{Binding RiskSummary}" />
-                            <TextBox Text="{Binding DecisionNote}" PlaceholderText="确认依据（高风险项必填；也用于重写要求）" TextWrapping="Wrap" />
-                            <TextBox Text="{Binding EditedDescription}" PlaceholderText="修改后说明（仅「修改后接受」使用）" TextWrapping="Wrap" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox Text="{Binding DecisionNote}" PlaceholderText="确认依据（高风险项必填；也用于重写要求）"
+                                     TextWrapping="Wrap" IsVisible="{Binding HasPackage}" />
+                            <TextBox Text="{Binding EditedDescription}" PlaceholderText="修改后说明（仅「修改后接受」使用）"
+                                     TextWrapping="Wrap" IsVisible="{Binding HasPackage}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasPackage}">
                                 <Button Content="接受全部低风险项" Command="{Binding BatchAcceptCommand}" />
                                 <Button Content="应用决定并重建审核包" Command="{Binding ApplyDecisionsCommand}" />
                                 <Button Content="请求重写（放弃当前包）" Command="{Binding RequestRevisionCommand}" />
@@ -99,7 +101,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Classes="panel" Padding="14">
+                    <Border Classes="panel" Padding="14" IsVisible="{Binding HasPackage}">
                         <StackPanel Spacing="8">
                             <TextBlock Classes="h2" Text="逐页视觉核验" />
                             <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -117,6 +119,15 @@
                             <Button Content="确认并生成 Word" Command="{Binding ApproveCommand}" Classes="accent"
                                     IsEnabled="{Binding CanApprove}" />
                             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding PublicationPath}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="panel" Padding="14" IsVisible="{Binding CanRecoverPublication}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="h2" Text="发布恢复" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding RecoverySummary}" />
+                            <Button Content="检查并恢复发布" Command="{Binding RecoverPublicationCommand}"
+                                    IsEnabled="{Binding !IsBusy}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

@@ -18,7 +18,7 @@
                     <TextBlock Text="操作手册组装" Foreground="#9CA3AF" FontSize="11" />
                 </StackPanel>
                 <Border DockPanel.Dock="Top" Height="1" Background="#14FFFFFF" Margin="16,0,16,8" />
-                <ListBox ItemsSource="{Binding Pages}" SelectedIndex="{Binding PageIndex}" Classes="nav"
+                <ListBox x:Name="Nav" ItemsSource="{Binding Pages}" SelectedIndex="{Binding PageIndex}" Classes="nav"
                          Background="Transparent" Padding="10,0,10,10">
                     <!-- 导航项的样式定义在 App.axaml（ListBox.nav 选择器），确保作用到生成的容器 -->
                 </ListBox>

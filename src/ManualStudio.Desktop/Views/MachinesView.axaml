@@ -60,11 +60,14 @@
                 <ItemsControl ItemsSource="{Binding Variables}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:VariableRowViewModel">
-                            <Grid ColumnDefinitions="140,300,*" Margin="0,0,0,4">
+                            <Grid ColumnDefinitions="140,300,*,Auto" Margin="0,0,0,4">
                                 <TextBox Text="{Binding Key}" Margin="0,0,6,0" />
                                 <TextBox Grid.Column="1" Text="{Binding Value}" PlaceholderText="{Binding Hint}" Margin="0,0,6,0" />
                                 <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="muted" FontSize="11" VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis" />
+                                <Button Grid.Column="3" Content="✕" Command="{Binding RemoveCommand}"
+                                        IsVisible="{Binding CanRemove}" Classes="small" Margin="6,0,0,0"
+                                        ToolTip.Tip="删除这个自定义变量" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

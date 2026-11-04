@@ -74,7 +74,7 @@ public class GoogleWebTranslationTests
             """;
 
         Assert.Equal("輸入 <b>JOG</b> 鍵 <span Translate=\"no\">PLC</span> 的狀態",
-            GoogleWebTranslationProvider.Parse(json, "src"));
+            GoogleWebTranslationProvider.Parse(json));
     }
 
     [Fact]
@@ -90,10 +90,10 @@ public class GoogleWebTranslationTests
     [Fact]
     public void A_reply_without_sentences_is_reported_instead_of_returning_empty_text()
     {
-        Assert.Throws<InvalidOperationException>(() => GoogleWebTranslationProvider.Parse("""{"src":"zh-TW"}""", "src"));
-        Assert.Throws<InvalidOperationException>(() => GoogleWebTranslationProvider.Parse("""{"sentences":[]}""", "src"));
-        Assert.Throws<InvalidOperationException>(() => GoogleWebTranslationProvider.Parse("<html>blocked</html>", "src"));
-        Assert.Throws<InvalidOperationException>(() => GoogleWebTranslationProvider.Parse("", "src"));
+        Assert.Throws<InvalidOperationException>(() => GoogleWebTranslationProvider.Parse("""{"src":"zh-TW"}"""));
+        Assert.Throws<InvalidOperationException>(() => GoogleWebTranslationProvider.Parse("""{"sentences":[]}"""));
+        Assert.Throws<InvalidOperationException>(() => GoogleWebTranslationProvider.Parse("<html>blocked</html>"));
+        Assert.Throws<InvalidOperationException>(() => GoogleWebTranslationProvider.Parse(""));
     }
 
     [Fact]
@@ -175,9 +175,68 @@ public class GoogleWebTranslationTests
 
         Assert.NotNull(new GoogleWebOptions { Proxy = "socks5://127.0.0.1:7890" }.Problem);
         Assert.NotNull(new GoogleWebOptions { Proxy = "127.0.0.1:7890" }.Problem);
+        Assert.Contains("接口地址", new GoogleWebOptions { Endpoint = "not a url" }.Problem);
+        Assert.Contains("接口地址", new GoogleWebOptions { Endpoint = "ftp://example.com/x" }.Problem);
         var error = Assert.Throws<InvalidOperationException>(
             () => new GoogleWebTranslationProvider(new GoogleWebOptions { Proxy = "socks5://127.0.0.1:1080" }));
         Assert.Contains("HTTP 代理", error.Message);
+    }
+
+    [Fact]
+    public void Source_text_that_already_looks_like_a_token_is_rejected_with_an_explanation()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => ProtectedText.Tokenize("數值 ZQX0XQZ 與 {電源}", ProtectedText.Placeholder()));
+
+        Assert.Contains("ZQX0XQZ", error.Message);
+        Assert.Contains("改写", error.Message);
+    }
+
+    [Fact]
+    public async Task A_request_timeout_is_reported_as_a_translation_failure_and_is_not_retried()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json("""{"sentences":[{"trans":"late"}]}"""),
+            TimeSpan.FromSeconds(5));
+        using var provider = new GoogleWebTranslationProvider(new GoogleWebOptions
+        {
+            Proxy = "",
+            RateLimitDelay = TimeSpan.Zero,
+            Timeout = TimeSpan.FromMilliseconds(200),
+        }, handler);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => provider.TranslateAsync(["一句"], "zh-TW", "en"));
+
+        Assert.Contains("超时", error.Message);
+        Assert.IsAssignableFrom<OperationCanceledException>(error.InnerException);
+        Assert.Single(handler.Urls);
+    }
+
+    [Fact]
+    public void Disposing_the_provider_twice_is_harmless()
+    {
+        var provider = new GoogleWebTranslationProvider(
+            new GoogleWebOptions { Proxy = "", RateLimitDelay = TimeSpan.Zero },
+            new StubHandler((_, _) => StubHandler.Json("{}")));
+
+        provider.Dispose();
+        provider.Dispose();
+    }
+
+    [Fact]
+    public async Task The_endpoint_can_be_overridden_for_a_mirror()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json("""{"sentences":[{"trans":"ok"}]}"""));
+        using var provider = new GoogleWebTranslationProvider(new GoogleWebOptions
+        {
+            Proxy = "",
+            RateLimitDelay = TimeSpan.Zero,
+            Endpoint = "https://mirror.example.com/translate_a/single",
+        }, handler);
+
+        await provider.TranslateAsync(["一句"], "zh-TW", "en");
+
+        Assert.StartsWith("https://mirror.example.com/translate_a/single?", handler.Urls[0]);
     }
 
     [Fact]

@@ -64,6 +64,8 @@
                     </WrapPanel>
                     <CheckBox IsChecked="{Binding ClassifyWithAi}" FontSize="12"
                               Content="应用时用 AI 补全空说明（只补空白，写入后标记待确认；模型不可用会提示）" />
+                    <TextBlock Text="{Binding TextTablePreview}" IsVisible="{Binding HasTextTablePreview}"
+                               Classes="muted" FontSize="11" TextWrapping="Wrap" />
                     <Expander Header="遍历设置" Padding="8">
                         <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
                             <Grid.Styles>

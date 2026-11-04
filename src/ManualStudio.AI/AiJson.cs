@@ -5,18 +5,45 @@ namespace ManualStudio.AI;
 /// <summary>Lenient reading of model output: tolerates code fences, leading prose and property-name casing.</summary>
 public static class AiJson
 {
-    public static bool TryParse(string? text, out JsonElement json)
+    public static bool TryParse(string? text, out JsonElement json) => TryParse(text, out json, out _);
+
+    /// <summary>
+    /// Parses the reply. <paramref name="lenient"/> is true when the strict parse failed and the JSON was cut out of
+    /// surrounding prose; callers log that so a drifting model format stays visible.
+    /// </summary>
+    public static bool TryParse(string? text, out JsonElement json, out bool lenient)
+    {
+        lenient = false;
+        json = default;
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        var trimmed = text.Trim();
+        if (TryParseStrict(trimmed, out json))
+            return true;
+
+        var start = trimmed.IndexOfAny(['{', '[']);
+        var end = Math.Max(trimmed.LastIndexOf('}'), trimmed.LastIndexOf(']'));
+        if (start < 0 || end <= start)
+            return false;
+        if (!TryParseStrict(trimmed[start..(end + 1)], out json))
+            return false;
+        lenient = true;
+        return true;
+    }
+
+    /// <summary>Parses only when the whole reply is JSON (code fences and prose are not stripped).</summary>
+    public static bool TryParseStrict(string? text, out JsonElement json)
     {
         json = default;
         if (string.IsNullOrWhiteSpace(text))
             return false;
-        var start = text.IndexOfAny(['{', '[']);
-        var end = Math.Max(text.LastIndexOf('}'), text.LastIndexOf(']'));
-        if (start < 0 || end <= start)
-            return false;
         try
         {
-            using var document = JsonDocument.Parse(text[start..(end + 1)], new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
             json = document.RootElement.Clone();
             return true;
         }

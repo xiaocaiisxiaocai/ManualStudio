@@ -13,16 +13,6 @@ public static partial class HtmlProtection
 {
     private const string NoTranslateOpen = "<span translate=\"no\">";
 
-    [GeneratedRegex(@"\{[^{}\r\n]{1,40}\}|【待確認】")]
-    private static partial Regex Protected();
-
-    // Case-insensitive and attribute-order tolerant on purpose: Google re-cases the attribute in some languages
-    // (`<span Translate="no">`, seen with Thai). A strict pattern misses those spans and then strips them as generic
-    // tags, so the placeholder or term they protected would lose its meaning.
-    [GeneratedRegex("""<span\b[^>]*\btranslate\s*=\s*["']?no["']?[^>]*>(.*?)</span>""",
-        RegexOptions.Singleline | RegexOptions.IgnoreCase)]
-    private static partial Regex NoTranslateSpan();
-
     [GeneratedRegex(@"<br\s*/?>", RegexOptions.IgnoreCase)]
     private static partial Regex LineBreak();
 
@@ -42,7 +32,7 @@ public static partial class HtmlProtection
             return $"{keep.Count - 1}";
         }
 
-        var marked = Protected().Replace(text, m => Hold(m.Value));
+        var marked = ProtectedText.Placeholder().Replace(text, m => Hold(m.Value));
         foreach (var term in doNotTranslate.Where(t => t.Length > 0).OrderByDescending(t => t.Length))
             marked = marked.Replace(term, Hold(term), StringComparison.Ordinal);
 
@@ -60,7 +50,7 @@ public static partial class HtmlProtection
 
     public static string FromHtml(string html)
     {
-        var text = NoTranslateSpan().Replace(html, m => m.Groups[1].Value);
+        var text = ProtectedText.NoTranslateSpan().Replace(html, m => m.Groups[1].Value);
         text = LineBreak().Replace(text, "\n");
         text = BoldTag().Replace(text, "**");
         text = AnyTag().Replace(text, "");

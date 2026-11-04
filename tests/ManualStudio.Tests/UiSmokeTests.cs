@@ -55,10 +55,13 @@ public sealed class AutoDialogs(IDialogService inner) : IDialogService
         ? inner.PickFolderAsync(title, startFolder)
         : Task.FromResult<string?>(NextFolder);
 
+    /// <summary>What a confirmation answers; the default is "no", which keeps destructive tests harmless.</summary>
+    public bool NextConfirm { get; set; }
+
     public Task<bool> ConfirmAsync(string title, string message, string okText = "确定")
     {
         Messages.Add($"{title}: {message}");
-        return Task.FromResult(false);
+        return Task.FromResult(NextConfirm);
     }
 
     /// <summary>What "未保存的修改" answers; saving is the safe default, Cancel makes a test check that the action aborts.</summary>
@@ -384,15 +387,13 @@ public sealed class UiSmokeTests : IDisposable
             await services.Translation.TranslateMissingAsync(manual, ["th"], Translation.TranslationRoute.Direct, new FakeProvider(), "tester");
             services.Translation.SetStatus(["安全與預防"], "th", Core.Model.TranslationStatus.Reviewed, "tester");
 
-            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-labels"), (4, "11-terms"), (5, "12-translation"), (6, "13-hmi"), (7, "14-settings"), (11, "17-review-queue") })
+            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-terms"), (4, "11-translation"), (5, "12-hmi"), (6, "13-settings"), (10, "16-review-queue") })
             {
                 main.PageIndex = index;
                 await Task.Yield();
                 Dispatcher.UIThread.RunJobs();
                 if (main.CurrentPage is LibraryViewModel library)
                     library.SelectedItem = library.Items.First(i => i.Module.Key == "fault.signal-light");
-                if (main.CurrentPage is LabelsViewModel labels)
-                    labels.SelectedEntry = labels.Entries.First(e => e.Label == "JOG+");
                 if (main.CurrentPage is TermsViewModel terms)
                     terms.SelectedTerm = terms.Terms.First(t => t.Source == "原點復歸");
                 if (main.CurrentPage is ReviewQueueViewModel queue)
@@ -409,17 +410,6 @@ public sealed class UiSmokeTests : IDisposable
                     Assert.All(translation.Rows, r => Assert.True(r.Th.HasAiNote));
                 }
                 Snap(name);
-                if (main.CurrentPage is LabelsViewModel patrol)
-                {
-                    await patrol.AuditCommand.ExecuteAsync(null);
-                    var finding = Assert.Single(patrol.AuditFindings);
-                    patrol.TabIndex = 2;
-                    Snap(name + "-audit");
-                    patrol.SelectedFinding = finding;
-                    patrol.OpenFindingCommand.Execute(null);
-                    Assert.Equal(0, patrol.TabIndex);
-                    Assert.Contains(patrol.SelectedEntry!.Id, finding.Finding.Ids);
-                }
                 if (main.CurrentPage is HmiCaptureViewModel screens)
                 {
                     // Screenshots from a folder (as saved by the HMI) are read with real OCR and paired with the manual's screens.
@@ -428,7 +418,7 @@ public sealed class UiSmokeTests : IDisposable
                         File.Copy(services.Assets.GetPath(asset), Path.Combine(folder, asset));
                     await screens.ImportFolderAsync(folder);
                     Directory.Delete(folder, recursive: true);
-                    Assert.Equal(2, screens.Rows.Count);
+                    Assert.True(screens.Rows.Count == 2, $"rows={screens.Rows.Count}; status={screens.Status}");
                     Assert.Equal(["自動畫面", "手動畫面一（輸送機構）"], screens.Rows.Select(r => r.Existing?.Title));
                     screens.SelectedRow = screens.Rows[0];
                     Snap(name + "-import");
@@ -444,7 +434,7 @@ public sealed class UiSmokeTests : IDisposable
                 }
             }
             // The walk now ends on the new queue page; go back to settings for the narrow-window check.
-            main.PageIndex = 7;
+            main.PageIndex = 6;
             Dispatcher.UIThread.RunJobs();
             Assert.IsType<SettingsViewModel>(main.CurrentPage);
             Assert.Empty(dialogs.Messages);
@@ -619,11 +609,11 @@ public sealed class UiSmokeTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             window.CaptureRenderedFrame()!.Save(Path.Combine(Path.Combine(RepoRoot(), "out", "ui-snapshots"), "15-automation-review.png"), new PngBitmapEncoderOptions());
 
-            main.PageIndex = 10;
+            main.PageIndex = 9;
             await Task.Yield();
             Dispatcher.UIThread.RunJobs();
             Assert.IsType<KnowledgeSourceViewModel>(main.CurrentPage);
-            main.PageIndex = 8;
+            main.PageIndex = 7;
             await Task.Yield();
             Dispatcher.UIThread.RunJobs();
             Assert.IsType<AutomationTaskViewModel>(main.CurrentPage);

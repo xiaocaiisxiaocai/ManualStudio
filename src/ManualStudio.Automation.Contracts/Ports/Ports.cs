@@ -134,6 +134,8 @@ public interface IReviewService
         HumanVerifiedFactCommand fact, ActorContext actor, CancellationToken ct = default);
     Task<CommandResult<ApproveAndPublishResult>> ApproveAndPublishAsync(HostApprovalCommand command, ActorContext actor, CancellationToken ct = default);
     Task<CommandResult<PublicationStatusDto>> GetPublicationStatusAsync(Guid attemptId, CancellationToken ct = default);
+    /// <summary>The newest publication attempt of a review package, so the page can offer recovery after a restart.</summary>
+    Task<CommandResult<PublicationAttemptDto>> GetLatestPublicationAttemptAsync(Guid reviewPackageId, CancellationToken ct = default);
     Task<CommandResult<PublicationStatusDto>> ReconcilePublicationAsync(Guid attemptId, long expectedVersion, CancellationToken ct = default);
 }
 

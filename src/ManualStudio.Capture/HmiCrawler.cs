@@ -202,7 +202,7 @@ public sealed class HmiCrawler(IScreenSource? source, IOcrEngine ocr, string wor
 
             // Go back to the nearest known screen that still has buttons to try.
             var path = ShortestPath(current.Number, edges.Except(unreliable).ToList(),
-                number => Untried(_screens.First(s => s.Number == number)).Count > 0);
+                number => _screens.FirstOrDefault(s => s.Number == number) is { } screen && Untried(screen).Count > 0);
             if (path is null)
                 break;
             foreach (var edge in path)

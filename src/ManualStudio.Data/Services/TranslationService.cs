@@ -19,44 +19,22 @@ public sealed record ReviewImportResult(string Language, int Updated, int Review
 
 public static class TranslationSettingKeys
 {
-    /// <summary>Which machine translation engine to use: <see cref="TranslationEngine"/>.</summary>
-    public const string Engine = "google.engine";
-
     /// <summary>HTTP proxy for the free web channel; Google is unreachable without one from mainland networks.</summary>
     public const string Proxy = "google.proxy";
 
-    public const string Credentials = "google.credentials";
-    public const string Project = "google.project";
-    public const string Location = "google.location";
-    public const string Bucket = "google.bucket";
-    public const string Glossary = "google.glossary";
-    public const string Model = "google.model";
-    public const string UseGlossary = "google.useGlossary";
+    /// <summary>Override for the web endpoint, for mirrors or a gateway. Empty means <see cref="GoogleWebOptions.DefaultEndpoint"/>.</summary>
+    public const string Endpoint = "translation.endpoint";
+
     public const string Route = "translation.route";
-}
-
-/// <summary>
-/// How machine translation reaches Google. Both engines fill the same translation memory as drafts; they differ in
-/// what they need to run and in how strictly terms are enforced.
-/// </summary>
-public enum TranslationEngine
-{
-    /// <summary>
-    /// Cloud Translation v3. Needs a service account key and a project, and can enforce the term base as a glossary,
-    /// so term translations come back exactly as written. Has a quota and an SLA.
-    /// </summary>
-    Cloud,
-
-    /// <summary>
-    /// The free channel translate.google.com's own page uses. No credentials at all, but no glossary either: terms
-    /// marked 不要翻译 stay protected, other terms rely on the post-translation term check.
-    /// </summary>
-    Web,
 }
 
 /// <summary>Translation memory, machine translation of manuals, review workbooks and Google settings.</summary>
 public sealed class TranslationService(DataContextFactory factory, SettingsService settings)
 {
+    private readonly object _indexLock = new();
+    private readonly Dictionary<string, SimilarSentences> _suggestionIndexes = new(StringComparer.Ordinal);
+    private int _indexGeneration;
+
     public ITranslationLookup Lookup(string language)
     {
         using var db = factory.Create();
@@ -84,8 +62,7 @@ public sealed class TranslationService(DataContextFactory factory, SettingsServi
         var missing = ManualLanguages.Targets.Where(l => rows.Any(r => r.Translations[l] is null)).ToList();
         if (missing.Count == 0)
             return rows;
-        var memory = db.Translations.AsNoTracking().Where(t => missing.Contains(t.Language)).ToList().ToLookup(t => t.Language);
-        var indexes = missing.ToDictionary(l => l, l => new SimilarSentences(memory[l]));
+        var indexes = missing.ToDictionary(l => l, l => SuggestionIndex(db, l));
         return rows.Select(row =>
         {
             var suggestions = new Dictionary<string, TranslationSuggestion>();
@@ -96,11 +73,49 @@ public sealed class TranslationService(DataContextFactory factory, SettingsServi
         }).ToList();
     }
 
+    /// <summary>
+    /// Similarity index over one language's memory. Building it means reading every translation of that language, so it
+    /// is cached until something writes; otherwise every refresh of the workbench rebuilds it for all three languages.
+    /// </summary>
+    private SimilarSentences SuggestionIndex(ManualStudioDbContext db, string language)
+    {
+        int generation;
+        lock (_indexLock)
+        {
+            if (_suggestionIndexes.TryGetValue(language, out var cached))
+                return cached;
+            generation = _indexGeneration;
+        }
+        var index = new SimilarSentences(db.Translations.AsNoTracking().Where(t => t.Language == language).ToList());
+        lock (_indexLock)
+        {
+            // A write may have happened while this index was built; caching it then would serve stale suggestions.
+            if (generation != _indexGeneration)
+                return index;
+            _suggestionIndexes[language] = index;
+            return index;
+        }
+    }
+
+    /// <summary>
+    /// Every translation write goes through this service, so clearing here covers the workbench, review imports and batch
+    /// runs. A failed batch may still have written some sentences, which is why the batch path clears in a finally.
+    /// </summary>
+    private void ForgetSuggestionIndexes()
+    {
+        lock (_indexLock)
+        {
+            _indexGeneration++;
+            _suggestionIndexes.Clear();
+        }
+    }
+
     /// <summary>Stores a translation; empty text removes it.</summary>
     public void Save(string source, string language, string text, TranslationStatus status, string origin, string? author)
     {
         using var db = factory.Create();
         new DbTranslationMemory(db, author).Put(source, language, text, status, origin);
+        ForgetSuggestionIndexes();
     }
 
     public void SetStatus(IEnumerable<string> sources, string language, TranslationStatus status, string? author)
@@ -114,6 +129,7 @@ public sealed class TranslationService(DataContextFactory factory, SettingsServi
             entry.UpdatedBy = author;
         }
         db.SaveChanges();
+        ForgetSuggestionIndexes();
     }
 
     public async Task<BatchResult> TranslateMissingAsync(Manual manual, IReadOnlyList<string> languages, TranslationRoute route,
@@ -123,10 +139,18 @@ public sealed class TranslationService(DataContextFactory factory, SettingsServi
         using var db = factory.Create();
         var terms = db.Terms.AsNoTracking().ToList();
         var translator = new BatchTranslator(provider, new DbTranslationMemory(db, author), terms);
-        return await translator.TranslateMissingAsync(sources, languages, route, progress, cancellationToken);
+        try
+        {
+            return await translator.TranslateMissingAsync(sources, languages, route, progress, cancellationToken);
+        }
+        finally
+        {
+            // A failed run may still have stored the sentences it had already translated.
+            ForgetSuggestionIndexes();
+        }
     }
 
-    /// <summary>Runs batch translation with the engine the settings point at, and disposes it afterwards.</summary>
+    /// <summary>Runs batch translation with the provider built from the web settings, and disposes it afterwards.</summary>
     public async Task<BatchResult> TranslateMissingAsync(Manual manual, IReadOnlyList<string> languages, TranslationRoute route,
         string? author, IProgress<TranslationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
@@ -186,80 +210,36 @@ public sealed class TranslationService(DataContextFactory factory, SettingsServi
                 updated++;
             reviewed++;
         }
+        ForgetSuggestionIndexes();
         return new ReviewImportResult(language, updated, reviewed, skipped);
     }
-
-    public GoogleTranslationOptions GoogleOptions() => new()
-    {
-        CredentialsPath = settings.Get(TranslationSettingKeys.Credentials) ?? "",
-        ProjectId = settings.Get(TranslationSettingKeys.Project) ?? "",
-        Location = settings.Get(TranslationSettingKeys.Location) is { Length: > 0 } location ? location : "us-central1",
-        Bucket = settings.Get(TranslationSettingKeys.Bucket) ?? "",
-        GlossaryId = settings.Get(TranslationSettingKeys.Glossary) is { Length: > 0 } glossary ? glossary : "manualstudio-terms",
-        Model = settings.Get(TranslationSettingKeys.Model) is { Length: > 0 } model ? model : "general/nmt",
-        UseGlossary = settings.Get(TranslationSettingKeys.UseGlossary) == "true",
-    };
 
     public GoogleWebOptions WebOptions() => new()
     {
         Proxy = settings.Get(TranslationSettingKeys.Proxy)?.Trim() ?? "",
+        Endpoint = settings.Get(TranslationSettingKeys.Endpoint) is { Length: > 0 } endpoint
+            ? endpoint.Trim()
+            : GoogleWebOptions.DefaultEndpoint,
     };
 
     /// <summary>
-    /// The configured engine. Never configured means the free web channel, because that is the one that runs without
-    /// a Cloud project; Cloud still wins once a user selects it.
+    /// What the web channel still needs before it can run; null when it can run. An empty proxy is not a problem: it
+    /// means "use the Windows system proxy, then go direct".
     /// </summary>
-    public TranslationEngine Engine() =>
-        settings.Get(TranslationSettingKeys.Engine) == nameof(TranslationEngine.Cloud) ? TranslationEngine.Cloud : TranslationEngine.Web;
+    public string? ProviderProblem() => WebOptions().Problem;
 
-    /// <summary>What the selected engine still needs before it can run; null when it can run.</summary>
-    public string? ProviderProblem() => Engine() switch
-    {
-        TranslationEngine.Web => WebOptions().Problem,
-        _ => GoogleOptions().Problem,
-    };
+    /// <summary>Builds the web provider, so the workbench, the settings test and batch runs agree.</summary>
+    public GoogleWebTranslationProvider CreateProvider() => new(WebOptions());
 
-    /// <summary>Builds the provider the settings point at, so the workbench, the settings test and batch runs agree.</summary>
-    public ITranslationProvider CreateProvider() => Engine() switch
-    {
-        TranslationEngine.Web => new GoogleWebTranslationProvider(WebOptions()),
-        _ => new GoogleTranslationProvider(GoogleOptions()),
-    };
-
-    /// <summary>Translates one short sentence with the selected engine; used by the settings page.</summary>
+    /// <summary>Translates one short sentence; used by the settings page.</summary>
     public async Task<string> TestProviderAsync(CancellationToken cancellationToken = default)
     {
-        var provider = CreateProvider();
-        try
-        {
-            return provider switch
-            {
-                GoogleWebTranslationProvider web => await web.TestAsync(cancellationToken),
-                GoogleTranslationProvider cloud => await cloud.TestAsync(cancellationToken),
-                _ => throw new InvalidOperationException("未知的翻译引擎。"),
-            };
-        }
-        finally
-        {
-            (provider as IDisposable)?.Dispose();
-        }
+        using var provider = CreateProvider();
+        return await provider.TestAsync(cancellationToken);
     }
 
     public TranslationRoute Route() =>
         settings.Get(TranslationSettingKeys.Route) == nameof(TranslationRoute.EnglishPivot) ? TranslationRoute.EnglishPivot : TranslationRoute.Direct;
-
-    /// <summary>Uploads the term base to Google as a glossary and switches glossary use on.</summary>
-    public async Task<long> SyncGlossaryAsync(CancellationToken cancellationToken = default)
-    {
-        using var db = factory.Create();
-        var csv = TermTools.GlossaryCsv(db.Terms.AsNoTracking().ToList());
-        // Google glossaries cannot be edited in place: the old one is deleted before the new one is created. If creation
-        // fails, the terms must not stay "on" — every later translation would fail with a missing glossary.
-        settings.Set(TranslationSettingKeys.UseGlossary, "false");
-        var entries = await new GoogleTranslationProvider(GoogleOptions()).SyncGlossaryAsync(csv, cancellationToken);
-        settings.Set(TranslationSettingKeys.UseGlossary, "true");
-        return entries;
-    }
 
     /// <summary>Glossary appendix rows: terms that occur in the manual's source text and have something to show in the language.</summary>
     public static List<GlossaryRow> Glossary(IEnumerable<string> sourceTexts, IEnumerable<Term> terms, string language)
@@ -293,24 +273,39 @@ public sealed class TranslationService(DataContextFactory factory, SettingsServi
 }
 
 /// <summary><see cref="ITranslationMemory"/> over one database context; every write is saved immediately.</summary>
-internal sealed class DbTranslationMemory(ManualStudioDbContext db, string? author) : ITranslationMemory
+internal sealed class DbTranslationMemory(ManualStudioDbContext db, string? author) : ITranslationMemory, IBatchTranslationMemory
 {
-    public TranslationEntry? Get(string source, string language)
+    public TranslationEntry? Get(string source, string language) => Find(source, language);
+
+    /// <summary>Prefers an entity already added in this context, so an unsaved write is not duplicated by a query.</summary>
+    private TranslationEntry? Find(string source, string language)
     {
         var hash = TranslationEntry.HashOf(source);
-        return db.Translations.FirstOrDefault(t => t.SourceHash == hash && t.Language == language);
+        return db.Translations.Local.FirstOrDefault(t => t.SourceHash == hash && t.Language == language)
+            ?? db.Translations.FirstOrDefault(t => t.SourceHash == hash && t.Language == language);
     }
 
     public void Put(string source, string language, string text, TranslationStatus status, string origin)
     {
-        var entry = Get(source, language);
+        Apply(source, language, text, status, origin);
+        db.SaveChanges();
+    }
+
+    /// <summary>One commit for a whole request, instead of one per sentence.</summary>
+    public void PutMany(IReadOnlyList<(string Source, string Language, string Text, TranslationStatus Status, string Origin)> entries)
+    {
+        foreach (var (source, language, text, status, origin) in entries)
+            Apply(source, language, text, status, origin);
+        db.SaveChanges();
+    }
+
+    private void Apply(string source, string language, string text, TranslationStatus status, string origin)
+    {
+        var entry = Find(source, language);
         if (string.IsNullOrWhiteSpace(text))
         {
             if (entry is not null)
-            {
                 db.Translations.Remove(entry);
-                db.SaveChanges();
-            }
             return;
         }
         if (entry is null)
@@ -323,6 +318,5 @@ internal sealed class DbTranslationMemory(ManualStudioDbContext db, string? auth
         entry.Origin = origin;
         entry.UpdatedAt = DateTime.Now;
         entry.UpdatedBy = author;
-        db.SaveChanges();
     }
 }

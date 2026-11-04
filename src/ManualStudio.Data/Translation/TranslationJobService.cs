@@ -37,8 +37,8 @@ public sealed record TranslationJobSummary(
 }
 
 /// <summary>
-/// Runs one translation job for a whole manual: one call, one glossary, one output document. The job is only stored with an
-/// output when every segment is translated, every placeholder survives, and the safety report does not block it.
+/// Runs one translation job for a whole manual: one call, one output document. The job is only stored with an output when
+/// every segment is translated, every placeholder survives, and the safety report does not block it.
 /// </summary>
 public sealed class TranslationJobService(DataContextFactory factory, ManualService manuals,
     TranslationService translation, ITranslationRunner runner, ITranslationSafetyChecker safety)
@@ -69,7 +69,7 @@ public sealed class TranslationJobService(DataContextFactory factory, ManualServ
             return CommandResult<TranslationJobResult>.Rejected(AutomationErrorCodes.SourceInvalid,
                 "手册没有可翻译的文字。");
 
-        // Notes carry advisory information (e.g. glossary conflicts); they never gate the delivery decision.
+        // Notes carry advisory information (e.g. term conflicts); they never gate the delivery decision.
         var notes = new List<string>();
         var run = await runner.TranslateAsync(manual, targets, actor.DisplayName, progress, ct);
         if (!run.IsSuccess)
@@ -100,7 +100,7 @@ public sealed class TranslationJobService(DataContextFactory factory, ManualServ
             }
         }
 
-        // Glossary advice: a translation that ignores a term the source contains is a note for the reviewer, not a blocker.
+        // Term advice: a translation that ignores a term the source contains is a note for the reviewer, not a blocker.
         using (var check = factory.Create())
         {
             var terms = check.Terms.AsNoTracking().ToList();

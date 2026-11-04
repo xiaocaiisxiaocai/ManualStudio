@@ -59,6 +59,19 @@ public sealed class LabelService(DataContextFactory factory)
         return new LabelLookup(matcher.FindExact(label, lineage), matcher.FindSimilar(label, lineage));
     }
 
+    /// <summary>
+    /// Looks up many labels with one matcher. Collecting a screen's labels one by one rebuilt the whole library and the
+    /// active release for every element; this keeps the same matcher for the whole batch.
+    /// </summary>
+    public IReadOnlyDictionary<string, LabelLookup> LookupMany(IEnumerable<string> labels, MachineLineage? lineage)
+    {
+        var matcher = Matcher();
+        return labels.Distinct(StringComparer.Ordinal).ToDictionary(
+            label => label,
+            label => new LabelLookup(matcher.FindExact(label, lineage), matcher.FindSimilar(label, lineage)),
+            StringComparer.Ordinal);
+    }
+
     private static LabelMatcher ReleaseMatcher(ManualStudioDbContext db, Guid active)
     {
         var rows = (from link in db.KnowledgeReleaseEntries.AsNoTracking()
@@ -135,6 +148,14 @@ public sealed class LabelService(DataContextFactory factory)
         return null;
     }
 
+    /// <summary>
+    /// True when the compatibility row is a projection of a published knowledge release. Those rows must be edited
+    /// through the knowledge catalog; writing them here would either be overwritten by the next release or silently
+    /// diverge from the versioned authority.
+    /// </summary>
+    public static bool IsProjected(LabelEntry entry) =>
+        entry.Notes?.StartsWith(KnowledgeReleaseService.ProjectionNotePrefix, StringComparison.Ordinal) == true;
+
     /// <summary>Adds or updates an entry; a changed description keeps the previous one in the history.</summary>
     public LabelEntry Save(LabelEntry edited, string? author)
     {
@@ -143,6 +164,9 @@ public sealed class LabelService(DataContextFactory factory)
         using var db = factory.Create();
         var entry = edited.Id == 0 ? new LabelEntry() : db.LabelEntries.Find(edited.Id)
             ?? throw new InvalidOperationException("释义条目已被删除。");
+        if (entry.Id != 0 && IsProjected(entry))
+            throw new InvalidOperationException(
+                "该释义条目由知识发布维护，不能在旧释义库中直接修改；请在「知识源 / 统一审核」中修改并发布新版本。");
         if (entry.Id != 0 && entry.Description != edited.Description && entry.Description.Length > 0)
             entry.History = [.. entry.History, new LabelHistory(entry.UpdatedAt, entry.UpdatedBy, entry.Description)];
         entry.Label = edited.Label.Trim();

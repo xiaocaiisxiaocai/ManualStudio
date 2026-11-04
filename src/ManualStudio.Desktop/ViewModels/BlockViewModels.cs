@@ -554,9 +554,21 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
             return;
         int added = 0, skipped = 0;
         var pending = Elements.Count(e => InlineText.HasPendingMarker(e.Description));
-        foreach (var element in Elements.Where(e => e.Label.Trim().Length > 0 && e.Description.Trim().Length > 0 && !InlineText.HasPendingMarker(e.Description)))
+        var candidates = Elements
+            .Where(e => e.Label.Trim().Length > 0 && e.Description.Trim().Length > 0 && !InlineText.HasPendingMarker(e.Description))
+            .ToList();
+        // One matcher for the whole screen instead of one full library/release load per element.
+        var lookups = services.Labels.LookupMany(candidates.Select(e => e.Label.Trim()), Owner.Lineage);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var element in candidates)
         {
-            var lookup = services.Labels.Lookup(element.Label, Owner.Lineage);
+            var label = element.Label.Trim();
+            if (!seen.Add(label))
+            {
+                skipped++;
+                continue;
+            }
+            var lookup = lookups[label];
             if (lookup.Exact is not null || lookup.Similar.Count > 0)
             {
                 skipped++;
@@ -564,7 +576,7 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
             }
             services.Labels.Save(new LabelEntry
             {
-                Label = element.Label.Trim(),
+                Label = label,
                 LabelEn = string.IsNullOrWhiteSpace(element.LabelEn) ? null : element.LabelEn,
                 Kind = (ElementKind)element.Kind.Value,
                 Description = LabelMatcher.Generalize(element.Description.Trim(), element.Group),

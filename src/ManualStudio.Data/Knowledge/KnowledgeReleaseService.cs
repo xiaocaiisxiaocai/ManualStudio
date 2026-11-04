@@ -599,7 +599,7 @@ public sealed class KnowledgeReleaseService(DataContextFactory factory, Workflow
         entry.Notes = ProjectionNotePrefix + marker;
     }
 
-    private const string ProjectionNotePrefix = "知识发布投影 ";
+    internal const string ProjectionNotePrefix = "知识发布投影 ";
 
     /// <summary>
     /// The compatibility table holds one row per label and scope, so only one applicability can be projected. A generic

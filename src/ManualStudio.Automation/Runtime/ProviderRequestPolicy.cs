@@ -28,9 +28,14 @@ public static class ProviderRequestPolicy
         return new ProviderRetryDecision(true, TimeSpan.FromSeconds(seconds), ErrorCode(kind), Message(kind));
     }
 
-    public static ProviderRetryDecision ClassifyException(Exception exception, int attemptNo)
+    /// <param name="callerCancelled">
+    /// True when the caller's token was cancelled. A <see cref="TaskCanceledException"/> from an HTTP timeout is not a
+    /// user cancellation and should be retried as a transient failure instead of ending the run.
+    /// </param>
+    public static ProviderRetryDecision ClassifyException(Exception exception, int attemptNo, bool callerCancelled = true)
     {
-        if (exception is OperationCanceledException) return Classify(ProviderFailureKind.Cancelled, attemptNo);
+        if (exception is OperationCanceledException)
+            return Classify(callerCancelled ? ProviderFailureKind.Cancelled : ProviderFailureKind.Transient, attemptNo);
         if (exception is UnauthorizedAccessException) return Classify(ProviderFailureKind.Authentication, attemptNo);
         if (exception is HttpRequestException http)
         {

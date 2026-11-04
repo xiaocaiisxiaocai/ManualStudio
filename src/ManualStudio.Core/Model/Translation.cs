@@ -45,8 +45,9 @@ public static class ManualLanguages
 }
 
 /// <summary>
-/// A term with its fixed translation and explanation in every language (术语库). Translations are enforced through the
-/// Google glossary and checked after translation; terms used in a manual are listed in its glossary appendix.
+/// A term with its fixed translation and explanation in every language (术语库). The machine translation channel cannot
+/// enforce them, so a translation that ignores a fixed term is reported by the post-translation check; terms used in a
+/// manual are listed in its glossary appendix.
 /// </summary>
 public class Term
 {

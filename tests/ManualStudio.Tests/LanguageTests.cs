@@ -13,6 +13,8 @@ public class LanguageTests
     [InlineData("驱动系统的带轮、丝杆", "驅動系統的皮帶輪、螺桿")]
     [InlineData("驱动系统的皮带轮", "驅動系統的皮帶輪")]
     [InlineData("信号灯亮", "訊號燈亮")]
+    [InlineData("按「启动」键，屏幕亮", "按「启动」鍵，螢幕亮")]
+    [InlineData("說明「设置」与接口", "說明「设置」與介面")]
     public void ToTaiwan_uses_character_conversion_and_manual_terms(string simplified, string expected) =>
         Assert.Equal(expected, ChineseConverter.Shared.ToTaiwan(simplified));
 
@@ -20,8 +22,10 @@ public class LanguageTests
     public void ToTraditional_keeps_wording()
     {
         Assert.Equal("人機接口", ChineseConverter.Shared.ToTraditional("人机接口"));
+        Assert.Equal("「设备」狀態", ChineseConverter.Shared.ToTraditional("「设备」状态"));
         Assert.Equal(["备", "状"], ChineseConverter.Shared.SimplifiedCharacters("設备状態").Select(c => c.ToString()));
         Assert.Empty(ChineseConverter.Shared.SimplifiedCharacters("避免訊號干擾"));
+        Assert.Empty(ChineseConverter.Shared.SimplifiedCharacters("按「启动」鍵"));
     }
 
     [Theory]

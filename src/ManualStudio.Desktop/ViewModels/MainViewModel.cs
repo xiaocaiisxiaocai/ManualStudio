@@ -20,7 +20,6 @@ public sealed partial class MainViewModel : ViewModelBase
         Manuals = new ManualListViewModel(services, this);
         Machines = new MachinesViewModel(services);
         Library = new LibraryViewModel(services);
-        Labels = new LabelsViewModel(services);
         Terms = new TermsViewModel(services);
         Translation = new TranslationViewModel(services);
         Hmi = new HmiCaptureViewModel(services);
@@ -36,7 +35,6 @@ public sealed partial class MainViewModel : ViewModelBase
     public ManualListViewModel Manuals { get; }
     public MachinesViewModel Machines { get; }
     public LibraryViewModel Library { get; }
-    public LabelsViewModel Labels { get; }
     public TermsViewModel Terms { get; }
     public TranslationViewModel Translation { get; }
     public HmiCaptureViewModel Hmi { get; }
@@ -46,7 +44,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public KnowledgeSourceViewModel Knowledge { get; }
     public ReviewQueueViewModel ReviewQueue { get; }
     public IReadOnlyList<string> Pages { get; } =
-        ["手册", "机型", "模块库", "释义库", "术语库", "翻译", "人机画面", "设置", "制册任务", "统一审核", "知识源", "待确认"];
+        ["手册", "机型", "模块库", "术语库", "翻译", "人机画面", "设置", "制册任务", "统一审核", "知识源", "待确认"];
     public string DataFolder => _services.Paths.Root;
 
     [ObservableProperty]
@@ -58,7 +56,49 @@ public sealed partial class MainViewModel : ViewModelBase
     partial void OnPageIndexChanged(int oldValue, int newValue)
     {
         if (!_navigating)
-            _ = NavigateAsync(oldValue, newValue);
+            _ = NavigateSafeAsync(oldValue, newValue);
+    }
+
+    /// <summary>
+    /// Navigation runs from a property change, so it cannot await. A failure must not leave the sidebar highlighting a page
+    /// that is not on screen, and must not disappear as an unobserved task.
+    /// </summary>
+    /// <summary>
+    /// Clicking the sidebar item that is already selected returns from a detail view (workbench, reference import) and
+    /// refreshes the page otherwise. Unsaved edits still go through the shared prompt.
+    /// </summary>
+    public async Task ReopenCurrentPageAsync()
+    {
+        try
+        {
+            if (CurrentPage is IUnsavedWork work
+                && !await PendingEdits.ResolveAsync(_services.Dialogs, work, "离开此页面前，要保存当前修改吗？"))
+                return;
+            if (PageIndex == 0 && CurrentPage is not ManualListViewModel)
+            {
+                Manuals.Activate();
+                CurrentPage = Manuals;
+                return;
+            }
+            (CurrentPage as IActivatable)?.Activate();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+        }
+    }
+
+    private async Task NavigateSafeAsync(int oldIndex, int newIndex)
+    {
+        try
+        {
+            await NavigateAsync(oldIndex, newIndex);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            SetIndexSilently(oldIndex);
+        }
     }
 
     private async Task NavigateAsync(int oldIndex, int newIndex)
@@ -74,15 +114,14 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             1 => Machines,
             2 => Library,
-            3 => Labels,
-            4 => Terms,
-            5 => Translation,
-            6 => Hmi,
-            7 => Settings,
-            8 => Automation,
-            9 => ReviewPage,
-            10 => Knowledge,
-            11 => ReviewQueue,
+            3 => Terms,
+            4 => Translation,
+            5 => Hmi,
+            6 => Settings,
+            7 => Automation,
+            8 => ReviewPage,
+            9 => Knowledge,
+            10 => ReviewQueue,
             _ => Manuals,
         };
         (page as IActivatable)?.Activate();
@@ -112,21 +151,21 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void OpenReview(Guid packageId)
     {
-        SetIndexSilently(9);
+        SetIndexSilently(8);
         CurrentPage = ReviewPage;
         _ = ReviewPage.LoadAsync(packageId);
     }
 
     public void OpenAutomation()
     {
-        SetIndexSilently(8);
+        SetIndexSilently(7);
         Automation.Activate();
         CurrentPage = Automation;
     }
 
     public void OpenKnowledge()
     {
-        SetIndexSilently(10);
+        SetIndexSilently(9);
         Knowledge.Activate();
         CurrentPage = Knowledge;
     }

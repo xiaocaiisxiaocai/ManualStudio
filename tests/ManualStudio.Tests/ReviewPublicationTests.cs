@@ -86,6 +86,11 @@ public sealed class ReviewPublicationTests : IDisposable
         Assert.True(approved.IsSuccess, approved.Message);
         Assert.Equal(PublicationAttemptStatus.Completed, approved.Value!.Attempt.Status);
 
+        var latest = await _review.GetLatestPublicationAttemptAsync(current.Id);
+        Assert.True(latest.IsSuccess, latest.Message);
+        Assert.Equal(approved.Value.Attempt.Id, latest.Value!.Id);
+        Assert.Equal(PublicationAttemptStatus.Completed, latest.Value.Status);
+
         var finalPath = Path.Combine(_output.AuthorizedPath,
             approved.Value.Attempt.Artifacts.Single().FinalRelativePath.Replace('/', Path.DirectorySeparatorChar));
         Assert.True(File.Exists(finalPath));

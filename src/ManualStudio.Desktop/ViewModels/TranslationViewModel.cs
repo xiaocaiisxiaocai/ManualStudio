@@ -122,10 +122,14 @@ public sealed class SegmentRowViewModel(SegmentRow row, IReadOnlyList<Term> term
 /// </summary>
 public sealed partial class TranslationViewModel(AppServices services) : ViewModelBase, IActivatable, IUnsavedWork
 {
+    private const string ProxyHint =
+        "\n请到「设置」页填写代理地址（如 http://127.0.0.1:7890）；留空则使用 Windows 系统代理。国内网络通常需要代理。";
+
     private List<SegmentRowViewModel> _all = [];
     private bool _suppressManualChange;
     private int? _loadedManualId;
     private int _switchVersion;
+    private CancellationTokenSource? _cancel;
 
     public ObservableCollection<ManualSummary> Manuals { get; } = [];
     public ObservableCollection<SegmentRowViewModel> Rows { get; } = [];
@@ -148,6 +152,7 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
     [ObservableProperty] public partial string Summary { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
     [ObservableProperty] public partial bool IsBusy { get; set; }
+    [ObservableProperty] public partial bool CanCancel { get; set; }
 
     public void Activate()
     {
@@ -167,7 +172,7 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
         }
         Reload();
         var route = services.Translation.Route() == TranslationRoute.EnglishPivot ? "先译英文，再由英文译泰文、越南文" : "中文直接译成各语言";
-        Status = services.Translation.GoogleOptions().Problem is { } problem
+        Status = services.Translation.ProviderProblem() is { } problem
             ? $"Google 翻译尚未设置：{problem}（可在「设置」页填写；未设置时仍可手动翻译或用 Excel 审核表）"
             : $"翻译路线：{route}。";
     }
@@ -353,11 +358,11 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
     [RelayCommand]
     private async Task TranslateDocument()
     {
+        if (IsBusy)
+            return;
         if (services.Translation.ProviderProblem() is { } problem)
         {
-            var hint = services.Translation.Engine() == TranslationEngine.Web
-                ? "\n请到「设置」页填写代理地址（如 http://127.0.0.1:7890）。国内网络直连不了 Google，必须有代理。"
-                : "\n请到「设置」页填写服务账号密钥与项目 ID，或把翻译引擎换成「免费网页通道」。";
+            var hint = ProxyHint;
             await services.Dialogs.ShowMessageAsync("翻译引擎尚未就绪", problem + hint);
             return;
         }
@@ -368,9 +373,7 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
 
         var prompt = $"把选中的 {files.Count} 份 Word 整份翻译成哪种语言？\n"
             + "按段落替换文字：样式、表格、图片、页眉页脚都保留。"
-            + (services.Translation.Engine() == TranslationEngine.Web
-                ? "\n注意：网页通道无法套用术语表；几百句的手册要跑几分钟到十几分钟。"
-                : "");
+            + "\n注意：网页通道无法套用术语表；几百句的手册要跑几分钟到十几分钟。";
         if (await services.Dialogs.AskAsync("整份 Word 翻译", null, "", prompt, LanguageChoices(false)) is not { } answer)
             return;
         var language = (string)answer.Choice!;
@@ -381,6 +384,9 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
             return;
 
         IsBusy = true;
+        using var cancel = new CancellationTokenSource();
+        _cancel = cancel;
+        CanCancel = true;
         var done = new List<string>();
         try
         {
@@ -395,10 +401,11 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
                     var progress = new Progress<TranslationProgress>(p =>
                         Status = $"{name}：正在翻译 {p.Done}/{p.Total} 句…");
                     Status = $"{name}：读取中…";
-                    var result = await translator.TranslateAsync(file, language, output, progress);
+                    var result = await translator.TranslateAsync(file, language, output, progress, cancel.Token);
                     done.Add(Path.GetFileName(result.OutputPath));
+                    var termNote = result.TermMismatches > 0 ? $"，术语不一致 {result.TermMismatches} 句" : "";
                     Status = $"{name}：完成，替换 {result.Paragraphs} 段（{result.Sentences} 句，"
-                        + $"跳过 {result.Skipped} 段）→ {Path.GetFileName(result.OutputPath)}";
+                        + $"跳过 {result.Skipped} 段{termNote}）→ {Path.GetFileName(result.OutputPath)}";
                 }
             }
             finally
@@ -409,6 +416,15 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
             Status = $"整份翻译完成：{done.Count} 份（{string.Join("、", done)}），已放在 {folder}。";
             services.Dialogs.OpenWithShell(folder);
         }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            Status = "整份翻译已停止（目标文件未改动，已完成的文件保留）。";
+        }
+        catch (OperationCanceledException ex)
+        {
+            UiLog.Failure(ex);
+            Status = "整份翻译请求超时（目标文件未改动）。请检查代理是否可用。";
+        }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
             or HttpRequestException or DocumentFormat.OpenXml.Packaging.OpenXmlPackageException)
         {
@@ -417,44 +433,57 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
         }
         finally
         {
-            IsBusy = false;
+            if (ReferenceEquals(_cancel, cancel))
+            {
+                _cancel = null;
+                CanCancel = false;
+                IsBusy = false;
+            }
         }
     }
+
+    /// <summary>Stops the running machine translation or whole-document translation.</summary>
+    [RelayCommand]
+    private void Cancel() => _cancel?.Cancel();
 
     [RelayCommand]
     private async Task MachineTranslate()
     {
+        if (IsBusy)
+            return;
         if (SelectedManual is null || services.Manuals.Load(SelectedManual.Id) is not { } manual)
             return;
-        var engine = services.Translation.Engine();
         if (services.Translation.ProviderProblem() is { } problem)
         {
-            var hint = engine == TranslationEngine.Web
-                ? "\n请到「设置」页填写代理地址（如 http://127.0.0.1:7890）。国内网络直连不了 Google，必须有代理。"
-                : "\n请到「设置」页填写服务账号密钥与项目 ID，或把翻译引擎换成「免费网页通道」。";
-            await services.Dialogs.ShowMessageAsync(
-                engine == TranslationEngine.Web ? "免费网页通道尚未就绪" : "Cloud Translation 尚未设置", problem + hint);
+            var hint = ProxyHint;
+            await services.Dialogs.ShowMessageAsync("免费网页通道尚未就绪", problem + hint);
             return;
         }
         if (!await SaveFirstAsync())
             return;
-        var route = services.Translation.Route();        var options = services.Translation.GoogleOptions();
-        var missing = ManualLanguages.Targets.ToDictionary(l => l, l => _all.Count(r => r.Cells.First(c => c.Language == l).IsMissing));
+        var route = services.Translation.Route();
+        // Counted per distinct source text, matching the job's own accounting: one sentence may appear in several chapters.
+        var missing = ManualLanguages.Targets.ToDictionary(l => l, l => _all
+            .Where(r => r.Cells.First(c => c.Language == l).IsMissing)
+            .Select(r => r.Source)
+            .Distinct(StringComparer.Ordinal)
+            .Count());
         var prompt = $"只翻译还没有译文的句子（已有的草稿和已审核译文不会被覆盖）。未翻译：{string.Join("，", missing.Select(m => $"{ManualLanguages.NameOf(m.Key)} {m.Value} 句"))}。"
             + (route == TranslationRoute.EnglishPivot ? "\n路线：先译英文，泰文、越南文由英文译出。" : "\n路线：中文直接翻译。")
-            + (engine == TranslationEngine.Web
-                ? "\n引擎：免费网页通道（不需要密钥；无法套用术语表，术语一致性靠翻译后的术语检查）"
-                : options.UseGlossary ? "" : "\n提示：尚未同步术语表，术语不会被强制使用（可在「术语库」页同步）。");
+            + "\n引擎：免费网页通道（不需要密钥；无法套用术语表，术语一致性靠翻译后的术语检查）";
         if (await services.Dialogs.AskAsync("机器翻译（Google）", null, "", prompt, LanguageChoices(true)) is not { } answer)
             return;
 
         IsBusy = true;
+        using var cancel = new CancellationTokenSource();
+        _cancel = cancel;
+        CanCancel = true;
         try
         {
             var progress = new Progress<TranslationProgress>(p => Status = $"正在翻译 {ManualLanguages.NameOf(p.Language)}：{p.Done}/{p.Total}");
             // One submit = one job = one output: completeness, placeholders and the safety report are checked together, and
             // a blocked job stores no deliverable at all.
-            var job = await services.TranslationJobs.RunAsync(manual.Id, Languages(answer.Choice), Human(), progress);
+            var job = await services.TranslationJobs.RunAsync(manual.Id, Languages(answer.Choice), Human(), progress, cancel.Token);
             Reload();
             if (!job.IsSuccess)
             {
@@ -472,35 +501,82 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
                 _ => $"翻译未完成，未产生交付文件：{string.Join("；", result.Reasons.Take(3))}" + notes,
             };
         }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            Status = "已停止机器翻译（已完成的句子已保存，未生成交付文件）。";
+            SafeReload();
+        }
+        catch (OperationCanceledException ex)
+        {
+            UiLog.Failure(ex);
+            Status = "翻译请求超时（未生成交付文件）。请检查代理是否可用。";
+            SafeReload();
+        }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException)
         {
             UiLog.Failure(ex);
             Status = "翻译失败：" + ex.Message;
-            Reload();
+            SafeReload();
         }
         finally
         {
-            IsBusy = false;
+            if (ReferenceEquals(_cancel, cancel))
+            {
+                _cancel = null;
+                CanCancel = false;
+                IsBusy = false;
+            }
+        }
+    }
+
+    /// <summary>A reload after an error must not turn the original failure into an unhandled one.</summary>
+    private void SafeReload()
+    {
+        try
+        {
+            Reload();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+        }
+    }
+
+    private static ActorContext Human() => new(ActorKind.Human, Environment.UserName, Environment.UserName);
+
+    /// <summary>Recent jobs of the opened manual; a slower reply for a previous manual never overwrites the current list.</summary>
+    private async Task LoadJobsAsync()
+    {
+        if (SelectedManual is not { } manual)
+        {
+            Jobs.Clear();
+            return;
+        }
+        var manualId = manual.Id;
+        try
+        {
+            var jobs = await services.TranslationJobs.ListAsync(manualId);
+            if (_loadedManualId != manualId)
+                return;
+            Jobs.Clear();
+            foreach (var job in jobs)
+                Jobs.Add(job);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
         }
     }
 
     /// <summary>
     /// Has the model compare translations in the current list with their source: omissions, mistranslations, wrong numbers,
-    /// changed placeholders, unused glossary terms. Findings are shown on the cells; nothing is changed.
+    /// changed placeholders, unused terms. Findings are shown on the cells; nothing is changed.
     /// </summary>
-    private static ActorContext Human() => new(ActorKind.Human, Environment.UserName, Environment.UserName);
-
-    private async Task LoadJobsAsync()
-    {
-        Jobs.Clear();
-        if (SelectedManual is not { } manual) return;
-        foreach (var job in await services.TranslationJobs.ListAsync(manual.Id))
-            Jobs.Add(job);
-    }
-
     [RelayCommand]
     private async Task CheckWithAi()
     {
+        if (IsBusy)
+            return;
         if (services.Ai.Problem is { } problem)
         {
             await services.Dialogs.ShowMessageAsync("尚未设置大模型", problem + "请在「设置」页填写大模型接口。");
@@ -593,6 +669,8 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
     [RelayCommand]
     private async Task Refresh()
     {
+        if (IsBusy)
+            return;
         if (!await SaveFirstAsync())
             return;
         Reload();

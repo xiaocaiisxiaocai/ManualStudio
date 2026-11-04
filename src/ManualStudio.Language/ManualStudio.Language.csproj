@@ -7,7 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="OpenccNetLib" Version="1.7.0" />
+    <PackageReference Include="OpenCCDotNet" Version="1.0.5" />
+    <!-- OpenCCDotNet pulls System.Drawing.Common 4.7.0 transitively; lift it to the patched version. -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.14" />
   </ItemGroup>
 
   <ItemGroup>

@@ -133,6 +133,9 @@ public sealed class AutomationRuntimeTests : IDisposable
         Assert.True(limited.Delay > TimeSpan.Zero);
         Assert.False(ProviderRequestPolicy.Classify(ProviderFailureKind.RateLimited, 3).Retry);
         Assert.False(ProviderRequestPolicy.ClassifyException(new OperationCanceledException(), 1).Retry);
+        // A TaskCanceledException from an HTTP timeout is not a user cancellation: it is retried as transient.
+        Assert.True(ProviderRequestPolicy.ClassifyException(new TaskCanceledException(), 1, callerCancelled: false).Retry);
+        Assert.False(ProviderRequestPolicy.ClassifyException(new TaskCanceledException(), 1, callerCancelled: true).Retry);
     }
 
     [Fact]

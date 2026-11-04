@@ -1,5 +1,6 @@
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Data.Seed;
+using ManualStudio.Data.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -23,6 +24,7 @@ public static class DataBootstrap
             if (pending.Count > 0)
                 log.LogInformation("升级数据库：{Migrations}", string.Join("、", pending));
             db.Database.Migrate();
+            RemoveObsoleteSettings(db, log);
             needsLibrary = !db.Modules.Any();
             partialLibrary = needsLibrary && (db.Series.Any() || db.Machines.Any() || db.Templates.Any()
                 || db.Manuals.Any() || db.ManualNodes.Any() || db.Snapshots.Any());
@@ -49,5 +51,22 @@ public static class DataBootstrap
         if (loaded.Count > 0)
             log.LogInformation("载入内建数据：{Parts}（来自 {Seed}）", string.Join("、", loaded), seedDirectory);
         return needsLibrary;
+    }
+
+    /// <summary>
+    /// Google Cloud Translation v3 was removed, but its settings rows stay in databases upgraded from an older
+    /// version. They are dead configuration and one of them held an absolute service-account path, so they are deleted
+    /// rather than carried along (and exported in diagnostics packages).
+    /// </summary>
+    private static void RemoveObsoleteSettings(ManualStudioDbContext db, ILogger log)
+    {
+        var obsolete = db.Settings
+            .Where(s => s.Key.StartsWith("google.") && s.Key != TranslationSettingKeys.Proxy)
+            .ToList();
+        if (obsolete.Count == 0)
+            return;
+        db.Settings.RemoveRange(obsolete);
+        db.SaveChanges();
+        log.LogInformation("清理已废弃的 Google Cloud 设置：{Keys}", string.Join("、", obsolete.Select(s => s.Key)));
     }
 }

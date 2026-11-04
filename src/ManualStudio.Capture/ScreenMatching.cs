@@ -89,15 +89,17 @@ public static class ScreenMatching
                 matched[capture] = (screen, score);
 
         return captures.Select(c => matched.TryGetValue(c, out var m)
-            ? Diff(c, m.Screen, ignore) with { Similarity = m.Score }
+            ? Diff(c, m.Screen, captureLabels[c], existingLabels[m.Screen]) with { Similarity = m.Score }
             : new ScreenComparison(c, null, 0, [], [])).ToList();
     }
 
     /// <summary>Compares a capture with a chosen manual screen.</summary>
-    public static ScreenComparison Diff(CapturedScreen capture, ExistingScreen screen, IReadOnlyCollection<string> ignore)
+    public static ScreenComparison Diff(CapturedScreen capture, ExistingScreen screen, IReadOnlyCollection<string> ignore) =>
+        Diff(capture, screen, Labels(capture.Texts, ignore), Labels(screen.Block, ignore));
+
+    private static ScreenComparison Diff(CapturedScreen capture, ExistingScreen screen,
+        IReadOnlyList<string> captured, IReadOnlyList<string> known)
     {
-        var captured = Labels(capture.Texts, ignore);
-        var known = Labels(screen.Block, ignore);
         var elements = screen.Block.Elements.Select(e => e.Label.Trim()).Where(l => l.Length > 0).Distinct().ToList();
         var added = captured.Where(t => !known.Any(k => ScreenText.SameLabel(t, k))).ToList();
         var missing = elements.Where(l => !captured.Any(t => ScreenText.SameLabel(t, l))).ToList();
@@ -121,13 +123,28 @@ public static class ScreenMatching
     {
         var used = new HashSet<int>();
         var result = new List<(string, string)>();
+        // Normalize once per side; the old code normalized b[i] again for every a, which is the hot loop of a whole-screen
+        // comparison. The order of comparisons is unchanged, so the pairing stays identical.
+        var aKeys = a.Select(TextMatching.Normalize).ToList();
+        var bKeys = b.Select(TextMatching.Normalize).ToList();
         foreach (var exactOnly in new[] { true, false })
         {
-            foreach (var text in a.Where(t => result.All(r => r.Item1 != t)))
+            for (var ai = 0; ai < a.Count; ai++)
             {
-                var key = TextMatching.Normalize(text);
-                var index = Enumerable.Range(0, b.Count).FirstOrDefault(i => !used.Contains(i)
-                    && (exactOnly ? TextMatching.Normalize(b[i]) == key : ScreenText.SameLabel(text, b[i])), -1);
+                var text = a[ai];
+                if (result.Any(r => r.Item1 == text))
+                    continue;
+                var index = -1;
+                for (var bi = 0; bi < b.Count; bi++)
+                {
+                    if (used.Contains(bi))
+                        continue;
+                    if (exactOnly ? bKeys[bi] == aKeys[ai] : ScreenText.SameLabel(text, b[bi]))
+                    {
+                        index = bi;
+                        break;
+                    }
+                }
                 if (index < 0)
                     continue;
                 used.Add(index);
