@@ -23,6 +23,11 @@ public sealed record SourceDocument(string Name, string Kind, string Text);
 /// <summary>Generated content for review. Never saved automatically.</summary>
 public sealed record DraftResult(IReadOnlyList<Block> Blocks, IReadOnlyList<string> Sources, IReadOnlyList<string> Missing, IReadOnlyList<string> Warnings);
 
+/// <summary>
+/// The model's best evidence-based answer for one 【待確認】 text: the person verifies instead of writing.
+/// </summary>
+public sealed record PendingAnswerSuggestion(string Pending, string Answer, string Basis);
+
 /// <param name="NodeId">Manual node of the section, filled in by the caller when the section title matches.</param>
 public sealed record AiFinding(string Section, string Quote, string Problem, string Suggestion, IssueSeverity Severity, int? NodeId = null);
 

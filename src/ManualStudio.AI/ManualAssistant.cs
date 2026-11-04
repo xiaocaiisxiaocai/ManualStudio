@@ -64,6 +64,32 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         return Finish(blocks, json.Strings("sources"), json.Strings("missing"), warnings);
     }
 
+    /// <summary>
+    /// Best-guess answers for 【待確認】 texts, each with its basis: the person verifies the suggestion instead of
+    /// writing from scratch. Unsupported items must return 「無依據」 so they stay with the person.
+    /// </summary>
+    public async Task<IReadOnlyList<PendingAnswerSuggestion>> SuggestPendingAnswersAsync(MachineContext machine,
+        IReadOnlyList<SourceDocument> documents, IReadOnlyList<string> pendingTexts, CancellationToken cancellationToken = default)
+    {
+        if (pendingTexts.Count == 0) return [];
+        var prompt = new StringBuilder(Materials(machine, documents));
+        prompt.Append("\n## 待確認原文\n").Append(Material("pending-texts", string.Join("\n---\n", pendingTexts)));
+        prompt.Append("""
+
+            ## 任務
+            逐條對照上述資料，為每條待確認原文給出最可能、可由資料驗證的說明（answer）與依據（basis，指明文件與段落）。
+            資料無法支持的項目，answer 固定填「無依據，需人工補充」，basis 說明缺少什麼。不要編造。
+
+            ## 輸出格式
+            {"answers":[{"pending":"原句或其片段","answer":"…","basis":"…"}]}
+            """);
+        var json = await AskJsonAsync("待確認建议", prompt.ToString(), cancellationToken);
+        return json.Items("answers")
+            .Select(a => new PendingAnswerSuggestion(a.Text("pending"), a.Text("answer") ?? "無依據，需人工補充", a.Text("basis") ?? ""))
+            .Where(s => s.Pending.Length > 0)
+            .ToList();
+    }
+
     /// <summary>Drafts one fault table row per alarm, from the alarm list and PLC comments; existing rows are style examples only.</summary>
     public async Task<DraftResult> DraftFaultTableAsync(MachineContext machine, IReadOnlyList<SourceDocument> documents,
         IReadOnlyList<IReadOnlyList<string>> existingRows, CancellationToken cancellationToken = default)

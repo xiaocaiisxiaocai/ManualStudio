@@ -623,6 +623,40 @@ public sealed class AiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Pending_answer_suggestions_use_task_sources_and_are_parsed()
+    {
+        var service = Service();
+        service.SaveOptions(new AiOptions { Endpoint = "http://localhost:11434/v1", Model = "qwen" });
+        service.AddDocument(_manual.MachineId, "舊規格書.docx", "機型頁舊內容 OLDSPEC-111");
+        _client = new FakeChatClient(
+            """{"answers":[{"pending":"下降【待確認】","answer":"下降速度 300mm/s","basis":"規格書第2節"}]}""");
+
+        var suggestions = await service.SuggestPendingAnswersAsync(_manual.MachineId, "flow.motion",
+            ["下降【待確認】"], [new SourceDocument("任務規格.txt", "Spec", "任務資料 NEWTASK-999")]);
+
+        var suggestion = Assert.Single(suggestions);
+        Assert.Equal("下降【待確認】", suggestion.Pending);
+        Assert.Equal("下降速度 300mm/s", suggestion.Answer);
+        Assert.Equal("規格書第2節", suggestion.Basis);
+        var prompt = _client.Prompt();
+        Assert.Contains("NEWTASK-999", prompt);      // the task's own evidence reaches the suggestion prompt
+        Assert.DoesNotContain("OLDSPEC-111", prompt); // machine page material does not mix in
+        Assert.Contains("下降【待確認】", prompt);
+    }
+
+    [Fact]
+    public async Task Safety_modules_never_get_pending_suggestions()
+    {
+        var service = Service();
+        service.SaveOptions(new AiOptions { Endpoint = "http://localhost:11434/v1", Model = "qwen" });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.SuggestPendingAnswersAsync(_manual.MachineId, "safety.basic", ["上升【待確認】"]));
+
+        Assert.Empty(_client.Requests);
+    }
+
+    [Fact]
     public async Task Review_findings_are_linked_to_manual_nodes()
     {
         var service = Service();

@@ -7,6 +7,9 @@ using ManualStudio.Automation.Contracts.Jobs;
 using ManualStudio.Automation.Contracts.Ports;
 using ManualStudio.Automation.Contracts.Publication;
 using ManualStudio.Automation.Contracts.Review;
+using ManualStudio.Automation.Contracts.Sources;
+using ManualStudio.AI;
+using ManualStudio.Data.Services;
 using ManualStudio.Desktop.Services;
 
 namespace ManualStudio.Desktop.ViewModels;
@@ -52,8 +55,21 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
     public ObservableCollection<ReviewArtifactDto> Artifacts { get; } = [];
     public ObservableCollection<string> Issues { get; } = [];
     public ObservableCollection<Guid> AcceptedOperationIds { get; } = [];
+    public ObservableCollection<string> Checklist { get; } = [];
+    public ObservableCollection<string> PrecheckLines { get; } = [];
+
+    /// <summary>All operations of the package; Operations is the (possibly focused) visible subset.</summary>
+    private List<ReviewOperationDto> _allOperations = [];
 
     [ObservableProperty] public partial ReviewPackageDto? Package { get; set; }
+
+    /// <summary>
+    /// Risk-focused view: the list shows only what a person must decide (high risk, pending confirmations, unresolved
+    /// proposals); accepted and auto-accepted items stay available through the toggle instead of noise.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FocusSummary))]
+    public partial bool ShowAllOperations { get; set; }
 
     /// <summary>The newest publication attempt of this package, used to offer recovery after a failure or restart.</summary>
     [ObservableProperty]
@@ -85,7 +101,226 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
           + $"文件 {attempt.Artifacts.Count(a => a.State == PublicationArtifactState.Completed)}/{attempt.Artifacts.Count} 完成"
           + (attempt.LastError is { Length: > 0 } error ? $"；{error}" : "");
     public string RiskSummary => Package is null ? ""
-        : $"操作 {Operations.Count} 项 · 高/中风险 {Operations.Count(o => !o.CanBatchAccept)} 项 · 已接受 {AcceptedOperationIds.Count} 项";
+        : $"操作 {Operations.Count}/{_allOperations.Count} 项 · 需人工决定 {_allOperations.Count(NeedsHumanDecision)} 项 · 已接受 {AcceptedOperationIds.Count} 项";
+
+    public string FocusSummary
+    {
+        get
+        {
+            var pending = _allOperations.Count(NeedsHumanDecision);
+            var high = _allOperations.Count(o => !o.CanBatchAccept
+                && o.Status is OperationReviewStatus.NeedsReview or OperationReviewStatus.Proposed);
+            var pendingConfirmations = _allOperations.Count(o =>
+                o.Kind == ChangeOperationKind.ResolveIssue && o.Status == OperationReviewStatus.NeedsReview);
+            return ShowAllOperations
+                ? $"显示全部 {_allOperations.Count} 项。"
+                : $"聚焦模式：隐藏了 {_allOperations.Count - Operations.Count} 项已接受/低风险项；需人工决定 {pending} 项（高风险 {high}、待确认 {pendingConfirmations}）。";
+        }
+    }
+
+    /// <summary>Operations a person must still decide: unresolved proposals that are not plain low-risk noise.</summary>
+    private static bool NeedsHumanDecision(ReviewOperationDto o) =>
+        o.Status is OperationReviewStatus.NeedsReview or OperationReviewStatus.Proposed
+        && (!o.CanBatchAccept || o.Kind == ChangeOperationKind.ResolveIssue);
+
+    // ---------- AI 协作：待确认建议与单模块就地改写 ----------
+    public ObservableCollection<string> Suggestions { get; } = [];
+    private readonly List<PendingAnswerSuggestion> _suggestions = [];
+    private DraftRevisionDto? _draft;
+
+    [ObservableProperty] public partial string SuggestionTargetTitle { get; set; } = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RewriteTargetTitle))]
+    public partial ReviewOperationDto? RewriteTarget { get; set; }
+    [ObservableProperty] public partial string RewriteInstruction { get; set; } = "";
+
+    public string RewriteTargetTitle => RewriteTarget is { } op ? $"目标模块：{op.Title}" : "";
+
+    private async Task<DraftRevisionDto?> LoadDraftAsync()
+    {
+        if (Package is null) return null;
+        if (_draft is { } cached && cached.Id == Package.DraftRevisionId) return cached;
+        var loaded = await services.DraftBuilds.LoadAsync(Package.DraftRevisionId);
+        if (!loaded.IsSuccess) { Status = loaded.Message ?? "读取草稿失败。"; return null; }
+        _draft = loaded.Value!;
+        return _draft;
+    }
+
+    private static DraftNodeDto? FindNode(IReadOnlyList<DraftNodeDto> nodes, Guid nodeKey)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.NodeKey == nodeKey) return node;
+            var child = FindNode(node.Children, nodeKey);
+            if (child is not null) return child;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// AI pre-fills best-guess answers (with their basis) for the pending texts of one node: the person verifies instead
+    /// of writing. Anything the model cannot support stays marked 「無依據」.
+    /// </summary>
+    [RelayCommand]
+    private async Task SuggestAnswersAsync(ReviewOperationDto? operation)
+    {
+        if (operation?.NodeKey is not Guid nodeKey || Package is null) { Status = "该操作没有可建议的章节。"; return; }
+        IsBusy = true;
+        try
+        {
+            var draft = await LoadDraftAsync();
+            if (draft is null) return;
+            var node = FindNode(draft.Document.Roots, nodeKey);
+            if (node?.Content is not { } content) { Status = "草稿中没有该章节内容。"; return; }
+            var pendingTexts = content.Blocks.SelectMany(b => b.Texts())
+                .Where(t => t.Contains("【待確認】", StringComparison.Ordinal)
+                            || t.Contains("【待确认】", StringComparison.Ordinal)).ToList();
+            if (pendingTexts.Count == 0) { Status = "该章节没有待确认标记。"; return; }
+            var suggestions = await services.Ai.SuggestPendingAnswersAsync(draft.Document.TargetMachineId,
+                content.Key, pendingTexts);
+            Suggestions.Clear();
+            _suggestions.Clear();
+            foreach (var suggestion in suggestions)
+            {
+                _suggestions.Add(suggestion);
+                Suggestions.Add($"【原文】{suggestion.Pending}\n【建议】{suggestion.Answer}\n【依据】{suggestion.Basis}");
+            }
+            SuggestionTargetTitle = content.Title;
+            Status = Suggestions.Count == 0
+                ? "模型没有返回建议；待确认内容仍需人工核实。"
+                : $"已生成 {Suggestions.Count} 条建议；核对后点「采纳建议」，再对该待确认项执行「修改后接受」。";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            Status = "AI 建议不可用：" + ex.Message;
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>Adoption fills the reviewer's own confirm box; the decision stays a recorded human action.</summary>
+    [RelayCommand]
+    private void AdoptSuggestion()
+    {
+        var supported = _suggestions.Where(s => !s.Answer.StartsWith("無依據", StringComparison.Ordinal)).ToList();
+        if (supported.Count == 0) { Status = "没有可采纳的建议（模型判定均无依据）。"; return; }
+        EditedDescription = string.Join("\n", supported.Select(s => s.Answer));
+        Status = "已把建议填入「修改后说明」；请核对后对该待确认项点击「修改后接受」。";
+    }
+
+    /// <summary>
+    /// Conversational in-place rewrite of one module: only this module changes, a new review package is prepared, and
+    /// nothing else in the draft is touched. Safety modules are never rewritten.
+    /// </summary>
+    [RelayCommand]
+    private void StartRewrite(ReviewOperationDto? operation)
+    {
+        if (operation is null) return;
+        RewriteTarget = operation;
+        RewriteInstruction = "";
+    }
+
+    [RelayCommand]
+    private void CancelRewrite() => RewriteTarget = null;
+
+    [RelayCommand]
+    private async Task RewriteModuleAsync()
+    {
+        if (Package is null || RewriteTarget?.NodeKey is not Guid nodeKey) return;
+        if (string.IsNullOrWhiteSpace(RewriteInstruction))
+        {
+            Status = "请先用一句话说明要怎么改。";
+            return;
+        }
+        IsBusy = true;
+        try
+        {
+            var draft = await LoadDraftAsync();
+            if (draft is null) return;
+            var node = FindNode(draft.Document.Roots, nodeKey);
+            if (node?.Content is not { } content)
+            {
+                Status = "草稿中没有该章节内容，无法改写。";
+                return;
+            }
+            if (AiService.IsSafetyModule(content.Key))
+            {
+                Status = "安全章节只能由人工修改，不能用 AI 改写。";
+                return;
+            }
+            var task = (await services.AutomationTasks.ListAsync())
+                .FirstOrDefault(t => t.CurrentDraftRevisionId == Package.DraftRevisionId.ToString("D"));
+            if (task is null)
+            {
+                Status = "找不到审核包所属的制册任务（草稿可能已重建）；请回到任务页重新生成。";
+                return;
+            }
+            var sources = await CollectTaskSourcesAsync(task.Id, content.Type);
+            var rewritten = await services.Ai.DraftSectionAsync(draft.Document.TargetMachineId, content.Type,
+                content.Blocks, default, content.Key, sources, content.Title, RewriteInstruction.Trim());
+            if (rewritten.Blocks.Count == 0)
+            {
+                Status = "模型没有返回可用内容：" + string.Join("；", rewritten.Missing.Concat(rewritten.Warnings).Take(3));
+                return;
+            }
+            var applied = await services.DraftBuilds.ApplyDraftedContentAsync(task.Id,
+                new Dictionary<Guid, IReadOnlyList<Core.Content.Block>> { [nodeKey] = rewritten.Blocks });
+            if (!applied.IsSuccess) { Status = applied.Message ?? "写入改写结果失败。"; return; }
+
+            // A new revision means a new review package; the old one becomes stale by design.
+            var existing = await services.Review.FindForDraftAsync(applied.Value!.Id);
+            if (existing.IsSuccess)
+            {
+                await LoadAsync(existing.Value!.Id);
+                return;
+            }
+            var output = await services.AutomationTasks.EnsureOutputRootAsync("制册输出",
+                Path.Combine(services.Paths.ExportsDir, "automation"));
+            var prepared = await services.Review.PrepareReviewAsync(applied.Value!.Id, applied.Value!.ContentHash,
+                new ExportPlan(applied.Value!.Document.Languages, output.Id, applied.Value!.Document.Version,
+                    OverwritePolicy.VersionedName));
+            if (!prepared.IsSuccess) { Status = prepared.Message ?? "改写成功，但准备新审核包失败。"; return; }
+            RewriteTarget = null;
+            await LoadAsync(prepared.Value!.Id);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            Status = "AI 改写不可用：" + ex.Message;
+        }
+        finally { IsBusy = false; }
+    }
+
+    private async Task<List<SourceDocument>> CollectTaskSourcesAsync(Guid workPackageId, Core.Model.ModuleType type)
+    {
+        var documents = new List<SourceDocument>();
+        foreach (var source in await services.AutomationTasks.ListSourcesAsync(workPackageId))
+        {
+            if (string.Equals(source.PrivacyClass, nameof(SourcePrivacyClass.SecretNeverSend), StringComparison.Ordinal)) continue;
+            if (source.Role is SourceRole.HmiScreenshot or SourceRole.HmiTextTable
+                or SourceRole.ExplanationSource or SourceRole.Bom) continue;
+            if (type == Core.Model.ModuleType.FaultTable
+                && source.Role is not (SourceRole.AlarmList or SourceRole.PlcComments)) continue;
+            if (type != Core.Model.ModuleType.FaultTable
+                && source.Role is not (SourceRole.Spec or SourceRole.PlcComments
+                    or SourceRole.ReferenceManual or SourceRole.Other)) continue;
+            var text = await services.Sources.ReadBlobTextAsync(source.SourceRevisionId);
+            if (text.IsSuccess && !string.IsNullOrWhiteSpace(text.Value))
+                documents.Add(new SourceDocument(source.DisplayName, source.Role.ToString(), text.Value!));
+        }
+        return documents;
+    }
+
+    partial void OnShowAllOperationsChanged(bool value) => ApplyOperationFilter();
+
+    private void ApplyOperationFilter()
+    {
+        Operations.Clear();
+        var visible = ShowAllOperations
+            ? _allOperations
+            : _allOperations.Where(NeedsHumanDecision).ToList();
+        foreach (var operation in visible) Operations.Add(operation);
+        OnPropertyChanged(nameof(RiskSummary));
+        OnPropertyChanged(nameof(FocusSummary));
+    }
 
     public async Task LoadAsync(Guid packageId)
     {
@@ -129,7 +364,7 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
     private async Task BatchAcceptAsync()
     {
         if (Package is null) return;
-        var operations = Operations.Where(o => o.Status == OperationReviewStatus.NeedsReview && o.CanBatchAccept).ToList();
+        var operations = _allOperations.Where(o => o.Status == OperationReviewStatus.NeedsReview && o.CanBatchAccept).ToList();
         if (operations.Count == 0) { Status = "没有可批量接受的低风险项。"; return; }
         IsBusy = true;
         try
@@ -357,16 +592,17 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
         var workspace = result.Value!;
         Package = workspace.Package;
         HasUnappliedDecisions = workspace.HasUnappliedDecisions;
-        Operations.Clear();
-        foreach (var operation in workspace.Package.Operations) Operations.Add(operation);
+        _allOperations = workspace.Package.Operations.ToList();
+        ApplyOperationFilter();
         Artifacts.Clear();
         foreach (var artifact in workspace.Artifacts) Artifacts.Add(artifact);
         Issues.Clear();
         foreach (var issue in workspace.Package.Issues.Where(i => i.Blocking || i.Severity is "Error" or "Warning").Take(80))
             Issues.Add($"[{issue.Severity}] {issue.Message}");
         AcceptedOperationIds.Clear();
-        foreach (var id2 in Operations.Where(o => o.Status is OperationReviewStatus.Accepted or OperationReviewStatus.AcceptedEdited)
+        foreach (var id2 in _allOperations.Where(o => o.Status is OperationReviewStatus.Accepted or OperationReviewStatus.AcceptedEdited)
                      .Select(o => o.OperationId)) AcceptedOperationIds.Add(id2);
+        RebuildChecklist(workspace.ApprovalBlockers);
         if (workspace.CurrentApproval is not null && !workspace.ApprovalRevoked)
             Status = $"已批准：{workspace.CurrentApproval.ActorDisplayName} {workspace.CurrentApproval.CreatedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
         else if (Package.Status == ReviewPackageStatus.Published)
@@ -386,6 +622,57 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
         await LoadPublicationAttemptAsync(id);
         // Notes are deliberately not touched here: a reload also follows actions that never submitted them (batch accept,
         // approve, refresh), and resetting the snapshot would hide pending text from the leave prompt.
+    }
+
+    /// <summary>
+    /// The release checklist: every gate between "a package exists" and "the Word is delivered", each with its live
+    /// state. One explicit list replaces gates that were scattered across pages and statuses.
+    /// </summary>
+    private void RebuildChecklist(IReadOnlyList<string> approvalBlockers)
+    {
+        Checklist.Clear();
+        if (Package is null) return;
+        Checklist.Add($"{(Package.Status == ReviewPackageStatus.Ready ? "✓" : "✗")} 审核包状态：{Package.Status}");
+        var unresolved = _allOperations.Count(o => o.Status is OperationReviewStatus.NeedsReview or OperationReviewStatus.Proposed);
+        Checklist.Add($"{(unresolved == 0 ? "✓" : "✗")} 审核决定：{unresolved} 项未处理"
+                      + (unresolved == 0 ? "。" : $"（其中高风险 {_allOperations.Count(o => NeedsHumanDecision(o) && !o.CanBatchAccept)} 项）。"));
+        var pendingConfirmations = _allOperations.Count(o =>
+            o.Kind == ChangeOperationKind.ResolveIssue && o.Status == OperationReviewStatus.NeedsReview);
+        if (pendingConfirmations > 0)
+            Checklist.Add($"✗ 待确认内容：{pendingConfirmations} 项需逐项确认，确认后必须「应用决定并重建」才能发布。");
+        Checklist.Add($"{(HasUnappliedDecisions ? "✗" : "✓")} 决定应用：{(HasUnappliedDecisions ? "有决定尚未应用到草稿。" : "全部决定已应用。")}");
+        Checklist.Add($"{(Package.VisualQaAvailable ? "✓" : "✗")} 视觉核验：{(Package.VisualQaAvailable ? "已完成人工逐页核验。" : "尚未完成（先机器预检，再人工核验）。")}");
+        var blocking = Package.Issues.Where(i => i.Blocking).ToList();
+        Checklist.Add(blocking.Count == 0
+            ? "✓ 完整性检查：无阻断问题。"
+            : $"✗ 完整性检查：{blocking.Count} 项阻断问题。");
+        foreach (var blocker in blocking.Take(5))
+            Checklist.Add($"    · {blocker.Message}");
+        if (approvalBlockers.Count > 0)
+            Checklist.Add($"✗ 批准前置：{string.Join("；", approvalBlockers.Take(3))}");
+    }
+
+    [RelayCommand]
+    private async Task RunPrecheckAsync()
+    {
+        if (Package is null) return;
+        IsBusy = true;
+        try
+        {
+            PrecheckLines.Clear();
+            var result = await services.Review.MachineQaPrecheckAsync(Package.Id);
+            if (!result.IsSuccess) { Status = result.Message ?? "机器预检失败。"; return; }
+            foreach (var line in result.Value!) PrecheckLines.Add(line);
+            Status = result.Value!.Any(l => l.StartsWith("✗", StringComparison.Ordinal))
+                ? "机器预检发现问题；请优先检查标记 ✗ 的内容，再进行人工核验。"
+                : "机器预检全部通过；仍需人工逐页视觉核验后才能发布。";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "机器预检失败：" + ex.Message;
+        }
+        finally { IsBusy = false; }
     }
 
     /// <summary>Reloads the newest attempt; a package that was never approved simply has none.</summary>

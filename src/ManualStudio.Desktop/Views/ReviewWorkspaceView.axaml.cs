@@ -32,4 +32,16 @@ public partial class ReviewWorkspaceView : UserControl
         if (sender is Control { Tag: ReviewArtifactDto artifact } && DataContext is ReviewWorkspaceViewModel vm)
             vm.OpenArtifactCommand.Execute(artifact);
     }
+
+    private async void OnSuggest(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { Tag: ReviewOperationDto operation } && DataContext is ReviewWorkspaceViewModel vm)
+            await vm.SuggestAnswersCommand.ExecuteAsync(operation);
+    }
+
+    private void OnStartRewrite(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { Tag: ReviewOperationDto operation } && DataContext is ReviewWorkspaceViewModel vm)
+            vm.StartRewriteCommand.Execute(operation);
+    }
 }

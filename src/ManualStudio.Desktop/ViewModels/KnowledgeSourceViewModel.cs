@@ -111,6 +111,38 @@ public sealed partial class KnowledgeSourceViewModel(AppServices services) : Vie
         await DecideAsync(SelectedGroup, SelectedCandidate, KnowledgeDecisionAction.Reject, "拒绝候选");
     }
 
+    /// <summary>
+    /// Batch-approves every group with exactly one candidate and no blocking conflict: the machine-resolvable
+    /// majority. The person then only reviews true conflicts. Scope conditions are preserved per candidate, so a
+    /// scoped item never becomes a generic one.
+    /// </summary>
+    [RelayCommand]
+    private async Task BatchApproveUniqueAsync()
+    {
+        IsBusy = true;
+        try
+        {
+            var requests = Groups
+                .Where(g => !g.HasBlockingConflict && g.Candidates.Count == 1
+                            && g.Candidates[0].Status != CandidateStatus.Accepted)
+                .Select(g => new KnowledgeDecisionRequest(g.GroupId, g.GroupVersion, KnowledgeDecisionAction.ApproveVariant,
+                    g.Candidates[0].Description, BuildDecisionScopeJson(g.Candidates[0], ScopeOwnerKey),
+                    "批量通过：唯一候选，无冲突", [g.Candidates[0].CandidateId]))
+                .ToList();
+            if (requests.Count == 0)
+            {
+                Status = "当前来源没有可批量通过的唯一候选分组；请逐项处理冲突分组。";
+                return;
+            }
+            var result = await services.KnowledgeImport.SubmitDecisionsAsync(requests, Human());
+            if (!result.IsSuccess) { Status = result.Message ?? "批量通过失败，请刷新候选后重试。"; return; }
+            _decisionIds.AddRange(result.Value!.Select(d => d.Id));
+            Status = $"已批量通过 {result.Value!.Count} 个唯一候选分组；请继续处理冲突分组，或直接发布知识版本。";
+            await LoadGroupsAsync();
+        }
+        finally { IsBusy = false; }
+    }
+
     [RelayCommand]
     private async Task PublishAsync()
     {

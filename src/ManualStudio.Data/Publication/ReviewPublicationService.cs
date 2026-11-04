@@ -24,6 +24,8 @@ namespace ManualStudio.Data.Publication;
 /// </summary>
 public sealed class ReviewPublicationService : IReviewService
 {
+    private static readonly JsonSerializerOptions JsonWebOptions = new(JsonSerializerDefaults.Web);
+
     private readonly DataContextFactory _factory;
     private readonly AppPaths _paths;
     private readonly WorkflowBlobStore _blobs;
@@ -649,6 +651,48 @@ public sealed class ReviewPublicationService : IReviewService
                 return CommandResult<PublicationStatusDto>.Ok((await GetPublicationStatusAsync(attemptId, ct)).Value!);
         }
         return await GetPublicationStatusAsync(attemptId, ct);
+    }
+
+    /// <summary>
+    /// Automated precheck of the staged candidate Word files: objective properties a machine can verify before the human
+    /// looks at a single page. Failures here tell the reviewer exactly which pages/differences to inspect.
+    /// </summary>
+    public async Task<CommandResult<IReadOnlyList<string>>> MachineQaPrecheckAsync(Guid reviewPackageId,
+        CancellationToken ct = default)
+    {
+        await using var db = _factory.Create();
+        var row = await db.ReviewPackages.AsNoTracking().SingleOrDefaultAsync(p => p.Id == reviewPackageId, ct);
+        if (row is null) return CommandResult<IReadOnlyList<string>>.Rejected(AutomationErrorCodes.NotFound, "找不到审核包。");
+        var artifacts = JsonSerializer.Deserialize<List<ReviewArtifactDto>>(row.ArtifactsJson) ?? [];
+        if (artifacts.Count == 0)
+            return CommandResult<IReadOnlyList<string>>.Rejected(AutomationErrorCodes.SourceInvalid, "审核包还没有候选文件。");
+        var draft = await db.DraftRevisions.AsNoTracking().Where(r => r.Id == row.DraftRevisionId)
+            .Select(r => r.DocumentJson).SingleOrDefaultAsync(ct);
+        DraftDocument? document = null;
+        if (draft is { Length: > 0 })
+        {
+            try
+            {
+                document = JsonSerializer.Deserialize<DraftDocument>(draft, JsonWebOptions);
+            }
+            catch (JsonException)
+            {
+                document = null;
+            }
+        }
+        var lines = new List<string>();
+        foreach (var artifact in artifacts)
+        {
+            var staged = FullDataPath(artifact.StagedRelativePath);
+            if (!File.Exists(staged))
+            {
+                lines.Add($"✗ {artifact.Language} · 候选文件存在：文件缺失（{artifact.StagedRelativePath}）。");
+                continue;
+            }
+            foreach (var item in QaPrecheck.Evaluate(staged, document))
+                lines.Add($"{(item.Passed ? "✓" : "✗")} {artifact.Language} · {item.Name}：{item.Detail}");
+        }
+        return CommandResult<IReadOnlyList<string>>.Ok(lines);
     }
 
     public async Task<CommandResult<HumanVerifiedAssertionDto>> RecordVerifiedFactAsync(Guid packageId,

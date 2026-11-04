@@ -15,6 +15,7 @@
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="选择目标机型与资料，一次启动后系统自动解析、组装、填写 HMI 释义、起草、翻译和自检；人员只在统一 Review 中做判断。" />
             <TextBlock Foreground="#2563EB" TextWrapping="Wrap" Text="{Binding Status}" />
+            <TextBlock Foreground="#6B7280" TextWrapping="Wrap" FontSize="12" Text="{Binding NextStepHint}" />
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnDefinitions="360,16,*">
@@ -73,6 +74,12 @@
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
                             </Grid>
+                            <TextBlock Margin="0,6,0,0" Text="交付语言（除台灣繁體原文外）" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <CheckBox Content="English" IsChecked="{Binding EnglishSelected}" />
+                                <CheckBox Content="ภาษาไทย" IsChecked="{Binding ThaiSelected}" />
+                                <CheckBox Content="Tiếng Việt" IsChecked="{Binding VietnameseSelected}" />
+                            </StackPanel>
                             <Button Content="建立任务" Command="{Binding CreateTaskCommand}" HorizontalAlignment="Left" Classes="accent" />
                         </StackPanel>
                     </Border>
@@ -100,6 +107,12 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
+                            <TextBlock Text="资料覆盖预检" FontWeight="SemiBold" Margin="0,6,0,0" />
+                            <ItemsControl ItemsSource="{Binding CoverageLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="sys:String"><TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding}" /></DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Border>
 
@@ -112,6 +125,33 @@
                             </StackPanel>
                             <TextBlock Classes="muted" TextWrapping="Wrap"
                                        Text="生成过程中不会为每次工具调用弹窗；缺资料会集中列为问题，其他可完成部分继续。最终批准前会检查确切 DOCX 与逐页视觉核验记录。" />
+                            <Border BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10"
+                                    IsVisible="{Binding HasWaitingInput}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock FontWeight="SemiBold" Foreground="#B45309" Text="需要人工核实的事实冲突" />
+                                    <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding WaitingMessage}" />
+                                    <Grid ColumnDefinitions="*,12,Auto,12,*,12,Auto" RowDefinitions="Auto,Auto">
+                                        <TextBox Watermark="电压值 1" Text="{Binding ConflictVoltageA}" />
+                                        <ComboBox Grid.Column="2" ItemsSource="{Binding VoltageRoles}" SelectedItem="{Binding SelectedRoleA}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:RoleOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <TextBox Grid.Column="4" Watermark="电压值 2" Text="{Binding ConflictVoltageB}" />
+                                        <ComboBox Grid.Column="6" ItemsSource="{Binding VoltageRoles}" SelectedItem="{Binding SelectedRoleB}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:RoleOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <Button Grid.Row="1" Grid.ColumnSpan="7" Margin="0,8,0,0" Classes="accent"
+                                                HorizontalAlignment="Left" Content="记录核实事实并继续运行"
+                                                Command="{Binding ResolveConflictCommand}" IsEnabled="{Binding CanResolveConflict}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="继续运行（不重写内容）" Command="{Binding ResumeRunCommand}" IsEnabled="{Binding !IsBusy}" />
+                            </StackPanel>
                             <TextBlock Text="阶段" FontWeight="SemiBold" Margin="0,6,0,0" />
                             <ItemsControl ItemsSource="{Binding StepLines}">
                                 <ItemsControl.ItemTemplate>

@@ -425,6 +425,94 @@ public sealed class AutomationRuntimeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_waiting_conflict_is_resolved_inline_and_the_run_resumes()
+    {
+        var (package, _) = await SeedTask();
+        var sources = new SourceStore(_factory, _paths);
+        await using (var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+                         "主電源 AC220V電源規格\n控制電源 AC380V電源規格")))
+        {
+            await sources.StoreAsync(package.Id, "spec.txt", SourceRole.Spec, "text/plain", stream,
+                SourcePrivacyClass.Normal, "{}", ActorContext.System("test"));
+        }
+        var first = await _runtime.RunAsync(package.Id, "worker-1");
+        Assert.Equal(WorkPackageStatus.WaitingForInput, first.Value!.Summary.Status);
+        var waiting = await _tasks.GetWaitingInputAsync(package.Id);
+        Assert.True(waiting.IsSuccess, waiting.Message);
+        Assert.Contains("电压", waiting.Value!);
+
+        // The inline form records both voltages with distinct roles as human-verified facts.
+        var recorded = await _tasks.AddVerifiedFactsAsync(package.Id,
+        [
+            new VerifiedFactInput("voltage", "AC220V", null, nameof(SemanticRole.MainsSupply)),
+            new VerifiedFactInput("voltage", "AC380V", null, nameof(SemanticRole.ControlSupply)),
+        ], ActorContext.System("test"));
+        Assert.True(recorded.IsSuccess, recorded.Message);
+
+        // Resuming starts the next generation without a rewrite request and reaches review.
+        var resumed = await _tasks.StartNextRunAsync(package.Id, "", ActorContext.System("test"));
+        Assert.True(resumed.IsSuccess, resumed.Message);
+        var second = await _runtime.RunAsync(package.Id, "worker-1");
+        Assert.True(second.IsSuccess, second.Message);
+        Assert.Equal(WorkPackageStatus.AwaitingReview, second.Value!.Summary.Status);
+    }
+
+    [Fact]
+    public async Task Source_coverage_gaps_are_listed_once_before_the_run()
+    {
+        var (package, _) = await SeedTask();
+        var gaps = await _tasks.CheckSourceCoverageAsync(package.Id);
+        Assert.True(gaps.IsSuccess, gaps.Message);
+        Assert.Contains(gaps.Value!, g => g.Contains("说明章节", StringComparison.Ordinal));
+
+        var sources = new SourceStore(_factory, _paths);
+        await using (var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("升降行程 300mm 規格")))
+        {
+            await sources.StoreAsync(package.Id, "spec.txt", SourceRole.Spec, "text/plain", stream,
+                SourcePrivacyClass.Normal, "{}", ActorContext.System("test"));
+        }
+        var after = await _tasks.CheckSourceCoverageAsync(package.Id);
+        Assert.True(after.IsSuccess, after.Message);
+        Assert.DoesNotContain(after.Value!, g => g.Contains("说明章节", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_fault_table_template_reports_a_missing_alarm_list()
+    {
+        await using (var db = _factory.Create())
+        {
+            db.Modules.Add(new Module
+            {
+                Key = "fault.test", Title = "故障处理", Type = ModuleType.FaultTable, Scope = ModuleScope.Builtin,
+                Blocks = [],
+            });
+            db.Templates.Add(new ManualTemplate
+            {
+                Name = "故障模板",
+                Nodes = [new TemplateNode
+                {
+                    Kind = NodeKind.Chapter, Title = "故障",
+                    Children = [new TemplateNode { Kind = NodeKind.Module, ModuleKey = "fault.test" }],
+                }],
+            });
+            db.Machines.Add(new Machine { Code = "FT-01", Name = "故障测试机" });
+            await db.SaveChangesAsync();
+        }
+        int machineId, templateId;
+        await using (var db = _factory.Create())
+        {
+            machineId = (await db.Machines.SingleAsync(m => m.Code == "FT-01")).Id;
+            templateId = (await db.Templates.SingleAsync(t => t.Name == "故障模板")).Id;
+        }
+        var output = await _tasks.EnsureOutputRootAsync("输出", Path.Combine(_root, "exports-ft"));
+        var created = await _tasks.CreateTaskAsync(new CreateTaskCommand("故障测试", machineId, "{}",
+            ["zh-TW"], templateId, output.Id, "{}"), ActorContext.System("test"));
+        var gaps = await _tasks.CheckSourceCoverageAsync(created.Value!.Id);
+        Assert.True(gaps.IsSuccess, gaps.Message);
+        Assert.Contains(gaps.Value!, g => g.Contains("故障表", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Adjacent_chinese_text_does_not_hide_a_voltage_claim()
     {
         var evidence = new List<EvidenceItem>

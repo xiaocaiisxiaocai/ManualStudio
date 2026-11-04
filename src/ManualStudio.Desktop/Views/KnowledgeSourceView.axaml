@@ -17,7 +17,7 @@
         </StackPanel>
 
         <Border Grid.Row="1" Classes="panel" Padding="12" Margin="0,0,0,10">
-            <Grid ColumnDefinitions="220,12,280,12,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
+            <Grid ColumnDefinitions="220,12,280,12,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
                 <StackPanel Spacing="4">
                     <TextBlock Text="任务" />
                     <ComboBox ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}" HorizontalAlignment="Stretch">
@@ -36,7 +36,8 @@
                 </StackPanel>
                 <Button Grid.Column="4" Content="解析释义源" Command="{Binding ImportCommand}" VerticalAlignment="Bottom" Margin="0,0,8,0" />
                 <Button Grid.Column="5" Content="接受所选候选" Command="{Binding AcceptCommand}" VerticalAlignment="Bottom" Margin="0,0,8,0" />
-                <Button Grid.Column="6" Content="拒绝所选候选" Command="{Binding RejectCommand}" VerticalAlignment="Bottom" />
+                <Button Grid.Column="6" Content="批量通过唯一候选" Command="{Binding BatchApproveUniqueCommand}" VerticalAlignment="Bottom" Margin="0,0,8,0" />
+                <Button Grid.Column="7" Content="拒绝所选候选" Command="{Binding RejectCommand}" VerticalAlignment="Bottom" />
                 <StackPanel Grid.Column="0" Grid.Row="1" Spacing="4" Margin="0,8,0,0">
                     <TextBlock Text="作用范围" />
                     <TextBox Text="{Binding ScopeOwnerKey}" PlaceholderText="builtin、series:1 或 machine:1" />

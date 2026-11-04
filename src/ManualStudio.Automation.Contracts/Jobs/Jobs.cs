@@ -91,6 +91,9 @@ public sealed record CreateTaskCommand(
     Guid OutputRootId,
     string DataPolicyJson);
 
+/// <summary>One human-verified fact supplied inline (e.g. a voltage and its role) to resolve a WaitingForInput conflict.</summary>
+public sealed record VerifiedFactInput(string Field, string Value, string? Unit, string Role);
+
 public sealed record WorkPackageSummary(
     Guid Id,
     string Name,

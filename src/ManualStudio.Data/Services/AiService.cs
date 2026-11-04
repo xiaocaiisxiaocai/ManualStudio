@@ -191,6 +191,29 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
             sectionTitle, instruction);
     }
 
+    /// <summary>
+    /// Evidence-based best guesses for 【待確認】 texts of one module. Task-fixed sources win over the machine page,
+    /// exactly like drafting; safety modules are refused outright.
+    /// </summary>
+    public async Task<IReadOnlyList<PendingAnswerSuggestion>> SuggestPendingAnswersAsync(int machineId, string? moduleKey,
+        IReadOnlyList<string> pendingTexts, IReadOnlyList<SourceDocument>? taskSources = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (IsSafetyModule(moduleKey))
+            throw new InvalidOperationException("安全章节不能由 AI 起草或改写，待确认内容只能由人工核实。");
+        var fromTask = (taskSources ?? [])
+            .Where(s => s.Kind is nameof(SourceRole.Spec) or nameof(SourceRole.PlcComments)
+                or nameof(SourceRole.ReferenceManual) or nameof(SourceRole.Other))
+            .ToList();
+        var documents = fromTask.Count > 0
+            ? fromTask
+            : Documents(machineId).Where(d => d.Kind is DocumentKind.Spec or DocumentKind.Timing
+                    or DocumentKind.PlcComments or DocumentKind.Other)
+                .Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
+        var assistant = Assistant();
+        return await assistant.SuggestPendingAnswersAsync(Context(machineId), documents, pendingTexts, cancellationToken);
+    }
+
     /// <summary>Semantic review of the whole manual (zh-TW); findings are linked to their nodes when the title matches.</summary>
     public async Task<IReadOnlyList<AiFinding>> ReviewAsync(Manual manual, CancellationToken cancellationToken = default)
     {

@@ -599,7 +599,10 @@ public sealed class UiSmokeTests : IDisposable
             await task.CreateTaskCommand.ExecuteAsync(null);
             Assert.NotNull(task.SelectedTask);
             await task.StartCommand.ExecuteAsync(null);
-            Assert.Contains("Review", task.Status);
+            // The run now prepares the review package automatically and switches to the review page.
+            Assert.Contains("审核文件已准备", task.Status);
+            Dispatcher.UIThread.RunJobs();
+            Assert.IsType<ReviewWorkspaceViewModel>(main.CurrentPage);
             await task.PrepareReviewCommand.ExecuteAsync(null);
             Dispatcher.UIThread.RunJobs();
             var review = Assert.IsType<ReviewWorkspaceViewModel>(main.CurrentPage);

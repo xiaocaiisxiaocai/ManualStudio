@@ -1,7 +1,9 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ManualStudio.Automation.Contracts.Common;
 using ManualStudio.Automation.Contracts.Jobs;
 using ManualStudio.Automation.Contracts.Ports;
+using ManualStudio.Core.Model;
 using Microsoft.EntityFrameworkCore;
 
 namespace ManualStudio.Data.Automation;
@@ -141,6 +143,121 @@ public sealed class TaskStore(DataContextFactory factory)
         await tx.CommitAsync(ct);
         return CommandResult<RunHandle>.Ok(new RunHandle(wp.Id, run.Id, generation, run.FenceToken,
             WorkPackageStatus.Running));
+    }
+
+    /// <summary>
+    /// The latest WaitingForInput reason, so the task page can offer an inline resolution form instead of a dead end.
+    /// </summary>
+    public async Task<CommandResult<string>> GetWaitingInputAsync(Guid workPackageId, CancellationToken ct = default)
+    {
+        await using var db = factory.Create();
+        var message = await db.TaskEvents.AsNoTracking()
+            .Where(e => e.WorkPackageId == workPackageId && e.Type == "run.waiting-for-input")
+            .OrderByDescending(e => e.Sequence).Select(e => e.Message).FirstOrDefaultAsync(ct);
+        return message is null
+            ? CommandResult<string>.Rejected(AutomationErrorCodes.NotFound, "任务没有等待人工输入的事项。")
+            : CommandResult<string>.Ok(message);
+    }
+
+    /// <summary>
+    /// Merges human-verified facts into the task's target spec and records who supplied them. Resolving a conflict is a
+    /// durable, auditable write, not a hidden edit of the task configuration.
+    /// </summary>
+    public async Task<CommandResult<WorkPackageSummary>> AddVerifiedFactsAsync(Guid workPackageId,
+        IReadOnlyList<VerifiedFactInput> facts, ActorContext actor, CancellationToken ct = default)
+    {
+        if (facts.Count == 0)
+            return CommandResult<WorkPackageSummary>.Rejected(AutomationErrorCodes.SourceInvalid, "没有可记录的核实事实。");
+        await using var db = factory.Create();
+        var wp = await db.WorkPackages.SingleOrDefaultAsync(p => p.Id == workPackageId, ct);
+        if (wp is null) return CommandResult<WorkPackageSummary>.Rejected(AutomationErrorCodes.NotFound, "找不到任务。");
+        JsonObject root;
+        try
+        {
+            root = string.IsNullOrWhiteSpace(wp.TargetSpecJson)
+                ? []
+                : JsonNode.Parse(wp.TargetSpecJson) as JsonObject ?? [];
+        }
+        catch (JsonException)
+        {
+            return CommandResult<WorkPackageSummary>.Rejected(AutomationErrorCodes.SourceInvalid, "任务目标配置不是有效 JSON，无法合并事实。");
+        }
+        if (root["facts"] is not JsonArray array)
+        {
+            array = [];
+            root["facts"] = array;
+        }
+        foreach (var fact in facts)
+        {
+            if (string.IsNullOrWhiteSpace(fact.Field) || string.IsNullOrWhiteSpace(fact.Value))
+                return CommandResult<WorkPackageSummary>.Rejected(AutomationErrorCodes.SourceInvalid, "核实事实缺少字段或取值。");
+            array.Add(new JsonObject
+            {
+                ["field"] = fact.Field,
+                ["value"] = fact.Value,
+                ["unit"] = fact.Unit,
+                ["role"] = fact.Role,
+                ["verified"] = true,
+            });
+        }
+        wp.TargetSpecJson = root.ToJsonString();
+        wp.UpdatedAtUtc = DateTime.UtcNow;
+        wp.RowVersion++;
+        await db.SaveChangesAsync(ct);
+        var summary = $"{string.Join("；", facts.Select(f => $"{f.Field}={f.Value}{f.Unit} → {f.Role}"))}";
+        await AppendEventAsync(db, wp.Id, wp.CurrentRunId ?? Guid.Empty, "task.facts-supplied",
+            $"人工核实事实：{summary}", JsonSerializer.Serialize(facts), ct);
+        await db.SaveChangesAsync(ct);
+        return CommandResult<WorkPackageSummary>.Ok(await SummaryAsync(db, workPackageId, ct));
+    }
+
+    /// <summary>
+    /// Coverage precheck before the model runs: which chapter types the template needs versus the roles the task and the
+    /// machine page can actually supply. Turning "fails halfway" into "one complete gap list".
+    /// </summary>
+    public async Task<CommandResult<IReadOnlyList<string>>> CheckSourceCoverageAsync(Guid workPackageId,
+        CancellationToken ct = default)
+    {
+        await using var db = factory.Create();
+        var wp = await db.WorkPackages.AsNoTracking().SingleOrDefaultAsync(p => p.Id == workPackageId, ct);
+        if (wp is null) return CommandResult<IReadOnlyList<string>>.Rejected(AutomationErrorCodes.NotFound, "找不到任务。");
+        var moduleKeys = new HashSet<string>(StringComparer.Ordinal);
+        if (wp.TemplateId is int templateId)
+        {
+            var template = await db.Templates.AsNoTracking().SingleOrDefaultAsync(t => t.Id == templateId, ct);
+            foreach (var root in template?.Nodes ?? []) CollectModuleKeys(root, moduleKeys);
+        }
+        var moduleTypes = moduleKeys.Count == 0
+            ? []
+            : await db.Modules.AsNoTracking().Where(m => moduleKeys.Contains(m.Key)).Select(m => m.Type).Distinct().ToListAsync(ct);
+        var taskRoles = (await ListSourcesAsync(workPackageId, ct)).Select(s => s.Role.ToString())
+            .ToHashSet(StringComparer.Ordinal);
+        var machineKinds = await db.MachineDocuments.AsNoTracking().Where(d => d.MachineId == wp.TargetMachineId)
+            .Select(d => d.Kind.ToString()).ToListAsync(ct);
+        var machineSet = machineKinds.ToHashSet(StringComparer.Ordinal);
+
+        bool HasTaskOrMachine(params string[] acceptable) =>
+            acceptable.Any(taskRoles.Contains) || acceptable.Any(machineSet.Contains);
+
+        var gaps = new List<string>();
+        if (moduleTypes.Contains(ModuleType.FaultTable) && !HasTaskOrMachine(nameof(SourceRole.AlarmList), "PlcComments"))
+            gaps.Add("故障表章节需要「HMI 报警列表」或「PLC 注释」资料（任务资料或机型参考资料均可）。");
+        if (moduleTypes.Contains(ModuleType.Screen) && !taskRoles.Contains(nameof(SourceRole.HmiScreenshot)))
+            gaps.Add("画面章节需要 HMI 截图；请到「HMI 抓取」页截图，或添加截图来源。");
+        if (moduleTypes.Contains(ModuleType.Text)
+            && !HasTaskOrMachine(nameof(SourceRole.Spec), "Timing", nameof(SourceRole.PlcComments),
+                nameof(SourceRole.ReferenceManual), nameof(SourceRole.Other)))
+            gaps.Add("说明章节需要技术规格书、时序图或参考资料。");
+        if (gaps.Count == 0)
+            gaps.Add("资料覆盖预检通过：模板所需的章节类型都有可用资料。");
+        return CommandResult<IReadOnlyList<string>>.Ok(gaps);
+    }
+
+    private static void CollectModuleKeys(TemplateNode? node, ISet<string> keys)
+    {
+        if (node is null) return;
+        if (!string.IsNullOrWhiteSpace(node.ModuleKey)) keys.Add(node.ModuleKey);
+        foreach (var child in node.Children) CollectModuleKeys(child, keys);
     }
 
     public async Task<CommandResult<WorkPackageSummary>> SetStageAsync(Guid workPackageId, AutomationStage stage,
