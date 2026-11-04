@@ -122,6 +122,52 @@ public sealed class KnowledgeImportTests : IDisposable
     }
 
     [Fact]
+    public async Task Shared_candidates_keep_every_source_and_supersede_only_when_all_sources_drop_the_definition()
+    {
+        var lines = new[] { "平台機構", "JOG+：按此鍵可使右列橫移伺服寸動前進" };
+        var a1 = await StoreExplanation("a.docx", lines);
+        var b1 = await StoreExplanation("b.docx", lines);
+        await ImportAsync(a1);
+        await ImportAsync(b1);
+
+        await using (var db = _factory.Create())
+        {
+            var shared = await db.KnowledgeCandidates.SingleAsync(c => c.LabelKey == "jog+");
+            Assert.Equal(nameof(CandidateStatus.ReviewReady), shared.Status);
+            using var doc = System.Text.Json.JsonDocument.Parse(shared.LocationsJson);
+            var revisionIds = doc.RootElement.EnumerateArray()
+                .Select(l => l.GetProperty("Locator").GetProperty("SourceRevisionId").GetString())
+                .Distinct().ToList();
+            Assert.Equal(2, revisionIds.Count);
+        }
+
+        // Source A drops the definition: the candidate keeps source B and stays reviewable.
+        var a2 = await ImportAsync(await StoreExplanation("a.docx", ["平台機構", "OTHER：別的說明"]));
+        Assert.True(a2.IsSuccess, a2.Message);
+        await using (var db = _factory.Create())
+        {
+            var shared = await db.KnowledgeCandidates.SingleAsync(c => c.LabelKey == "jog+");
+            Assert.Equal(nameof(CandidateStatus.ReviewReady), shared.Status);
+            Assert.Contains(b1.SourceRevisionId.ToString("D"), shared.LocationsJson);
+            Assert.DoesNotContain(a1.SourceRevisionId.ToString("D"), shared.LocationsJson);
+        }
+
+        // Source B drops it too: no ghost evidence, zero sources and the candidate is superseded.
+        var b2 = await ImportAsync(await StoreExplanation("b.docx", ["平台機構", "OTHER：別的說明"]));
+        Assert.True(b2.IsSuccess, b2.Message);
+        await using (var db = _factory.Create())
+        {
+            var shared = await db.KnowledgeCandidates.SingleAsync(c => c.LabelKey == "jog+");
+            Assert.Equal(nameof(CandidateStatus.Superseded), shared.Status);
+            Assert.Equal(0, jsonLocations(shared.LocationsJson));
+        }
+    }
+
+    private async Task<CommandResult<KnowledgeImportRun>> ImportAsync(SourceRevisionSummary revision) =>
+        await _knowledge.ImportAsync(revision.SourceRevisionId, new KnowledgeImportOptions(false, false, true, null),
+            revision.BlobHash, ActorContext.System("test"));
+
+    [Fact]
     public async Task Conflicting_group_requires_individual_selection()
     {
         var revision = await StoreExplanation("explanation.docx", new[]

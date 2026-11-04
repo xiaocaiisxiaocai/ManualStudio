@@ -219,6 +219,8 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
         // nodes then share the same Block/Element GUIDs. Keying by ElementId alone edited every copy.
         var descriptions = new Dictionary<(Guid NodeKey, Guid BlockId, Guid ElementId), string>();
         var pendingEdits = new List<(Guid NodeKey, string Text)>();
+        var rejectedModules = new HashSet<Guid>();
+        var editedModules = new Dictionary<Guid, string>();
         var reverted = 0;
         var edited = 0;
         foreach (var change in revision.Changes)
@@ -235,6 +237,14 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
                     {
                         descriptions[target] = change.BeforePreview ?? "";
                         reverted++;
+                        continue;
+                    }
+                    if (change.Kind == ChangeOperationKind.CreateLocalModule
+                        && PayloadNodeKey(change.AfterPayloadJson) is Guid rejectedNode)
+                    {
+                        rejectedModules.Add(rejectedNode);
+                        reverted++;
+                        keptChanges.Add(change with { Status = OperationReviewStatus.Rejected, AfterPreview = "" });
                         continue;
                     }
                     if (ContentNeutral(change.Kind))
@@ -256,6 +266,19 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
                         after = decision.EditedPayloadJson.Trim();
                         edited++;
                     }
+                    else if (change.Kind == ChangeOperationKind.CreateLocalModule
+                             && PayloadNodeKey(change.AfterPayloadJson) is Guid editedNode
+                             && !string.IsNullOrWhiteSpace(decision.EditedPayloadJson))
+                    {
+                        // The review page edits a module as plain text. Replacing the AI blocks with one paragraph loses
+                        // their formatting but guarantees the delivered Word contains exactly what the person approved.
+                        editedModules[editedNode] = decision.EditedPayloadJson.Trim();
+                        status = OperationReviewStatus.AcceptedEdited;
+                        after = decision.EditedPayloadJson.Trim();
+                        edited++;
+                        keptChanges.Add(change with { Status = status, AfterPreview = after });
+                        continue;
+                    }
                     else
                     {
                         return Fail(AutomationErrorCodes.ReviewBlocked,
@@ -274,30 +297,50 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
             keptChanges.Add(change with { Status = status, AfterPreview = after });
         }
         // A ResolveIssue operation is synthesized from a draft issue and has no matching change. Accepting it confirms the
-        // pending text; an edited acceptance replaces the marker in that node, which really changes the delivered content.
+        // pending text, so the marker must be removed from the content — otherwise the delivered Word still says 待確認.
+        // An edited acceptance replaces the marker with the reviewer's text.
         foreach (var (operationId, decision) in decisions)
         {
-            if (decision.Action != ReviewDecisionAction.AcceptEdited) continue;
             if (!byId.TryGetValue(operationId, out var operation)) continue;
             if (operation.Kind != ChangeOperationKind.ResolveIssue || operation.NodeKey is not Guid nodeKey) continue;
-            if (string.IsNullOrWhiteSpace(decision.EditedPayloadJson)) continue;
-            pendingEdits.Add((nodeKey, decision.EditedPayloadJson.Trim()));
+            if (decision.Action == ReviewDecisionAction.Accept)
+                pendingEdits.Add((nodeKey, ""));
+            else if (decision.Action == ReviewDecisionAction.AcceptEdited
+                     && !string.IsNullOrWhiteSpace(decision.EditedPayloadJson))
+                pendingEdits.Add((nodeKey, decision.EditedPayloadJson.Trim()));
         }
         foreach (var edit in pendingEdits)
         {
+            var confirmed = edit.Text.Length == 0;
             keptChanges.Add(new ChangeOperationDto(Guid.NewGuid(), ChangeOperationKind.ResolveIssue,
                 JsonSerializer.Serialize(new { nodeKey = edit.NodeKey.ToString("D") }), null,
                 CanonicalJson.Serialize(new ResolveIssuePayload(ReleaseGate.PendingCode,
                     JsonSerializer.Serialize(new { confirmedText = edit.Text }))),
-                [], ChangeOrigin.Human, ReviewRequirement.NeedsReview, [], OperationReviewStatus.AcceptedEdited,
-                "人工确认待确认内容", null, edit.Text));
+                [], ChangeOrigin.Human, ReviewRequirement.NeedsReview, [],
+                confirmed ? OperationReviewStatus.Accepted : OperationReviewStatus.AcceptedEdited,
+                confirmed ? "人工确認待確認內容" : "人工修改並确认待确认内容", null, edit.Text));
         }
         edited += pendingEdits.Count;
-        if (reverted == 0 && edited == 0)
+        if (reverted == 0 && edited == 0 && rejectedModules.Count == 0 && editedModules.Count == 0)
             return Fail(AutomationErrorCodes.SourceInvalid, "这些决定不改变草稿内容（已接受或推迟），无需重建。");
 
-        var document = ApplyDecisions(revision.Document, descriptions, pendingEdits);
+        var document = ApplyDecisions(revision.Document, descriptions, pendingEdits, rejectedModules, editedModules);
         return await PersistRevisionAsync(revision, document, keptChanges, descriptions.Keys, ct);
+    }
+
+    private static Guid? PayloadNodeKey(string json)
+    {
+        try
+        {
+            var node = JsonDocument.Parse(json).RootElement;
+            return node.TryGetProperty("NodeKey", out var key) && key.TryGetGuid(out var id)
+                ? id
+                : node.TryGetProperty("nodeKey", out var lower) && lower.TryGetGuid(out var lowerId) ? lowerId : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -305,7 +348,8 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
     /// operation on a new immutable revision, never an in-place edit of the draft a person is reviewing.
     /// </summary>
     public async Task<CommandResult<DraftRevisionDto>> ApplyDraftedContentAsync(Guid workPackageId,
-        IReadOnlyDictionary<Guid, IReadOnlyList<Block>> drafted, CancellationToken ct = default)
+        IReadOnlyDictionary<Guid, IReadOnlyList<Block>> drafted, CancellationToken ct = default,
+        RunScope? runScope = null)
     {
         if (drafted.Count == 0) return Fail(AutomationErrorCodes.SourceInvalid, "没有可写入的起草内容。");
         var latest = await LoadLatestAsync(workPackageId, ct);
@@ -332,7 +376,7 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
         }
         var document = revision.Document with { Roots = revision.Document.Roots.Select(Visit).ToList() };
         if (applied == 0) return Fail(AutomationErrorCodes.SourceInvalid, "没有与草稿匹配的空模块，未写入任何起草内容。");
-        return await PersistRevisionAsync(revision, document, changes, [], ct);
+        return await PersistRevisionAsync(revision, document, changes, [], ct, runScope);
     }
 
     /// <summary>
@@ -341,7 +385,8 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
     /// </summary>
     private async Task<CommandResult<DraftRevisionDto>> PersistRevisionAsync(DraftRevisionDto revision,
         DraftDocument document, IReadOnlyList<ChangeOperationDto> changes,
-        IEnumerable<(Guid NodeKey, Guid BlockId, Guid ElementId)> editedInstances, CancellationToken ct)
+        IEnumerable<(Guid NodeKey, Guid BlockId, Guid ElementId)> editedInstances, CancellationToken ct,
+        RunScope? runScope = null)
     {
         var edited = editedInstances.ToHashSet();
         var documentJson = JsonSerializer.Serialize(document, JsonOptions);
@@ -361,6 +406,23 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
         await using var db = factory.Create();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var draftRow = await db.AutomationDrafts.SingleAsync(d => d.Id == revision.DraftId, ct);
+        // The write is fenced inside the transaction: a result that arrives after a cancel, a takeover or a newer
+        // generation must not add a revision, and a head moved by another writer invalidates this attempt entirely.
+        if (draftRow.CurrentRevisionId != revision.Id)
+            return CommandResult<DraftRevisionDto>.Conflict(AutomationErrorCodes.ReviewConflict,
+                "草稿已有更新的修订，本次结果不再写入。");
+        if (runScope is { } run)
+        {
+            var package = await db.WorkPackages.AsNoTracking().SingleOrDefaultAsync(p => p.Id == run.WorkPackageId, ct);
+            var runRow = await db.AutomationRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == run.RunId, ct);
+            var fenced = package is null || runRow is null
+                || !Enum.TryParse<WorkPackageStatus>(package.Status, out var status)
+                || status != WorkPackageStatus.Running
+                || package.CurrentRunId != run.RunId || package.RunGeneration != run.RunGeneration
+                || runRow.Status != nameof(WorkPackageStatus.Running) || runRow.EndedAtUtc is not null;
+            if (fenced)
+                return CommandResult<DraftRevisionDto>.Cancelled("任务已取消或被接管，迟到的模型结果不再写入草稿。");
+        }
         var revisionNo = (await db.DraftRevisions.Where(r => r.DraftId == revision.DraftId)
             .MaxAsync(r => (int?)r.RevisionNo, ct) ?? 0) + 1;
         var row = new DraftRevisionRow
@@ -448,9 +510,11 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
     /// </summary>
     private static DraftDocument ApplyDecisions(DraftDocument document,
         IReadOnlyDictionary<(Guid NodeKey, Guid BlockId, Guid ElementId), string> descriptions,
-        IReadOnlyList<(Guid NodeKey, string Text)> pendingEdits)
+        IReadOnlyList<(Guid NodeKey, string Text)> pendingEdits,
+        IReadOnlySet<Guid> rejectedModules, IReadOnlyDictionary<Guid, string> editedModules)
     {
-        if (descriptions.Count == 0 && pendingEdits.Count == 0) return document;
+        if (descriptions.Count == 0 && pendingEdits.Count == 0
+            && rejectedModules.Count == 0 && editedModules.Count == 0) return document;
         var confirmations = pendingEdits.GroupBy(e => e.NodeKey)
             .ToDictionary(g => g.Key, g => g.Last().Text);
         DraftNodeDto Visit(DraftNodeDto node)
@@ -468,16 +532,28 @@ public sealed class DraftBuildService(DataContextFactory factory, IKnowledgeCata
             }
             if (content is { } current)
             {
-                foreach (var block in current.Blocks)
+                if (rejectedModules.Contains(node.NodeKey))
                 {
-                    if (confirmed)
-                        block.MapTexts(text => ConfirmPending(text, replacement!) ?? text);
-                    if (block is not ScreenBlock screen) continue;
-                    foreach (var element in screen.Elements)
-                        if (descriptions.TryGetValue((node.NodeKey, screen.Id, element.Id), out var description))
-                            element.Description = description;
+                    // The module was empty before the AI draft; rejecting restores that empty state, and the release gate
+                    // then blocks publication until a person writes the chapter.
+                    content = current with { Blocks = [] };
                 }
-                content = current;
+                else if (editedModules.TryGetValue(node.NodeKey, out var editedText))
+                {
+                    content = current with { Blocks = [new ParagraphBlock { Text = editedText }] };
+                }
+                else
+                {
+                    foreach (var block in current.Blocks)
+                    {
+                        if (confirmed)
+                            block.MapTexts(text => ConfirmPending(text, replacement!) ?? text);
+                        if (block is not ScreenBlock screen) continue;
+                        foreach (var element in screen.Elements)
+                            if (descriptions.TryGetValue((node.NodeKey, screen.Id, element.Id), out var description))
+                                element.Description = description;
+                    }
+                }
             }
             return node with { Title = title, Content = content, Children = node.Children.Select(Visit).ToList() };
         }

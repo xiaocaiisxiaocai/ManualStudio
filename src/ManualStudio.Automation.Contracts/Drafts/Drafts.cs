@@ -75,6 +75,25 @@ public sealed record DraftModuleContent(
     int? LibraryVersion = null,
     string? BaseContentHash = null);
 
+/// <summary>
+/// One task-fixed source text for drafting. The runtime reads these from the task's own source revisions, so a model is
+/// never limited to whatever happens to be attached to the machine page.
+/// </summary>
+public sealed record DraftSourceDocument(string Name, string Kind, string Text);
+
+/// <summary>
+/// Everything a drafting call must know: the task evidence, the exact chapter, and the module key used for the safety
+/// check. Passing only machineId/type made the model draft the wrong chapter from old machine documents.
+/// </summary>
+public sealed record DraftModuleRequest(
+    int MachineId,
+    ModuleType Type,
+    string Title,
+    string? ModuleKey,
+    IReadOnlyList<Block> CurrentBlocks,
+    IReadOnlyList<DraftSourceDocument> Sources,
+    string? Instruction = null);
+
 /// <summary>Immutable, self-contained manual draft. NodeKey, not ManualNode.Id, is the identity.</summary>
 public sealed record DraftNodeDto(
     Guid NodeKey,

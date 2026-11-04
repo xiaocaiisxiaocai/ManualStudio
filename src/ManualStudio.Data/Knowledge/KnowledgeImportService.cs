@@ -80,10 +80,11 @@ public sealed class KnowledgeImportService(DataContextFactory factory, SourceSto
             .OrderByDescending(r => r.CreatedAtUtc).FirstOrDefaultAsync(ct);
         // Ownership is read from the located occurrences, not from the single ImportRunId: two sources that share a
         // definition share one candidate row, and "last import wins" would make the other source's disappearance check
-        // silently skip it.
+        // silently skip it. Withdraw the occurrences of the revision this import supersedes, so a shared candidate
+        // located in an older revision of this artifact is still found when the definition disappears.
         var previousCandidates = previousRun is null ? [] : await db.KnowledgeCandidates
-            .Where(c => c.LocationsJson.Contains(source.rev.Id.ToString("D")) ||
-                        c.ImportRunId == previousRun.Id).ToListAsync(ct);
+            .Where(c => c.ImportRunId == previousRun.Id ||
+                        c.LocationsJson.Contains(previousRun.SourceRevisionId.ToString("D"))).ToListAsync(ct);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var run = new KnowledgeImportRunRow
@@ -531,7 +532,9 @@ public sealed class KnowledgeImportService(DataContextFactory factory, SourceSto
     private static string LocationKey(StoredLocation location)
     {
         var l = location.Locator;
-        return $"{l.PartUri}|{l.BodyBlockIndex}|{l.ParagraphIndex}|{l.TableIndex}|{l.RowIndex}|{l.CellIndex}|" +
+        // The source revision is part of the identity: identical document structure in two sources (or two revisions)
+        // are separate occurrences, otherwise the second source's evidence would be deduplicated away.
+        return $"{l.SourceRevisionId}|{l.PartUri}|{l.BodyBlockIndex}|{l.ParagraphIndex}|{l.TableIndex}|{l.RowIndex}|{l.CellIndex}|" +
                $"{l.ImageHash}|{l.ImageOccurrenceOrdinal}|{location.RawTextHash}";
     }
 }

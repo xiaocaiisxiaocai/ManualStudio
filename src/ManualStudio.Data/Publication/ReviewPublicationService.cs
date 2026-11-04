@@ -141,7 +141,7 @@ public sealed class ReviewPublicationService : IReviewService
         var planBlob = await _blobs.PutJsonAsync("review-plan", planJson, ct);
 
         var prepared = new PreparedArtifactManifestDto(draftRevisionId, draft.ContentHash,
-            ExportOptionsHash(languages, plan, template, logo, db), artifacts);
+            ExportOptionsHash(languages, plan, template, logo, draft.Document.TargetMachineId, db), artifacts);
         var preparedJson = JsonSerializer.Serialize(prepared);
         var preparedHash = CanonicalJson.Hash(prepared);
         var preparedBlob = await _blobs.PutJsonAsync("review-artifacts", preparedJson, ct);
@@ -433,7 +433,8 @@ public sealed class ReviewPublicationService : IReviewService
             return CommandResult<RunHandle>.Rejected(AutomationErrorCodes.NotFound, "找不到任务。");
         // Really start the next generation: leaving the task at AwaitingReview made the request a dead end and no later
         // start command accepted that state.
-        return await new TaskStore(_factory).StartNextRunAsync(packageId, request.UserInstruction, actor, ct);
+        return await new TaskStore(_factory).StartNextRunAsync(packageId, request.UserInstruction, actor,
+            request.OperationIds, ct);
     }
 
     public async Task<CommandResult<ApproveAndPublishResult>> ApproveAndPublishAsync(HostApprovalCommand command,
@@ -512,7 +513,7 @@ public sealed class ReviewPublicationService : IReviewService
         var preparedLanguages = preparedManifest.Artifacts.Select(a => a.Language).Distinct(StringComparer.Ordinal).ToList();
         var currentExportHash = ExportOptionsHash(preparedLanguages,
             new ExportPlan(preparedLanguages, plan.OutputRootId, draft.Document.Version, plan.OverwritePolicy),
-            _settings.Get(SettingKeys.WordTemplate), _settings.Get(SettingKeys.CoverLogo), db);
+            _settings.Get(SettingKeys.WordTemplate), _settings.Get(SettingKeys.CoverLogo), draft.Document.TargetMachineId, db);
         if (currentExportHash != preparedManifest.ExportOptionsHash)
             return ApproveFail(AutomationErrorCodes.DraftStale,
                 "渲染输入（模板、机型变量或译文）已变化；请重新准备审核包，不能发布按旧输入生成的 Word。");
@@ -700,8 +701,32 @@ public sealed class ReviewPublicationService : IReviewService
             .Select(g => g.OrderByDescending(r => r.CreatedAtUtc).First()).ToList();
         var unapplied = latest.Count(r => r.Action is nameof(ReviewDecisionAction.Reject)
             or nameof(ReviewDecisionAction.AcceptEdited) or nameof(ReviewDecisionAction.RequestRewrite));
-        return unapplied == 0 ? null
-            : $"有 {unapplied} 项拒绝或修改后接受的决定尚未应用到草稿；请先「应用决定并重建审核包」，旧审核包不能发布。";
+        if (unapplied > 0)
+            return $"有 {unapplied} 项拒绝或修改后接受的决定尚未应用到草稿；请先「应用决定并重建审核包」，旧审核包不能发布。";
+        // A plain accept of a pending-content confirmation only counts when its result exists as draft content:
+        // the delivered Word must not still carry the 【待確認】 marker after a person confirmed the text.
+        var package = await db.ReviewPackages.AsNoTracking().SingleOrDefaultAsync(p => p.Id == packageId, ct);
+        if (package is not null
+            && JsonSerializer.Deserialize<List<ReviewOperationDto>>(package.OperationsJson) is { } operations
+            && operations.Any(o => o.Kind == ChangeOperationKind.ResolveIssue))
+        {
+            var resolveIssueIds = operations.Where(o => o.Kind == ChangeOperationKind.ResolveIssue)
+                .Select(o => o.OperationId).ToHashSet();
+            var confirmed = latest.Any(r => r.Action == nameof(ReviewDecisionAction.Accept)
+                && JsonSerializer.Deserialize<List<Guid>>(r.SelectedOperationIdsJson) is { } ids
+                && ids.Any(resolveIssueIds.Contains));
+            if (confirmed)
+            {
+                var draftId = await db.DraftRevisions.AsNoTracking().Where(r => r.Id == package.DraftRevisionId)
+                    .Select(r => (Guid?)r.DraftId).SingleOrDefaultAsync(ct);
+                var head = draftId is Guid id ? await db.AutomationDrafts.AsNoTracking()
+                    .Where(d => d.Id == id).Select(d => d.CurrentRevisionId ?? Guid.Empty).SingleOrDefaultAsync(ct)
+                    : Guid.Empty;
+                if (head == package.DraftRevisionId)
+                    return "已确认的待确认内容尚未写入草稿；请先「应用决定并重建审核包」，正式发布不能仍带【待確認】标记。";
+            }
+        }
+        return null;
     }
 
     private static async Task<Guid?> WorkPackageOfDraftAsync(ManualStudioDbContext db, Guid draftId, CancellationToken ct)
@@ -972,9 +997,14 @@ public sealed class ReviewPublicationService : IReviewService
     /// silently unlock an older, still-incomplete document.
     /// </summary>
     private string ExportOptionsHash(IReadOnlyList<string> languages, ExportPlan plan, string? template, string? logo,
-        ManualStudioDbContext db)
+        int machineId, ManualStudioDbContext db)
     {
-        var variables = _settings.GlobalVariables();
+        var variables = new Dictionary<string, string>(_settings.GlobalVariables(), StringComparer.Ordinal);
+        // Machine variables and inherited base-machine variables are render inputs just like global variables. Missing
+        // them let a changed machine parameter publish a Word that still showed the old value.
+        var lineage = DataHelpers.LoadLineage(db, machineId);
+        foreach (var (key, value) in lineage.MergedVariables())
+            variables["machine:" + key] = value;
         var translations = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var language in languages.Where(l => l != ManualLanguages.Source))
         {
@@ -985,10 +1015,18 @@ public sealed class ReviewPublicationService : IReviewService
         var terms = db.Terms.AsNoTracking().OrderBy(t => t.Id)
             .Select(t => new { t.Source, t.Translations }).ToList();
         translations["terms"] = CanonicalJson.Hash(terms);
+        // Path changes matter, but so do bytes at the same path: a replaced template or logo must stale the package too.
+        var templateInput = !string.IsNullOrWhiteSpace(template) && File.Exists(template)
+            ? (Path: template, Hash: ByteHash.Sha256Hex(File.ReadAllBytes(template)))
+            : (Path: template, Hash: (string?)null);
+        var logoInput = !string.IsNullOrWhiteSpace(logo) && _assets.Exists(logo)
+            ? (Path: logo, Hash: ByteHash.Sha256Hex(File.ReadAllBytes(_assets.GetPath(logo!))))
+            : (Path: logo, Hash: (string?)null);
         return CanonicalJson.Hash(new
         {
-            languages, plan.OutputRootId, plan.OverwritePolicy, template, logo, exporter = "DocxExporter/3.5.1",
-            variables, translations, renderer = DraftRendering.RendererIdentityHash(),
+            languages, plan.OutputRootId, plan.OverwritePolicy, machineId, template = templateInput,
+            logo = logoInput, exporter = "DocxExporter/3.5.1", variables, translations,
+            renderer = DraftRendering.RendererIdentityHash(),
         });
     }
 

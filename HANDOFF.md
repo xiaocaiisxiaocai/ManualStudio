@@ -1,5 +1,13 @@
 # 项目踩坑记录
 
+## 自动制册适配器与完整流程复核（2026-11-03）
+
+- `IWorkflowAssistant` 替身调用成功不能证明生产适配器使用了任务资料。当前 `AiWorkflowAssistant` 仍读取机型 `MachineDocuments`，未接任务证据，且未传章节键；安全模块应在调用前排除，不能仅依赖后置阻断。
+- `DraftRendering.Manual` 的 ModuleId 是临时身份；交给使用 `EfModuleStore` 的普通翻译服务会漏掉草稿正文。翻译必须使用同一草稿内容源。
+- 重写验收必须检查要求进入执行、正文改变、新审核包创建；仅检查新 generation 启动不够。取消验收须检查零迟到业务写入，不能只看任务状态。
+- 候选 locator 去重必须包含 `SourceRevisionId`，增量删除须移除旧来源修订。已有值的机型变量变化也要纳入审核包失效检查，不能只测试缺失变量后来补值。
+- 本轮可重复证据及逐项状态见 `docs/implementation/CODEX-RECHECK2-2026-11-03.html`；`out/codex-ai-review-probes/observations-20261103-round2.json` 为隔离探针结果，不是真实模型或 Word 视觉验收。
+
 ## 真实改机型样本不能统一替换所有型号和电压（2026-11-02）
 
 - 双机型样本同时出现 `CSL/UF-2200HD`、`CSLF-200HD`、`CSUF-200HD`，应分别对应组合机型、上/下料设备；不能一律替为同一个 `{型號}`。另一份的 `CSLR-6606(TH)` 必须把后缀纳入整体，否则改型后残留 `(TH)`。

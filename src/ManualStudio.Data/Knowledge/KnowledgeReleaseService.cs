@@ -252,6 +252,13 @@ public sealed class KnowledgeReleaseService(DataContextFactory factory, Workflow
             if (!KnowledgeScopeKey.IsValid(scopeOwner))
                 return PreviewFail(AutomationErrorCodes.KnowledgeMissingContext, "知识范围必须是 builtin、series:<id> 或 machine:<id>。");
             var contextIdentity = contextJson is null ? "" : CanonicalJson.HashJson(contextJson);
+            // A candidate that carries source conditions (机构/画面/方向等) must publish with some applicability rule:
+            // a decision that drops all of them would turn a scoped item into a generic one and auto-apply across scopes.
+            // Alias/link/deprecate decisions target existing entries instead of publishing this candidate's content.
+            if (contextJson is null && action is KnowledgeDecisionAction.ApproveVariant or KnowledgeDecisionAction.ApproveTemplate
+                && CandidateHasSourceConditions(candidate.ContextJson))
+                return PreviewFail(AutomationErrorCodes.KnowledgeMissingContext,
+                    $"候选「{candidate.RawLabel}」带有来源适用条件；决定必须保留适用条件，不能发布为通用说明。");
             var candidateStatus = Enum.TryParse<CandidateStatus>(candidate.Status, out var currentStatus)
                 ? currentStatus : CandidateStatus.ReviewReady;
             if (action == KnowledgeDecisionAction.Deprecate)
@@ -718,6 +725,27 @@ public sealed class KnowledgeReleaseService(DataContextFactory factory, Workflow
 
     private static string ContextIdentity(string? contextJson) =>
         string.IsNullOrWhiteSpace(contextJson) ? "" : CanonicalJson.HashJson(contextJson);
+
+    /// <summary>True when the candidate context carries any real source condition (heading/机构, screen, direction, variant…).</summary>
+    private static bool CandidateHasSourceConditions(string? contextJson)
+    {
+        if (string.IsNullOrWhiteSpace(contextJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(contextJson);
+            var root = doc.RootElement;
+            bool HasText(string name) => root.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString());
+            bool HasItems(string name) => root.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.Array && value.EnumerateArray().Any();
+            return HasText("heading") || HasText("group") || HasText("screenTitle")
+                || HasItems("direction") || HasItems("variant") || HasItems("mechanismTags") || HasItems("features");
+        }
+        catch (JsonException)
+        {
+            return true; // an unparsable context may still carry conditions: never generalize it silently.
+        }
+    }
 
     private static (string ScopeOwner, string? ContextJson) ParseScope(string? scopeJson)
     {

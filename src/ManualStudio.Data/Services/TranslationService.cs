@@ -136,12 +136,23 @@ public sealed class TranslationService(DataContextFactory factory, SettingsServi
         ITranslationProvider provider, string? author, IProgress<TranslationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var sources = Segments(manual).Select(r => r.Segment.Text).ToList();
+        return await TranslateMissingAsync(sources, languages, route, provider, author, progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// Translates the caller's exact source texts. Automation passes the segments collected from its draft; passing a
+    /// Manual with temporary module ids would make the memory translate a different library module.
+    /// </summary>
+    public async Task<BatchResult> TranslateMissingAsync(IReadOnlyList<string> sourceTexts, IReadOnlyList<string> languages,
+        TranslationRoute route, ITranslationProvider provider, string? author,
+        IProgress<TranslationProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
         using var db = factory.Create();
         var terms = db.Terms.AsNoTracking().ToList();
         var translator = new BatchTranslator(provider, new DbTranslationMemory(db, author), terms);
         try
         {
-            return await translator.TranslateMissingAsync(sources, languages, route, progress, cancellationToken);
+            return await translator.TranslateMissingAsync(sourceTexts, languages, route, progress, cancellationToken);
         }
         finally
         {
@@ -154,10 +165,18 @@ public sealed class TranslationService(DataContextFactory factory, SettingsServi
     public async Task<BatchResult> TranslateMissingAsync(Manual manual, IReadOnlyList<string> languages, TranslationRoute route,
         string? author, IProgress<TranslationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        var sources = Segments(manual).Select(r => r.Segment.Text).ToList();
+        return await TranslateMissingAsync(sources, languages, route, author, progress, cancellationToken);
+    }
+
+    public async Task<BatchResult> TranslateMissingAsync(IReadOnlyList<string> sourceTexts, IReadOnlyList<string> languages,
+        TranslationRoute route, string? author, IProgress<TranslationProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
         var provider = CreateProvider();
         try
         {
-            return await TranslateMissingAsync(manual, languages, route, provider, author, progress, cancellationToken);
+            return await TranslateMissingAsync(sourceTexts, languages, route, provider, author, progress, cancellationToken);
         }
         finally
         {

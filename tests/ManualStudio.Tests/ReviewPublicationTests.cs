@@ -465,13 +465,37 @@ public sealed class ReviewPublicationTests : IDisposable
             Human());
         Assert.True(accepted.IsSuccess, accepted.Message);
 
-        var artifact = prepared.Artifacts.Single();
+        // The confirmation must be materialized into the draft before publication: approving without the rebuild
+        // would deliver a formal Word that still says 【待確認】.
+        var unmaterialized = await _review.ApproveAndPublishAsync(new HostApprovalCommand(prepared.Id,
+            prepared.PackageHash, draft.Id, [operation.OperationId], prepared.QaManifestHash!,
+            prepared.PublicationPlanHash, prepared.PreparedArtifactManifestHash), Human());
+        Assert.False(unmaterialized.IsSuccess);
+
+        var applied = await _review.ApplyDecisionsAsync(prepared.Id, prepared.PackageHash, Human());
+        Assert.True(applied.IsSuccess, applied.Message);
+        var confirmed = applied.Value!;
+        Assert.NotEqual(draft.Id, confirmed.DraftRevisionId);
+        var artifact = confirmed.Artifacts.Single();
         var attested = (await _review.RecordVisualCheckAsync(new VisualCheckAttestationCommand(
-            prepared.Id, prepared.PackageHash, [artifact.BlobHash], "Word", "已检查"), Human())).Value!;
+            confirmed.Id, confirmed.PackageHash, [artifact.BlobHash], "Word", "已检查"), Human())).Value!;
+        var approvedIds = confirmed.Operations
+            .Where(o => o.Status is OperationReviewStatus.Accepted or OperationReviewStatus.AcceptedEdited)
+            .Select(o => o.OperationId).ToList();
         var approved = await _review.ApproveAndPublishAsync(new HostApprovalCommand(attested.Id, attested.PackageHash,
-            draft.Id, [operation.OperationId], attested.QaManifestHash!, attested.PublicationPlanHash,
+            confirmed.DraftRevisionId, approvedIds, attested.QaManifestHash!, attested.PublicationPlanHash,
             attested.PreparedArtifactManifestHash), Human());
         Assert.True(approved.IsSuccess, approved.Message);
+
+        var finalPath = Path.Combine(_output.AuthorizedPath,
+            approved.Value!.Attempt.Artifacts.Single().FinalRelativePath.Replace('/', Path.DirectorySeparatorChar));
+        var text = string.Join("\n", ManualStudio.Import.Word.WordDocumentReader.Read(finalPath).Select(b => b switch
+        {
+            ManualStudio.Import.DocParagraph paragraph => paragraph.Text,
+            ManualStudio.Import.DocTable table => string.Join("\n", table.Rows.SelectMany(row => row)),
+            _ => "",
+        }));
+        Assert.DoesNotContain("【待確認】", text, StringComparison.Ordinal);
     }
 
     [Fact]

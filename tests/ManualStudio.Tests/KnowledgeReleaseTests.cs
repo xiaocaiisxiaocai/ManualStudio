@@ -106,7 +106,7 @@ public sealed class KnowledgeReleaseTests : IDisposable
         var candidate = group.Candidates.Single();
         var decision = await _import.SubmitDecisionsAsync([
             new KnowledgeDecisionRequest(group.GroupId, group.GroupVersion, KnowledgeDecisionAction.ApproveVariant, null,
-                "{\"scopeOwnerKey\":\"machine:1\"}", "审核通过", [candidate.CandidateId]),
+                "{\"scopeOwnerKey\":\"machine:1\",\"group\":\"機構\"}", "审核通过", [candidate.CandidateId]),
         ], new ActorContext(ActorKind.Human, "reviewer", "审核员"));
         var service = new KnowledgeReleaseService(_factory, _blobs);
         var preview = await service.PrepareReleaseAsync([decision.Value![0].Id], null,
@@ -191,6 +191,39 @@ public sealed class KnowledgeReleaseTests : IDisposable
     }
 
     [Fact]
+    public async Task A_decision_that_drops_candidate_conditions_cannot_publish_a_generic_entry()
+    {
+        var revision = await StoreExplanation("ctx.docx", ["平台機構", "JOG+：按此鍵可使右列橫移伺服寸動前進"]);
+        await _import.ImportAsync(revision.SourceRevisionId, new KnowledgeImportOptions(false, false, true, null),
+            revision.BlobHash, ActorContext.System("test"));
+        var group = (await _import.GetGroupsAsync(null, null, 50)).Value!.Groups.Single(g => g.LabelKey == "jog+");
+
+        var bare = await _import.SubmitDecisionsAsync([
+            new KnowledgeDecisionRequest(group.GroupId, group.GroupVersion, KnowledgeDecisionAction.ApproveVariant, null,
+                "{\"scopeOwnerKey\":\"builtin\"}", "丢弃来源条件", [group.Candidates.First().CandidateId]),
+        ], Human());
+        Assert.True(bare.IsSuccess, bare.Message);
+        var blocked = await new KnowledgeReleaseService(_factory, _blobs).PrepareReleaseAsync(
+            [bare.Value![0].Id], null, Human());
+        Assert.False(blocked.IsSuccess);
+        Assert.Equal(AutomationErrorCodes.KnowledgeMissingContext, blocked.ErrorCode);
+
+        // The fixed review page merges the candidate conditions (heading→group) into the decision scope.
+        var scoped = await _import.SubmitDecisionsAsync([
+            new KnowledgeDecisionRequest(group.GroupId, group.GroupVersion + 1, KnowledgeDecisionAction.ApproveVariant, null,
+                "{\"scopeOwnerKey\":\"builtin\",\"group\":\"平台機構\"}", "保留来源条件", [group.Candidates.First().CandidateId]),
+        ], Human());
+        Assert.True(scoped.IsSuccess, scoped.Message);
+        var preview = await new KnowledgeReleaseService(_factory, _blobs).PrepareReleaseAsync(
+            [scoped.Value![0].Id], null, Human());
+        Assert.True(preview.IsSuccess, preview.Message);
+        var release = await PublishAsync(new KnowledgeReleaseService(_factory, _blobs), null, [scoped.Value![0].Id]);
+        var elsewhere = await new KnowledgeReleaseService(_factory, _blobs).ResolveAsync(
+            new LabelQuery("JOG+", null, null, null, null, null, "手臂機構", [], [], null, release!.Id));
+        Assert.Equal(LabelResolutionStatus.NoMatch, elsewhere.Value!.Status);
+    }
+
+    [Fact]
     public async Task Scope_null_and_duplicate_release_versions_are_rejected_by_the_database()
     {
         await using (var db = _factory.Create())
@@ -227,7 +260,7 @@ public sealed class KnowledgeReleaseTests : IDisposable
             var candidate = group.Candidates.First();
             var decision = await _import.SubmitDecisionsAsync([
                 new KnowledgeDecisionRequest(group.GroupId, group.GroupVersion, KnowledgeDecisionAction.ApproveVariant, null,
-                    "{\"scopeOwnerKey\":\"builtin\"}", "接受", [candidate.CandidateId]),
+                    "{\"scopeOwnerKey\":\"builtin\",\"group\":\"機構\"}", "接受", [candidate.CandidateId]),
             ], Human());
             Assert.True(decision.IsSuccess, decision.Message);
             decisions.Add(decision.Value![0].Id);
@@ -242,7 +275,7 @@ public sealed class KnowledgeReleaseTests : IDisposable
         var newGroup = (await _import.GetGroupsAsync(null, null, 50)).Value!.Groups.Single(g => g.LabelKey == "new_c");
         var newDecision = await _import.SubmitDecisionsAsync([
             new KnowledgeDecisionRequest(newGroup.GroupId, newGroup.GroupVersion, KnowledgeDecisionAction.ApproveVariant,
-                null, "{\"scopeOwnerKey\":\"builtin\"}", "接受", [newGroup.Candidates.First().CandidateId]),
+                null, "{\"scopeOwnerKey\":\"builtin\",\"group\":\"機構\"}", "接受", [newGroup.Candidates.First().CandidateId]),
         ], Human());
         var releaseTwo = await PublishAsync(service, releaseOne!.Id, [newDecision.Value![0].Id]);
         Assert.NotNull(releaseTwo);
@@ -254,7 +287,7 @@ public sealed class KnowledgeReleaseTests : IDisposable
         Assert.Contains(revisions, r => r.LabelKey == "new_c");
 
         // A task pinned to the first release must still resolve within it, not against the newer active release.
-        var pinned = await service.ResolveAsync(new LabelQuery("OLD_A", null, null, null, null, null, null, [], [], null,
+        var pinned = await service.ResolveAsync(new LabelQuery("OLD_A", null, null, null, null, null, "機構", [], [], null,
             releaseOne.Id));
         Assert.Equal(LabelResolutionStatus.Unique, pinned.Value!.Status);
     }
@@ -344,7 +377,7 @@ public sealed class KnowledgeReleaseTests : IDisposable
         var groupA = (await _import.GetGroupsAsync(null, null, 50)).Value!.Groups.Single(g => g.LabelKey == "aaa");
         var decisionA = await _import.SubmitDecisionsAsync([
             new KnowledgeDecisionRequest(groupA.GroupId, groupA.GroupVersion, KnowledgeDecisionAction.ApproveVariant, null,
-                "{\"scopeOwnerKey\":\"builtin\"}", "接受甲", [groupA.Candidates.First().CandidateId]),
+                "{\"scopeOwnerKey\":\"builtin\",\"group\":\"機構\"}", "接受甲", [groupA.Candidates.First().CandidateId]),
         ], Human());
 
         var second = await StoreExplanation("second-source.docx", ["機構", "BBB：說明乙"]);
@@ -353,7 +386,7 @@ public sealed class KnowledgeReleaseTests : IDisposable
         var groupB = (await _import.GetGroupsAsync(null, null, 50)).Value!.Groups.Single(g => g.LabelKey == "bbb");
         await _import.SubmitDecisionsAsync([
             new KnowledgeDecisionRequest(groupB.GroupId, groupB.GroupVersion, KnowledgeDecisionAction.ApproveVariant, null,
-                "{\"scopeOwnerKey\":\"builtin\"}", "接受乙", [groupB.Candidates.First().CandidateId]),
+                "{\"scopeOwnerKey\":\"builtin\",\"group\":\"機構\"}", "接受乙", [groupB.Candidates.First().CandidateId]),
         ], Human());
 
         var scoped = await _import.GetDecisionsAsync(

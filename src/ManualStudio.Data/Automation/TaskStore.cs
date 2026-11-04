@@ -98,7 +98,7 @@ public sealed class TaskStore(DataContextFactory factory)
     /// the next round; leaving the task parked on AwaitingReview with a stale package was a dead end.
     /// </summary>
     public async Task<CommandResult<RunHandle>> StartNextRunAsync(Guid workPackageId, string reason, ActorContext actor,
-        CancellationToken ct = default)
+        IReadOnlyList<Guid>? rewriteOperations = null, CancellationToken ct = default)
     {
         await using var db = factory.Create();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -132,7 +132,10 @@ public sealed class TaskStore(DataContextFactory factory)
         await db.SaveChangesAsync(ct);
         if (!string.IsNullOrWhiteSpace(reason))
         {
-            await AppendEventAsync(db, wp.Id, run.Id, "review.revision-requested", reason, null, ct);
+            // The payload is the run's input, not just a log line: the drafting stage reads the instruction and the
+            // selected operations from here.
+            var payload = JsonSerializer.Serialize(new { instruction = reason, operationIds = rewriteOperations ?? [] });
+            await AppendEventAsync(db, wp.Id, run.Id, "review.revision-requested", reason, payload, ct);
             await db.SaveChangesAsync(ct);
         }
         await tx.CommitAsync(ct);

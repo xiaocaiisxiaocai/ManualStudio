@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using ManualStudio.Automation.Contracts.Common;
 using ManualStudio.Automation.Contracts.Drafts;
 using ManualStudio.Automation.Contracts.Jobs;
+using ManualStudio.Automation.Contracts.Ports;
 using ManualStudio.Automation.Contracts.Publication;
 using ManualStudio.Automation.Contracts.Review;
 using ManualStudio.Desktop.Services;
@@ -271,10 +272,26 @@ public sealed partial class ReviewWorkspaceViewModel(AppServices services) : Vie
                 : run.Message ?? "重写运行失败，请在「制册任务」页查看原因。";
             if (run.IsSuccess)
             {
-                // Jump straight to the package prepared from the new draft head, instead of showing the stale one.
+                // The run produces a new draft; the review package must be prepared explicitly. Without this step the UI
+                // jumped to a package that did not exist and left the user on the stale one.
                 var task = await services.AutomationTasks.StatusAsync(result.Value.WorkPackageId);
                 if (task.IsSuccess && Guid.TryParse(task.Value!.Summary.CurrentDraftRevisionId, out var headId))
                 {
+                    var draft = await services.DraftBuilds.LoadAsync(headId);
+                    if (draft.IsSuccess)
+                    {
+                        var output = await services.AutomationTasks.EnsureOutputRootAsync("制册输出",
+                            Path.Combine(services.Paths.ExportsDir, "automation"));
+                        var prepared = await services.Review.PrepareReviewAsync(headId, draft.Value!.ContentHash,
+                            new ExportPlan(draft.Value.Document.Languages, output.Id, draft.Value.Document.Version,
+                                OverwritePolicy.VersionedName));
+                        if (prepared.IsSuccess)
+                        {
+                            await LoadAsync(prepared.Value!.Id);
+                            return;
+                        }
+                        Status = "重写已执行，但准备新审核包失败：" + (prepared.Message ?? "未知原因");
+                    }
                     var found = await services.Review.FindForDraftAsync(headId);
                     if (found.IsSuccess)
                     {

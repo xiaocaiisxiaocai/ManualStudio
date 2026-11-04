@@ -19,7 +19,7 @@ internal sealed class DraftModuleStore : IModuleSource
 }
 
 public sealed record DraftRender(Manual Manual, IReadOnlyList<(string Language, RenderedManual Rendered)> Documents,
-    IReadOnlyList<Issue> Issues);
+    IReadOnlyList<Issue> Issues, IReadOnlyList<string> SegmentTexts);
 
 /// <summary>Renders a draft without touching business rows. The rendered objects are also the snapshot payload.</summary>
 public static class DraftRendering
@@ -103,7 +103,11 @@ public static class DraftRendering
                     issues.Add(mapped);
             }
         }
-        return new DraftRender(manual, rendered, issues);
+        var segments = ManualSegments.Collect(manual, lineage, new DraftModuleStore(modules),
+                new RenderOptions { GlobalVariables = settings.GlobalVariables(), AssetExists = assets.Exists })
+            .Select(segment => segment.Text)
+            .ToList();
+        return new DraftRender(manual, rendered, issues, segments);
     }
 
     public static string RendererIdentityHash() => CanonicalJson.Hash(new

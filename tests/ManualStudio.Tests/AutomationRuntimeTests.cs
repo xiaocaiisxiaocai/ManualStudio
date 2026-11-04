@@ -4,6 +4,7 @@ using ManualStudio.Automation.Contracts.Drafts;
 using ManualStudio.Automation.Contracts.Jobs;
 using ManualStudio.Automation.Contracts.Ports;
 using ManualStudio.Automation.Contracts.Providers;
+using ManualStudio.Automation.Contracts.Review;
 using ManualStudio.Automation.Contracts.Sources;
 using ManualStudio.Automation.Contracts.Stages;
 using ManualStudio.Automation.Contracts.Validation;
@@ -160,16 +161,16 @@ public sealed class AutomationRuntimeTests : IDisposable
         public int DraftCalls { get; private set; }
         public int TranslateCalls { get; private set; }
 
-        public Task<CommandResult<DraftedModule>> DraftModuleAsync(int machineId, ModuleType type, string title,
+        public Task<CommandResult<DraftedModule>> DraftModuleAsync(DraftModuleRequest request,
             CancellationToken ct = default)
         {
             DraftCalls++;
             return Task.FromResult(CommandResult<DraftedModule>.Ok(new DraftedModule(
-                [new ParagraphBlock { Text = $"模型起草：{title}【待確認】" }], ["spec.txt"])));
+                [new ParagraphBlock { Text = $"模型起草：{request.Title}【待確認】" }], ["spec.txt"])));
         }
 
-        public Task<CommandResult<int>> TranslateMissingAsync(Manual manual, IReadOnlyList<string> languages,
-            CancellationToken ct = default)
+        public Task<CommandResult<int>> TranslateMissingAsync(IReadOnlyList<string> sourceTexts,
+            IReadOnlyList<string> languages, CancellationToken ct = default)
         {
             TranslateCalls++;
             return Task.FromResult(CommandResult<int>.Ok(0));
@@ -195,6 +196,127 @@ public sealed class AutomationRuntimeTests : IDisposable
         var step = await db.StepExecutions.AsNoTracking().SingleAsync(s => s.StepKey == "DraftContent");
         Assert.Contains("\"drafted\":1", step.OutputJson);
         Assert.True(await db.ReviewPackages.CountAsync() == 0);
+    }
+
+    [Fact]
+    public async Task A_cancelled_or_taken_over_run_cannot_write_late_model_results()
+    {
+        var runtime = new AutomationRuntime(_factory, _paths, _catalog, _drafts, null, new SpyAssistant());
+        var (package, firstRun) = await SeedTask(emptyModule: true);
+        var first = await runtime.RunAsync(package.Id, "worker-1");
+        Assert.True(first.IsSuccess, first.Message);
+        Guid headBefore;
+        await using (var db = _factory.Create())
+        {
+            headBefore = (await db.AutomationDrafts.AsNoTracking().SingleAsync()).CurrentRevisionId!.Value;
+        }
+        var head = (await _drafts.LoadLatestAsync(package.Id)).Value!;
+        var nodeKey = FindContentKey(head.Document.Roots);
+        Assert.NotEqual(Guid.Empty, nodeKey);
+
+        // Generation 1 is superseded by generation 2: the old run's model result must not land.
+        var next = await _tasks.StartNextRunAsync(package.Id, "重写要求",
+            new ActorContext(ActorKind.Human, "reviewer", "审核员"));
+        Assert.True(next.IsSuccess, next.Message);
+        var staleScope = new RunScope(package.Id, firstRun.RunId, firstRun.RunGeneration, firstRun.FenceToken, null,
+            ActorContext.System("worker-1"), null);
+        var stale = await _drafts.ApplyDraftedContentAsync(package.Id,
+            new Dictionary<Guid, IReadOnlyList<Block>> { [nodeKey] = [new ParagraphBlock { Text = "迟到的结果" }] },
+            CancellationToken.None, staleScope);
+        Assert.Equal(CommandStatus.Cancelled, stale.Status);
+
+        // A cancel while the model call is in flight also keeps the draft untouched.
+        var currentScope = new RunScope(package.Id, next.Value!.RunId, next.Value!.RunGeneration,
+            next.Value!.FenceToken, null, ActorContext.System("worker-2"), null);
+        var cancelled = await _tasks.CancelAsync(package.Id, "用户取消",
+            new ActorContext(ActorKind.Human, "reviewer", "审核员"));
+        Assert.True(cancelled.IsSuccess, cancelled.Message);
+        var late = await _drafts.ApplyDraftedContentAsync(package.Id,
+            new Dictionary<Guid, IReadOnlyList<Block>> { [nodeKey] = [new ParagraphBlock { Text = "迟到的结果" }] },
+            CancellationToken.None, currentScope);
+        Assert.Equal(CommandStatus.Cancelled, late.Status);
+
+        await using var check = _factory.Create();
+        Assert.Equal(2, await check.DraftRevisions.CountAsync());
+        Assert.Equal(headBefore, (await check.AutomationDrafts.AsNoTracking().SingleAsync()).CurrentRevisionId);
+    }
+
+    private static Guid FindContentKey(IReadOnlyList<DraftNodeDto> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.Content is not null) return node.NodeKey;
+            var child = FindContentKey(node.Children);
+            if (child != Guid.Empty) return child;
+        }
+        return Guid.Empty;
+    }
+
+    [Fact]
+    public async Task An_ai_created_module_can_be_rejected_back_to_empty()
+    {
+        var runtime = new AutomationRuntime(_factory, _paths, _catalog, _drafts, null, new SpyAssistant());
+        var (package, _) = await SeedTask(emptyModule: true);
+        var run = await runtime.RunAsync(package.Id, "worker-1");
+        Assert.True(run.IsSuccess, run.Message);
+        var head = (await _drafts.LoadLatestAsync(package.Id)).Value!;
+        var change = Assert.Single(head.Changes, c => c.Kind == ChangeOperationKind.CreateLocalModule);
+        var nodeKey = Guid.Parse(JsonDocument.Parse(change.AfterPayloadJson).RootElement.GetProperty("NodeKey").GetString()!);
+        var operation = new ReviewOperationDto(change.OperationId, change.Kind, change.Title ?? "AI 起草",
+            change.BeforePreview, change.AfterPreview, change.EvidenceIds, change.RiskCodes, change.ReviewRequirement,
+            change.Status, nodeKey);
+
+        var rejected = await _drafts.ApplyDecisionsAsync(head.Id, head.ContentHash, [operation],
+            new Dictionary<Guid, ReviewDecisionItem>
+            {
+                [change.OperationId] = new(change.OperationId, ReviewDecisionAction.Reject, null, "不要 AI 内容"),
+            });
+        Assert.True(rejected.IsSuccess, rejected.Message);
+        var node = FindNode(rejected.Value!.Document.Roots, nodeKey);
+        Assert.NotNull(node.Content);
+        Assert.Empty(node.Content!.Blocks);
+        Assert.Equal(OperationReviewStatus.Rejected,
+            rejected.Value.Changes.Single(c => c.Kind == ChangeOperationKind.CreateLocalModule).Status);
+    }
+
+    [Fact]
+    public async Task An_ai_created_module_can_be_accepted_with_edited_text()
+    {
+        var runtime = new AutomationRuntime(_factory, _paths, _catalog, _drafts, null, new SpyAssistant());
+        var (package, _) = await SeedTask(emptyModule: true);
+        var run = await runtime.RunAsync(package.Id, "worker-1");
+        Assert.True(run.IsSuccess, run.Message);
+        var head = (await _drafts.LoadLatestAsync(package.Id)).Value!;
+        var change = Assert.Single(head.Changes, c => c.Kind == ChangeOperationKind.CreateLocalModule);
+        var nodeKey = Guid.Parse(JsonDocument.Parse(change.AfterPayloadJson).RootElement.GetProperty("NodeKey").GetString()!);
+        var operation = new ReviewOperationDto(change.OperationId, change.Kind, change.Title ?? "AI 起草",
+            change.BeforePreview, change.AfterPreview, change.EvidenceIds, change.RiskCodes, change.ReviewRequirement,
+            change.Status, nodeKey);
+
+        const string editedText = "人工確認後的文字";
+        var applied = await _drafts.ApplyDecisionsAsync(head.Id, head.ContentHash, [operation],
+            new Dictionary<Guid, ReviewDecisionItem>
+            {
+                [change.OperationId] = new(change.OperationId, ReviewDecisionAction.AcceptEdited, editedText, "现场修改"),
+            });
+        Assert.True(applied.IsSuccess, applied.Message);
+        var node = FindNode(applied.Value!.Document.Roots, nodeKey);
+        var blocks = node.Content!.Blocks.OfType<ParagraphBlock>().ToList();
+        var paragraph = Assert.Single(blocks);
+        Assert.Equal(editedText, paragraph.Text);
+        Assert.Equal(OperationReviewStatus.AcceptedEdited,
+            applied.Value.Changes.Single(c => c.Kind == ChangeOperationKind.CreateLocalModule).Status);
+    }
+
+    private static DraftNodeDto? FindNode(IReadOnlyList<DraftNodeDto> nodes, Guid nodeKey)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.NodeKey == nodeKey) return node;
+            var child = FindNode(node.Children, nodeKey);
+            if (child is not null) return child;
+        }
+        return null;
     }
 
     [Fact]

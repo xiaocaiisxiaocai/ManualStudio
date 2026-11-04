@@ -1,4 +1,6 @@
+using ManualStudio.AI;
 using ManualStudio.Automation.Contracts.Common;
+using ManualStudio.Automation.Contracts.Drafts;
 using ManualStudio.Automation.Contracts.Ports;
 using ManualStudio.Core.Model;
 using ManualStudio.Data.Services;
@@ -11,12 +13,15 @@ namespace ManualStudio.Data.Automation;
 /// </summary>
 public sealed class AiWorkflowAssistant(AiService ai, TranslationService translation) : IWorkflowAssistant
 {
-    public async Task<CommandResult<DraftedModule>> DraftModuleAsync(int machineId, ModuleType type, string title,
+    public async Task<CommandResult<DraftedModule>> DraftModuleAsync(DraftModuleRequest request,
         CancellationToken ct = default)
     {
         try
         {
-            var draft = await ai.DraftSectionAsync(machineId, type, [], ct);
+            var draft = await ai.DraftSectionAsync(request.MachineId, request.Type, request.CurrentBlocks, ct,
+                request.ModuleKey,
+                request.Sources.Select(s => new SourceDocument(s.Name, s.Kind, s.Text)).ToList(),
+                request.Title, request.Instruction);
             if (draft.Blocks.Count == 0)
                 return CommandResult<DraftedModule>.Rejected(AutomationErrorCodes.ModelIncomplete,
                     "模型没有返回可用内容：" + string.Join("；", draft.Missing.Concat(draft.Warnings).Take(3)));
@@ -30,13 +35,13 @@ public sealed class AiWorkflowAssistant(AiService ai, TranslationService transla
         }
     }
 
-    public async Task<CommandResult<int>> TranslateMissingAsync(Manual manual, IReadOnlyList<string> languages,
-        CancellationToken ct = default)
+    public async Task<CommandResult<int>> TranslateMissingAsync(IReadOnlyList<string> sourceTexts,
+        IReadOnlyList<string> languages, CancellationToken ct = default)
     {
         try
         {
-            var result = await translation.TranslateMissingAsync(manual, languages, translation.Route(), "automation",
-                null, ct);
+            var result = await translation.TranslateMissingAsync(sourceTexts, languages, translation.Route(),
+                "automation", null, ct);
             return CommandResult<int>.Ok(result.Translated.Values.Sum());
         }
         catch (Exception ex) when (!ct.IsCancellationRequested

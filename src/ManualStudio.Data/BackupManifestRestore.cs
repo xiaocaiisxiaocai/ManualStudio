@@ -239,6 +239,23 @@ public sealed partial class BackupService
             return values;
         }
 
+        List<(string First, string? Second, string? Third, string? Fourth)> Rows4(string sql)
+        {
+            var values = new List<(string, string?, string?, string?)>();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (reader.IsDBNull(0) || reader.GetString(0) is not { Length: > 0 } first) continue;
+                string? Cell(int index) => reader.FieldCount > index && !reader.IsDBNull(index) && reader.GetString(index) is { Length: > 0 } value
+                    ? value
+                    : null;
+                values.Add((first, Cell(1), Cell(2), Cell(3)));
+            }
+            return values;
+        }
+
         // Sources are content addressed: the bytes must still hash to the recorded value, not merely exist.
         if (HasTable("SourceBlobs"))
             foreach (var (hash, _, length) in Rows("SELECT Hash, RelativePath, Length FROM SourceBlobs"))
@@ -271,6 +288,26 @@ public sealed partial class BackupService
                     if (StagedPathProblem(workflowRoot, artifact.StagedRelativePath, artifact.BlobHash) is { } path) missing.Add(path);
             }
 
+        // Review manifests, plans, QA reports and snapshots are content-addressed blobs too. Checking only the prepared
+        // DOCX let a restore succeed with a corrupted snapshot, which then broke review history or publication.
+        if (HasTable("ReviewPackages"))
+            foreach (var (artifactsJson, preparedHash, planHash, qaHash) in Rows4(
+                         "SELECT ArtifactsJson, PreparedArtifactManifestBlobHash, PublicationPlanBlobHash, QaManifestBlobHash FROM ReviewPackages"))
+            {
+                if (BlobProblem(workflowRoot, "review-artifacts", preparedHash) is { } preparedPath)
+                    missing.Add(preparedPath);
+                if (BlobProblem(workflowRoot, "review-plan", planHash) is { } planPath)
+                    missing.Add(planPath);
+                if (BlobProblem(workflowRoot, "review-qa", qaHash) is { } qaPath)
+                    missing.Add(qaPath);
+                List<ReviewArtifactDto> artifacts;
+                try { artifacts = System.Text.Json.JsonSerializer.Deserialize<List<ReviewArtifactDto>>(artifactsJson) ?? []; }
+                catch (System.Text.Json.JsonException) { continue; }
+                foreach (var artifact in artifacts)
+                    if (BlobProblem(workflowRoot, "review-snapshot", artifact.SnapshotBlobHash) is { } path)
+                        missing.Add(path);
+            }
+
         // Unfinished publication attempts still need the approved staged bytes to finish or be reconciled.
         if (HasTable("PublicationArtifacts") && HasTable("PublicationAttempts"))
             foreach (var (staged, approvedHash, _) in Rows("""
@@ -281,6 +318,19 @@ public sealed partial class BackupService
                 if (StagedPathProblem(workflowRoot, staged, approvedHash) is { } path) missing.Add(path);
 
         return missing.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static string? BlobProblem(string workflowRoot, string category, string? hash)
+    {
+        if (string.IsNullOrWhiteSpace(hash)) return null;
+        if (hash.Length < 2) return $"workflow/blobs/{category}/{hash}（哈希无效）";
+        var relative = Path.Combine("blobs", category, hash[..2], hash + ".json");
+        var full = Path.Combine(workflowRoot, relative);
+        var display = "workflow/" + relative.Replace('\\', '/');
+        if (!File.Exists(full)) return display;
+        return string.Equals(ByteHash.Sha256File(full), hash, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : display + "（哈希不符）";
     }
 
     private static string? StagedPathProblem(string workflowRoot, string stagedRelative, string? expectedHash)

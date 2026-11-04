@@ -168,10 +168,10 @@ public interface IAgentRuntime
 /// </summary>
 public interface IWorkflowAssistant
 {
-    Task<CommandResult<DraftedModule>> DraftModuleAsync(int machineId, ManualStudio.Core.Model.ModuleType type,
-        string title, CancellationToken ct = default);
+    Task<CommandResult<DraftedModule>> DraftModuleAsync(DraftModuleRequest request, CancellationToken ct = default);
 
-    Task<CommandResult<int>> TranslateMissingAsync(ManualStudio.Core.Model.Manual manual,
+    /// <summary>Translates the exact source texts collected from the current draft, not a manual rebuilt from the library.</summary>
+    Task<CommandResult<int>> TranslateMissingAsync(IReadOnlyList<string> sourceTexts,
         IReadOnlyList<string> languages, CancellationToken ct = default);
 }
 

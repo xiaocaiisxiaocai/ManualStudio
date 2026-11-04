@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using ManualStudio.AI;
 using ManualStudio.Assembly;
+using ManualStudio.Automation.Contracts.Jobs;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Model;
@@ -153,7 +154,8 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
     /// section (動作說明…) from the spec, timing chart and PLC comments. The current content is passed for revision.
     /// </summary>
     public Task<DraftResult> DraftSectionAsync(int machineId, ModuleType type, IReadOnlyList<Block> current,
-        CancellationToken cancellationToken = default, string? moduleKey = null)
+        CancellationToken cancellationToken = default, string? moduleKey = null,
+        IReadOnlyList<SourceDocument>? taskSources = null, string? sectionTitle = null, string? instruction = null)
     {
         if (IsSafetyModule(moduleKey))
             throw new InvalidOperationException("安全章节不能由 AI 起草或改写。可以在工作台用「AI 校对」得到修改建议，由人工修改。");
@@ -161,8 +163,18 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         DocumentKind[] kinds = faultTable
             ? [DocumentKind.Alarms, DocumentKind.PlcComments]
             : [DocumentKind.Spec, DocumentKind.Timing, DocumentKind.PlcComments, DocumentKind.Other];
-        var documents = Documents(machineId).Where(d => kinds.Contains(d.Kind))
-            .Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
+        // Task-fixed sources win over the machine page: the task may carry a newer specification or an alarm list that was
+        // never copied to the machine. Only roles that can inform this chapter are sent.
+        var fromTask = (taskSources ?? [])
+            .Where(s => faultTable
+                ? s.Kind is nameof(SourceRole.AlarmList) or nameof(SourceRole.PlcComments)
+                : s.Kind is nameof(SourceRole.Spec) or nameof(SourceRole.PlcComments)
+                    or nameof(SourceRole.ReferenceManual) or nameof(SourceRole.Other))
+            .ToList();
+        var documents = fromTask.Count > 0
+            ? fromTask
+            : Documents(machineId).Where(d => kinds.Contains(d.Kind))
+                .Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
         if (documents.Count == 0)
             throw new InvalidOperationException(faultTable
                 ? "本机型还没有 HMI 报警列表或 PLC 注释。请先在「机型」页添加参考资料，AI 只能依据资料起草。"
@@ -175,7 +187,8 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
             var rows = current.OfType<TableBlock>().SelectMany(t => t.Rows).Select(r => (IReadOnlyList<string>)r).ToList();
             return assistant.DraftFaultTableAsync(context, documents, rows, cancellationToken);
         }
-        return assistant.DraftMotionDescriptionAsync(context, documents, ManualText.Of(current), cancellationToken);
+        return assistant.DraftMotionDescriptionAsync(context, documents, ManualText.Of(current), cancellationToken,
+            sectionTitle, instruction);
     }
 
     /// <summary>Semantic review of the whole manual (zh-TW); findings are linked to their nodes when the title matches.</summary>

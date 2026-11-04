@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ManualStudio.Automation.Contracts.Jobs;
@@ -13,6 +14,7 @@ namespace ManualStudio.Desktop.ViewModels;
 public sealed partial class KnowledgeSourceViewModel(AppServices services) : ViewModelBase, IActivatable
 {
     private readonly List<Guid> _decisionIds = [];
+    private int _decisionGeneration;
     private Guid? _activeReleaseId;
     private Guid? _importedRevisionId;
     private string? _nextCursor;
@@ -42,6 +44,9 @@ public sealed partial class KnowledgeSourceViewModel(AppServices services) : Vie
         ScopeOwnerKey = value is null ? "builtin" : $"machine:{value.TargetMachineId}";
         _ = LoadSourcesAsync(value);
     }
+
+    partial void OnSelectedSourceChanged(SourceRevisionSummary? value) => _ = LoadGroupsAsync();
+    partial void OnIncludeAllSourcesChanged(bool value) => _ = LoadDecisionsAsync();
 
     [RelayCommand]
     private async Task NextPageAsync()
@@ -109,14 +114,16 @@ public sealed partial class KnowledgeSourceViewModel(AppServices services) : Vie
     [RelayCommand]
     private async Task PublishAsync()
     {
-        if (_decisionIds.Count == 0)
-        {
-            Status = "还没有审核通过的决定（决定从数据库读取，重启后仍然有效）。请先逐组接受候选。";
-            return;
-        }
         IsBusy = true;
         try
         {
+            // Publish from the current source/option selection, never from a cached decision list.
+            await LoadDecisionsAsync();
+            if (_decisionIds.Count == 0)
+            {
+                Status = "当前选择下没有可发布的审核决定；请确认来源与「全部来源」选项后再发布。";
+                return;
+            }
             var preview = await services.KnowledgeReleases.PrepareReleaseAsync(_decisionIds, _activeReleaseId, Human());
             if (!preview.IsSuccess) { Status = preview.Message ?? "准备知识发布失败。"; return; }
             var approval = await services.KnowledgeReleases.ApproveReleaseAsync(preview.Value!.Id, preview.Value.PreviewHash,
@@ -144,7 +151,7 @@ public sealed partial class KnowledgeSourceViewModel(AppServices services) : Vie
             var result = await services.KnowledgeImport.SubmitDecisionsAsync([
                 new KnowledgeDecisionRequest(group.GroupId, group.GroupVersion, action,
                     action == KnowledgeDecisionAction.ApproveVariant ? candidate.Description : null,
-                    JsonSerializer.Serialize(new { scopeOwnerKey = ScopeOwnerKey }), reason, [candidate.CandidateId]),
+                    BuildDecisionScopeJson(candidate, ScopeOwnerKey), reason, [candidate.CandidateId]),
             ], Human());
             if (!result.IsSuccess) { Status = result.Message ?? "保存审核决定失败。"; return; }
             _decisionIds.AddRange(result.Value!.Select(d => d.Id));
@@ -157,11 +164,12 @@ public sealed partial class KnowledgeSourceViewModel(AppServices services) : Vie
     private async Task LoadSourcesAsync(WorkPackageSummary? task)
     {
         Sources.Clear();
-        if (task is null) return;
+        if (task is null) { await LoadGroupsAsync(); return; }
         foreach (var source in (await services.AutomationTasks.ListSourcesAsync(task.Id))
                      .Where(s => s.Role == SourceRole.ExplanationSource)) Sources.Add(source);
-        SelectedSource = Sources.FirstOrDefault();
-        await LoadGroupsAsync();
+        var first = Sources.FirstOrDefault();
+        if (!Equals(SelectedSource, first)) SelectedSource = first; // the change handler reloads groups
+        else await LoadGroupsAsync();
     }
 
     private async Task LoadGroupsAsync(string? cursor = null)
@@ -182,32 +190,78 @@ public sealed partial class KnowledgeSourceViewModel(AppServices services) : Vie
 
     /// <summary>
     /// Decisions are reloaded from the database, so a restart or a second session can still publish what was reviewed
-    /// instead of an in-memory list that no longer exists.
+    /// instead of an in-memory list that no longer exists. A generation counter makes a late response from a superseded
+    /// source/option combination fail silently instead of poisoning the publish set.
     /// </summary>
     private async Task LoadDecisionsAsync()
     {
+        var generation = ++_decisionGeneration;
+        var loaded = new List<KnowledgeDecisionRecordDto>();
+        if (IncludeAllSources || SelectedSource is not null)
+        {
+            var filter = IncludeAllSources
+                ? "{\"publishableOnly\":true}"
+                : JsonSerializer.Serialize(new
+                {
+                    publishableOnly = true,
+                    sourceRevisionId = SelectedSource!.SourceRevisionId,
+                });
+            string? cursor = null;
+            for (var guard = 0; guard < 5; guard++)
+            {
+                var page = await services.KnowledgeImport.GetDecisionsAsync(filter, cursor, 200);
+                if (!page.IsSuccess) return;
+                loaded.AddRange(page.Value!.Decisions);
+                cursor = page.Value.NextCursor;
+                if (cursor is null) break;
+            }
+        }
+        if (generation != _decisionGeneration) return;
         Decisions.Clear();
         _decisionIds.Clear();
-        if (!IncludeAllSources && SelectedSource is null) return;
-        var filter = IncludeAllSources
-            ? "{\"publishableOnly\":true}"
-            : JsonSerializer.Serialize(new
-            {
-                publishableOnly = true,
-                sourceRevisionId = SelectedSource!.SourceRevisionId,
-            });
-        string? cursor = null;
-        for (var guard = 0; guard < 5; guard++)
+        foreach (var decision in loaded)
         {
-            var page = await services.KnowledgeImport.GetDecisionsAsync(filter, cursor, 200);
-            if (!page.IsSuccess) return;
-            foreach (var decision in page.Value!.Decisions)
-            {
-                Decisions.Add(decision);
-                if (!_decisionIds.Contains(decision.DecisionId)) _decisionIds.Add(decision.DecisionId);
-            }
-            cursor = page.Value.NextCursor;
-            if (cursor is null) break;
+            Decisions.Add(decision);
+            _decisionIds.Add(decision.DecisionId);
+        }
+    }
+
+    /// <summary>
+    /// The decision scope carries the candidate's source conditions under the chosen owner key, mapped onto the
+    /// published rule keys (heading→group, screenTitle, direction, variant): dropping them would publish a scoped
+    /// item as a generic one that auto-applies across scopes.
+    /// </summary>
+    private static string BuildDecisionScopeJson(KnowledgeCandidateDto candidate, string scopeOwnerKey)
+    {
+        var scope = new JsonObject();
+        var group = !string.IsNullOrWhiteSpace(candidate.GroupHeading) ? candidate.GroupHeading.Trim() : null;
+        if (group is not null) scope["group"] = group;
+        if (!string.IsNullOrWhiteSpace(candidate.ContextJson)
+            && JsonNode.Parse(candidate.ContextJson) is JsonObject context)
+        {
+            if (!scope.ContainsKey("group") && TextOf(context, "group") is { } ruleGroup) scope["group"] = ruleGroup;
+            if (TextOf(context, "screenTitle") is { } screen) scope["screenTitle"] = screen;
+            CopyStrings(context, scope, "direction");
+            CopyStrings(context, scope, "variant");
+            CopyStrings(context, scope, "mechanismTags");
+            CopyStrings(context, scope, "features");
+        }
+        scope["scopeOwnerKey"] = JsonValue.Create(scopeOwnerKey);
+        return scope.ToJsonString();
+    }
+
+    private static string? TextOf(JsonObject source, string key) =>
+        source.TryGetPropertyValue(key, out var value) && value is JsonValue text
+        && text.TryGetValue<string>(out var result) && !string.IsNullOrWhiteSpace(result) ? result : null;
+
+    private static void CopyStrings(JsonObject source, JsonObject target, string key)
+    {
+        if (target.ContainsKey(key)) return;
+        if (source.TryGetPropertyValue(key, out var value) && value is JsonArray items)
+        {
+            var copied = new JsonArray();
+            foreach (var item in items.OfType<JsonValue>()) copied.Add(item.DeepClone());
+            if (copied.Count > 0) target[key] = copied;
         }
     }
 

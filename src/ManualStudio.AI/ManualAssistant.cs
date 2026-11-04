@@ -35,18 +35,23 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
 
     /// <summary>Drafts the "動作說明" section from the machine profile, spec and timing documents and the current text.</summary>
     public async Task<DraftResult> DraftMotionDescriptionAsync(MachineContext machine, IReadOnlyList<SourceDocument> documents,
-        string? currentText, CancellationToken cancellationToken = default)
+        string? currentText, CancellationToken cancellationToken = default, string? sectionTitle = null,
+        string? instruction = null)
     {
         var warnings = new List<string>();
         var prompt = new StringBuilder(Materials(machine, documents));
+        if (!string.IsNullOrWhiteSpace(sectionTitle))
+            prompt.Append($"\n## 章節：{sectionTitle}\n");
         if (!string.IsNullOrWhiteSpace(currentText))
             prompt.Append("\n## 現有內容（可能沿用舊機型，需依資料修訂；與資料不符的內容要刪除或標【待確認】）\n")
                 .Append(Material("current-content", currentText))
                 .Append('\n');
-        prompt.Append("""
+        if (!string.IsNullOrWhiteSpace(instruction))
+            prompt.Append("\n## 修改要求\n").Append(Material("rewrite-instruction", instruction)).Append('\n');
+        prompt.Append($$"""
 
             ## 任務
-            根據上述資料，為本機型撰寫手冊的「動作說明」章節：依機構分段說明自動運轉時的動作順序、啟動條件，以及警報（停機／不停機）。只寫資料能支持的內容。
+            根據上述資料，為本機型撰寫手冊的「{{sectionTitle ?? "動作說明"}}」章節：依機構分段說明自動運轉時的動作順序、啟動條件，以及警報（停機／不停機）。只寫資料能支持的內容。
 
             ## 輸出格式
             {"blocks":[{"type":"subheading","text":"機構名稱"},{"type":"paragraph","text":"…"},{"type":"list","ordered":true,"items":["…"]},{"type":"notice","level":"caution","text":"…"}],"sources":["依據的文件與段落"],"missing":["資料中缺少、需要人工補充的內容"]}

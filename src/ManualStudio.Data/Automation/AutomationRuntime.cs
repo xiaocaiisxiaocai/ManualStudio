@@ -331,6 +331,71 @@ public sealed class AutomationRuntime
     /// Content gate plus real drafting: modules that have no content are drafted by the configured assistant and written as
     /// a new revision. When no model is configured the stage says so in its output instead of pretending it drafted.
     /// </summary>
+    /// <summary>
+    /// Reads the task's own current sources as plain text. Machine page documents are a fallback, not the primary input:
+    /// a task may carry a newer specification that was never copied to the machine.
+    /// </summary>
+    private async Task<IReadOnlyList<DraftSourceDocument>> LoadTaskSourcesAsync(Guid workPackageId,
+        CancellationToken ct)
+    {
+        var summaries = await _tasks.ListSourcesAsync(workPackageId, ct);
+        var documents = new List<DraftSourceDocument>();
+        foreach (var source in summaries)
+        {
+            if (string.Equals(source.PrivacyClass, nameof(SourcePrivacyClass.SecretNeverSend), StringComparison.Ordinal))
+                continue;
+            if (source.Role is SourceRole.HmiScreenshot or SourceRole.HmiTextTable
+                or SourceRole.ExplanationSource or SourceRole.Bom)
+                continue;
+            var text = await _sources.ReadBlobTextAsync(source.SourceRevisionId, ct);
+            if (text.IsSuccess && !string.IsNullOrWhiteSpace(text.Value))
+                documents.Add(new DraftSourceDocument(source.DisplayName, source.Role.ToString(), text.Value!));
+        }
+        return documents;
+    }
+
+    private sealed record RewriteRequest(string Instruction, IReadOnlyList<Guid> OperationIds);
+
+    private async Task<RewriteRequest?> LoadRewriteRequestAsync(Guid workPackageId, CancellationToken ct)
+    {
+        await using var db = _factory.Create();
+        var row = await db.TaskEvents.AsNoTracking()
+            .Where(e => e.WorkPackageId == workPackageId && e.Type == "review.revision-requested")
+            .OrderByDescending(e => e.Sequence)
+            .FirstOrDefaultAsync(ct);
+        if (row?.PayloadJson is not { Length: > 0 } json)
+            return null;
+        try
+        {
+            var root = JsonDocument.Parse(json).RootElement;
+            var instruction = root.TryGetProperty("instruction", out var text) ? text.GetString() ?? "" : "";
+            var ids = root.TryGetProperty("operationIds", out var array) && array.ValueKind == JsonValueKind.Array
+                ? array.EnumerateArray().Select(e => e.TryGetGuid(out var id) ? id : Guid.Empty)
+                    .Where(id => id != Guid.Empty).Distinct().ToList()
+                : [];
+            return string.IsNullOrWhiteSpace(instruction) ? null : new RewriteRequest(instruction, ids);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static Guid? NodeKeyOf(ChangeOperationDto change)
+    {
+        try
+        {
+            var node = JsonDocument.Parse(change.AfterPayloadJson).RootElement;
+            return node.TryGetProperty("NodeKey", out var key) && key.TryGetGuid(out var id)
+                ? id
+                : node.TryGetProperty("nodeKey", out var lower) && lower.TryGetGuid(out var lowerId) ? lowerId : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private async Task<RunStepOutput> DraftContentAsync(RunScope scope, string inputHash, CancellationToken ct)
     {
         var latest = await _drafts.LoadLatestAsync(scope.WorkPackageId, ct);
@@ -339,7 +404,8 @@ public sealed class AutomationRuntime
         var drafted = 0;
         string? draftingState = null;
         var emptyModules = nodes.Where(n => n.Content is { Blocks.Count: 0 }).ToList();
-        if (emptyModules.Count > 0)
+        var rewrite = await LoadRewriteRequestAsync(scope.WorkPackageId, ct);
+        if (emptyModules.Count > 0 || rewrite is not null)
         {
             if (_assistant is null)
             {
@@ -347,12 +413,47 @@ public sealed class AutomationRuntime
             }
             else
             {
+                var taskSources = await LoadTaskSourcesAsync(scope.WorkPackageId, ct);
                 var toWrite = new Dictionary<Guid, IReadOnlyList<Block>>();
+                var byKey = nodes.Where(n => n.Content is not null).ToDictionary(n => n.NodeKey);
+                if (rewrite is { } request)
+                {
+                    var targets = request.OperationIds.Count > 0
+                        ? latest.Value.Changes.Where(c => request.OperationIds.Contains(c.OperationId)).ToList()
+                        : latest.Value.Changes.Where(c => NodeKeyOf(c) is not null).ToList();
+                    foreach (var change in targets)
+                    {
+                        if (NodeKeyOf(change) is not Guid nodeKey || !byKey.TryGetValue(nodeKey, out var node)
+                            || node.Content is not { } content)
+                            continue;
+                        if (AiService.IsSafetyModule(content.Key))
+                        {
+                            draftingState = "安全章節未改寫（只能由人工修改）。";
+                            continue;
+                        }
+                        var call = await _assistant.DraftModuleAsync(new DraftModuleRequest(
+                            latest.Value.Document.TargetMachineId, content.Type, content.Title, content.Key,
+                            content.Blocks, taskSources, request.Instruction), ct);
+                        if (!call.IsSuccess)
+                        {
+                            draftingState = "Unavailable：" + (call.Message ?? "模型调用失败");
+                            break;
+                        }
+                        toWrite[nodeKey] = call.Value!.Blocks;
+                    }
+                }
                 foreach (var node in emptyModules)
                 {
-                    if (node.Content is not { } content) continue;
-                    var call = await _assistant.DraftModuleAsync(latest.Value!.Document.TargetMachineId, content.Type,
-                        content.Title, ct);
+                    if (toWrite.ContainsKey(node.NodeKey) || node.Content is not { } content) continue;
+                    if (AiService.IsSafetyModule(content.Key))
+                    {
+                        // Safety text is never machine-drafted, even when the task carries the evidence for it.
+                        draftingState = "安全章節未起草（只能由人工撰寫）。";
+                        continue;
+                    }
+                    var call = await _assistant.DraftModuleAsync(new DraftModuleRequest(
+                        latest.Value!.Document.TargetMachineId, content.Type, content.Title, content.Key,
+                        content.Blocks, taskSources), ct);
                     if (!call.IsSuccess)
                     {
                         draftingState = "Unavailable：" + (call.Message ?? "模型调用失败");
@@ -362,7 +463,7 @@ public sealed class AutomationRuntime
                 }
                 if (toWrite.Count > 0)
                 {
-                    var applied = await _drafts.ApplyDraftedContentAsync(scope.WorkPackageId, toWrite, ct);
+                    var applied = await _drafts.ApplyDraftedContentAsync(scope.WorkPackageId, toWrite, ct, scope);
                     if (!applied.IsSuccess) return Failed(inputHash, applied.ErrorCode!, applied.Message!);
                     drafted = toWrite.Count;
                     latest = applied;
@@ -426,7 +527,7 @@ public sealed class AutomationRuntime
             {
                 var render = DraftRendering.Render(document, languages, _factory, new SettingsService(_factory),
                     new AssetStore(_paths));
-                var call = await _assistant.TranslateMissingAsync(render.Manual, languages, ct);
+                var call = await _assistant.TranslateMissingAsync(render.SegmentTexts, languages, ct);
                 if (!call.IsSuccess)
                 {
                     translationState = "Unavailable：" + (call.Message ?? "翻译调用失败");
