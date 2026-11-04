@@ -1,6 +1,6 @@
 # HMI 图文制册需求规格
 
-- 状态：已确认（2026-11-03）；M0–M4 与 M2b 已完成。遗留：AI 合规需真实模型端点联调；Word 缩略图列版式需在 Word 中人工过目。
+- 状态：已确认（2026-11-03）；M0–M4 与 M2b 已完成，AI 合规已完成真实端点联调。遗留：Word 缩略图列版式需在 Word 中人工过目；EXIF 去除为开放项。
 - 适用产品：ManualStudio 桌面端（Avalonia / .NET 10，Windows x64）
 - 关联文档：`docs/implementation/IMPLEMENTATION-REPORT.md`、`docs/implementation/FINAL-REPORT.md`
 - 本文替代口头需求；后续变更直接修改本文件，不另建版本副本。
@@ -154,7 +154,7 @@
 - 持久化：新表 `TranslationJobs`（迁移 `TranslationJobs`），记录状态、缺失段数、原因、合规报告、输出哈希与操作者。
 - 术语冲突：作业里检出"源句含术语但译文未用术语库译名"的情况，作为**提示**（Notes）附在结果里，不阻断。
 - 测试：`TranslationJobTests` 10 条（占位符、判定矩阵、输出哈希与字典顺序无关、术语冲突提示）。
-- 未完成：AI 合规检查需真实模型端点联调（解析与映射已用替身覆盖）。
+- 真实联调：已用用户配置的 DeepSeek 兼容端点完成（2026-11-03 探针：模型 ping 成功、合规检查 Passed；端点背后为 Claude 系模型，OpenAI 兼容即可）。
 
 **验收**
 - [x] 注入占位符文档，翻译后占位符 100% 保留（`PlaceholderGuard` + 测试）
@@ -243,6 +243,7 @@
 | D3 | 合规检查默认“警告 + 人工确认”，管理员可将指定类别升级为阻断 | 2026-11-03 |
 | D4 | UI 框架保 Semi；经实测无需降级 Avalonia，保留 12.1.4 直接接入 | 2026-11-03 |
 | D5 | ~~整份翻译采用方案 B（Cloud `TranslateDocument` 整份语境）~~ **已弃用**：既有「整份 Word 翻译…」（WordTranslator 逐段改写、保留版式）已满足整份处理，Cloud 文档接口不接入 | 2026-11-03 |
+| D6 | AI 合规采用用户配置的 OpenAI 兼容端点（DeepSeek 地址，实测背后为 Claude 系模型），真实联调通过 | 2026-11-03 |
 
 ---
 
