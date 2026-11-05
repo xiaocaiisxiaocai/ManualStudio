@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ManualStudio.Core.Content;
@@ -15,7 +16,7 @@ namespace ManualStudio.Desktop.ViewModels;
 public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewModelBase, IActivatable
 {
     public ObservableCollection<OcrReading> Recognized { get; } = [];
-    public ObservableCollection<OcrSegmentReading> Segments { get; } = [];
+    public ObservableCollection<OcrSegmentViewModel> Segments { get; } = [];
     public ObservableCollection<string> ReportLines { get; } = [];
     private IReadOnlyList<OcrText> _recognizedTexts = [];
 
@@ -24,8 +25,18 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
     [ObservableProperty] public partial string Status { get; set; } = "选择一张截图（HMI 截图、照片或扫描件），运行 OCR，再粘贴你肉眼读到的期望文本进行比对。";
     [ObservableProperty] public partial string ReportHeadline { get; set; } = "";
     [ObservableProperty] public partial string EngineDetails { get; set; } = "";
-    [ObservableProperty] public partial bool IsBusy { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanExportSegments))]
+    public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial bool HasResult { get; set; }
+
+    public bool CanExportSegments => !IsBusy && Segments.Any(segment => segment.ImagePng is { Length: > 0 });
+
+    partial void OnImagePathChanged(string value)
+    {
+        ClearRecognitionResult();
+        Status = "图片路径已变更，请运行 OCR。";
+    }
 
     public void Activate()
     {
@@ -34,8 +45,10 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
     [RelayCommand]
     private async Task PickImageAsync()
     {
+        if (IsBusy) return;
         if (await services.Dialogs.PickFileAsync("选择图片", "图片文件", ["*.png", "*.jpg", "*.jpeg", "*.bmp"]) is not { } path)
             return;
+        if (IsBusy) return;
         ImagePath = path;
     }
 
@@ -48,6 +61,7 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
             Status = "请先选择一张存在的图片。";
             return;
         }
+        ClearRecognitionResult();
         IsBusy = true;
         Status = "正在识别（增强模式会尝试原图／放大／对比度增强多个变体，首次需加载模型）…";
         try
@@ -85,6 +99,8 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
     public async Task LoadImageBytesAsync(byte[] imageBytes)
     {
         if (IsBusy) return;
+        ImagePath = "";
+        ClearRecognitionResult();
         if (services.Ocr is not PaddleOcrEngine engine)
         {
             Status = "当前 OCR 引擎不支持剪贴板识别。";
@@ -106,27 +122,106 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
 
     private void ApplyResult(EnhancedOcrResult result)
     {
-        Recognized.Clear();
+        ClearRecognitionResult();
         _recognizedTexts = [.. result.Texts];
         foreach (var text in result.Texts.OrderByDescending(t => t.Score))
             Recognized.Add(new OcrReading(text.Text, text.Score, text.Box, Badge(text.Score)));
-        Segments.Clear();
+        var index = 0;
         foreach (var segment in result.Segments)
         {
-            var badge = segment.Text.Length == 0 ? "✗ 未识别出文字" : Badge(segment.Score);
-            Segments.Add(new OcrSegmentReading(segment.Box, segment.Text, segment.Score, badge));
+            index++;
+            var lowestLineScore = segment.Readings is { Count: > 0 }
+                ? segment.Readings.Min(t => t.Score) : segment.Score;
+            var badge = segment.Text.Length == 0 ? "✗ 未识别出文字"
+                : OcrRegionText.ValidationWarning(segment.Text) ?? Badge(lowestLineScore);
+            Segments.Add(new OcrSegmentViewModel(index, segment.Box, segment.Text, segment.Score, badge,
+                segment.ImagePng, segment.Readings));
         }
-        HasResult = Recognized.Count > 0;
+        HasResult = Recognized.Count > 0 || Segments.Count > 0;
+        OnPropertyChanged(nameof(CanExportSegments));
         EngineDetails = result.Details;
         var unreliable = result.Texts.Count(t => t.Score < ElementArt.WarnConfidence);
         Status = HasResult
-            ? Recognized.Count <= 2 && IsTinyImage(result.Details)
+            ? Recognized.Count == 0 && Segments.Count > 0
+                ? $"已裁切 {Segments.Count} 个分块，但没有识别出文字。分块图片仍保留，可导出后逐张检查。"
+            : Recognized.Count <= 2 && IsTinyImage(result.Details)
                 ? $"识别完成：{Recognized.Count} 个文字块。注意：这张图本身非常小，可能只包含这一点内容；要校准整屏识别请拖入完整的屏幕截图。"
-                : $"识别完成：合并后 {Recognized.Count} 个文字块。把期望文本粘贴到右侧并点「比对准确度」。"
+                : $"识别完成：合并后 {Recognized.Count} 个文字块，裁切 {Segments.Count} 个独立分块。把期望文本粘贴到右侧并点「比对准确度」。"
                 + (unreliable > 0
                     ? $" 注意：{unreliable} 处置信度低于 {ElementArt.WarnConfidence:P0}（识别可能不准——例如粗体大字 logo 常被读错），请以期望文本比对结果为准。"
                     : "")
             : "增强识别后仍没有读到文字：请确认图片包含中文或英文文字；手机拍摄的设备屏请尽量正对屏幕、避免反光。";
+    }
+
+    private void ClearRecognitionResult()
+    {
+        foreach (var segment in Segments)
+            segment.Dispose();
+        Segments.Clear();
+        Recognized.Clear();
+        ReportLines.Clear();
+        _recognizedTexts = [];
+        ReportHeadline = "";
+        EngineDetails = "";
+        HasResult = false;
+        OnPropertyChanged(nameof(CanExportSegments));
+    }
+
+    [RelayCommand]
+    private async Task ExportSegmentsAsync()
+    {
+        if (!CanExportSegments)
+        {
+            Status = "当前没有可导出的分块图片。请先运行 OCR。";
+            return;
+        }
+        var snapshot = Segments.Where(item => item.ImagePng is { Length: > 0 })
+            .Select(item => (item.Index, item.Box, ImagePng: item.ImagePng!)).ToList();
+        var sourcePath = ImagePath;
+        var startFolder = string.IsNullOrWhiteSpace(sourcePath)
+            ? services.Paths.ExportsDir
+            : Path.GetDirectoryName(sourcePath);
+        string? output = null;
+        IsBusy = true;
+        try
+        {
+            if (await services.Dialogs.PickFolderAsync("选择分块图片导出位置", startFolder) is not { } parent)
+                return;
+            var sourceName = string.IsNullOrWhiteSpace(sourcePath) ? "剪贴板截图" : Path.GetFileNameWithoutExtension(sourcePath);
+            foreach (var invalid in Path.GetInvalidFileNameChars())
+                sourceName = sourceName.Replace(invalid, '_');
+            sourceName = string.IsNullOrWhiteSpace(sourceName) ? "OCR分块" : sourceName;
+            if (sourceName.Length > 40)
+                sourceName = sourceName[..40];
+            do
+            {
+                var suffix = Guid.NewGuid().ToString("N")[..8];
+                output = Path.Combine(parent, $"{sourceName}-OCR分块-{DateTime.Now:yyyyMMdd-HHmmss}-{suffix}");
+            }
+            while (Directory.Exists(output));
+            Directory.CreateDirectory(output);
+
+            var exported = 0;
+            foreach (var segment in snapshot)
+            {
+                var path = Path.Combine(output, $"{segment.Index:000}_{segment.Box.Width}x{segment.Box.Height}.png");
+                await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    bufferSize: 81920, useAsync: true);
+                await stream.WriteAsync(segment.ImagePng!);
+                exported++;
+            }
+            Status = $"已导出 {exported} 张分块图片到：{output}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            UiLog.Failure(ex);
+            Status = "导出分块图片失败：" + ex.Message
+                + (output is null ? "" : $" 已写入的文件保留在：{output}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     /// <summary>置信度分档与 HMI 抓取一致：60% 以下会被当噪声过滤，85% 以下需要人工确认。</summary>
@@ -150,6 +245,7 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
     [RelayCommand]
     private void Compare()
     {
+        if (IsBusy) return;
         if (!HasResult)
         {
             Status = "请先运行 OCR 识别。";
@@ -161,7 +257,10 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
             Status = "请在右侧输入期望文本（每行一句）。";
             return;
         }
-        var report = OcrAccuracy.Evaluate(expected, _recognizedTexts);
+        IReadOnlyList<OcrText> calibrationReadings = Segments.Count > 0
+            ? Segments.SelectMany(segment => segment.Readings).ToList()
+            : _recognizedTexts;
+        var report = OcrAccuracy.Evaluate(expected, calibrationReadings);
         ReportLines.Clear();
         foreach (var line in report.Lines) ReportLines.Add(line.Display);
         ReportHeadline = report.Headline;
@@ -179,4 +278,49 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
 public sealed record OcrReading(string Text, double Score, PixelBox Box, string Badge)
 {
     public bool HasBadge => Badge.Length > 0;
+}
+
+/// <summary>One visually ordered crop returned by enhanced OCR, including the exact pixels used for its OCR pass.</summary>
+public sealed class OcrSegmentViewModel : IDisposable
+{
+    public OcrSegmentViewModel(int index, PixelBox box, string text, double score, string badge,
+        byte[]? imagePng, IReadOnlyList<OcrText>? readings)
+    {
+        Index = index;
+        Box = box;
+        Text = text;
+        Score = score;
+        Badge = badge;
+        ImagePng = imagePng;
+        Readings = readings ?? [];
+        if (imagePng is { Length: > 0 })
+        {
+            try
+            {
+                using var stream = new MemoryStream(imagePng, writable: false);
+                Preview = new Bitmap(stream);
+            }
+            catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException)
+            {
+                UiLog.Failure(ex);
+            }
+        }
+    }
+
+    public int Index { get; }
+    public PixelBox Box { get; }
+    public string Text { get; }
+    public string DisplayText => string.IsNullOrWhiteSpace(Text) ? "（未识别出文字）" : Text;
+    public double Score { get; }
+    public string Badge { get; }
+    public bool HasBadge => Badge.Length > 0;
+    public byte[]? ImagePng { get; }
+    public IReadOnlyList<OcrText> Readings { get; }
+    public Bitmap? Preview { get; private set; }
+
+    public void Dispose()
+    {
+        Preview?.Dispose();
+        Preview = null;
+    }
 }

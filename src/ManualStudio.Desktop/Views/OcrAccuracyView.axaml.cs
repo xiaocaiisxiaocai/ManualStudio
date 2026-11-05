@@ -24,7 +24,7 @@ public partial class OcrAccuracyView : UserControl
     /// <summary>Dropping an image anywhere on the page sets it and starts recognition immediately.</summary>
     private void OnDrop(object? sender, DragEventArgs e)
     {
-        if (FirstImagePath(e) is not { } path || DataContext is not OcrAccuracyViewModel vm)
+        if (FirstImagePath(e) is not { } path || DataContext is not OcrAccuracyViewModel vm || vm.IsBusy)
             return;
         vm.ImagePath = path;
         _ = vm.RunOcrCommand.ExecuteAsync(null);

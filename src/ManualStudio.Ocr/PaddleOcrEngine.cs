@@ -20,8 +20,9 @@ public sealed record EnhancedOcrResult(
     string Details,
     IReadOnlyList<OcrSegment> Segments);
 
-/// <summary>One segmented region of the image (a button, a label) with its own best reading.</summary>
-public sealed record OcrSegment(PixelBox Box, string Text, double Score);
+/// <summary>Original region pixels and every reading; Score is the mean of the individual line scores.</summary>
+public sealed record OcrSegment(PixelBox Box, string Text, double Score,
+    byte[]? ImagePng = null, IReadOnlyList<OcrText>? Readings = null);
 
 /// <summary>Per-segment readings for the calibration UI: the long image split into pieces, explained one by one.</summary>
 public sealed record OcrSegmentReading(PixelBox Box, string Text, double Score, string Badge)
@@ -122,49 +123,28 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
     }
 
     /// <summary>
-    /// OpenCV 切分：二值化后按连通域把图里的按钮／标签切成独立小块，每块单独强放大再识别。
-    /// 规则 UI（固定样式的按钮、表格标签）比通用检测模型更准；对稀疏排列的小按钮尤其有效。
+    /// Detect full controls first, preserve original pixels, and read every line inside each region.
     /// </summary>
     private List<OcrSegment> SegmentAndRead(Mat source, CancellationToken cancellationToken)
     {
         var segments = new List<OcrSegment>();
-        using var gray = new Mat();
-        Cv2.CvtColor(source, gray, ColorConversionCodes.BGR2GRAY);
-        using var binary = new Mat();
-        Cv2.Threshold(gray, binary, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
-        if (MeanLuminance(source) < 128)
-            Cv2.BitwiseNot(binary, binary); // 深底浅字：反相成白底黑字再连块
-        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(13, 3));
-        using var dilated = new Mat();
-        Cv2.Dilate(binary, dilated, kernel);
-        using var labels = new Mat();
-        using var stats = new Mat();
-        using var centroids = new Mat();
-        var count = Cv2.ConnectedComponentsWithStats(dilated, labels, stats, centroids, PixelConnectivity.Connectivity8);
-        for (var i = 1; i < count; i++)
+        foreach (var box in HmiRegionSegmenter.FindRegions(source))
         {
-            var x = stats.At<int>(i, 0);
-            var y = stats.At<int>(i, 1);
-            var w = stats.At<int>(i, 2);
-            var h = stats.At<int>(i, 3);
-            var area = stats.At<int>(i, 4);
-            if (w < 16 || h < 8 || area < 120)
-                continue;
-            // 整条按钮栏／整片区域不是单个按钮：它们由整图变体覆盖，切分读法只会片面。
-            if (w > source.Width * 0.9 || h > source.Height * 0.9
-                || (w > source.Width * 0.6 && h > source.Height * 0.5))
-                continue;
             cancellationToken.ThrowIfCancellationRequested();
-
-            var crop = new Rect(x, y, Math.Min(w, source.Width - x), Math.Min(h, source.Height - y));
+            var crop = new Rect(box.X, box.Y, box.Width, box.Height);
             using var piece = new Mat(source, crop);
-            var factor = Math.Clamp(64.0 / Math.Max(crop.Height, 1), 2.0, 8.0);
+            var factor = Math.Clamp(128.0 / Math.Max(crop.Height, 1), 1.0, 6.0);
             using var scaled = new Mat();
             Cv2.Resize(piece, scaled, default, factor, factor, InterpolationFlags.Cubic);
-            var readings = Recognize(scaled);
-            var best = readings.OrderByDescending(t => t.Score).FirstOrDefault();
-            segments.Add(new OcrSegment(new PixelBox(x, y, w, h),
-                best?.Text ?? "", best is null ? 0 : best.Score));
+            var readings = Recognize(scaled).Select(t => t with
+            {
+                Box = new PixelBox(box.X + (int)Math.Round(t.Box.X / factor),
+                    box.Y + (int)Math.Round(t.Box.Y / factor),
+                    Math.Max(1, (int)Math.Round(t.Box.Width / factor)), Math.Max(1, (int)Math.Round(t.Box.Height / factor))),
+            }).OrderBy(t => t.Box.Y).ThenBy(t => t.Box.X).ToList();
+            Cv2.ImEncode(".png", piece, out var png);
+            segments.Add(new OcrSegment(box, OcrRegionText.Compose(readings),
+                readings.Count == 0 ? 0 : readings.Average(t => t.Score), png, readings));
         }
         return segments.OrderBy(s => s.Box.Y).ThenBy(s => s.Box.X).ToList();
     }
@@ -241,7 +221,7 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
         }
         if (!dark)
         {
-            var enhanced = new Mat();
+            using var enhanced = new Mat();
             using (var gray = new Mat())
             {
                 Cv2.CvtColor(source, gray, ColorConversionCodes.BGR2GRAY);

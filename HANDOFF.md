@@ -1,5 +1,12 @@
 # 项目踩坑记录
 
+## HMI 控件切分与真实 OCR（2026-11-04）
+
+- 导航条按控件边界裁切，不能把文字连通域或OCR行当控件；日期/时间多行属于同一分块。`samples/hmi-navigation-strip.png` 应得到6块，边界由像素检测，不硬编码数量。
+- 保存原尺寸PNG供预览/导出，放大图只用于识别；`HmiRegionSegmentationTests`逐像素核对裁图。高模型分数也可能错读日期，非法值只提示人工核对，不自动篡改原文。
+- 多个真实Paddle用例并行初始化会触发原生Interface重复注册；新增用例使用禁止并行的集合。不要把初始化异常当成识别准确度失败。
+- 已打开的ManualStudio会锁默认输出DLL；本次使用`out/hmi-region-build`隔离构建，未关闭用户窗口。真实OCR/界面/PNG导出结果见`docs/implementation/OCR-REGION-ACCEPTANCE-2026-11-04.html`。
+
 ## 同运行接管与局部重写身份（2026-11-04）
 
 - 新 generation 与同 run 接管不是同一测试。`87cbd88` 已挡住普通取消和新代次迟到内容，但同 run 的旧 FenceToken 仍能写草稿，随后旧 worker 的无条件失败收尾还会污染当前任务状态；业务写入与收尾都必须核对 fence/lease。
