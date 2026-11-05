@@ -282,7 +282,7 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
             return false;
         if (IsProjected)
         {
-            Status = "该条目由知识发布维护，旧释义库只读；请在「知识源 / 统一审核」中修改。";
+            Status = "该条目来自历史已发布知识版本，目前只读；需要调整本手册的说明时，请在模块库或手册工作台中编辑对应元件。";
             return false;
         }
         var scope = (ModuleScope)(Scope?.Value ?? ModuleScope.Builtin);

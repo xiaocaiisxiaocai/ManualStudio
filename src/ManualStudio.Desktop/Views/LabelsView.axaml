@@ -40,7 +40,7 @@
                     <ScrollViewer Grid.Column="1" IsVisible="{Binding HasEntry}">
                         <StackPanel Spacing="6" MaxWidth="760" HorizontalAlignment="Left">
                             <TextBlock IsVisible="{Binding IsProjected}" Foreground="#B45309" TextWrapping="Wrap"
-                                       Text="此行由知识发布维护，只读；请在「知识源 / 统一审核」中修改并发布新版本。" />
+                                       Text="此行来自历史已发布知识版本，目前只读；可在模块库或手册工作台中调整对应元件的说明。" />
                             <TextBlock Text="画面文字（照抄屏幕）" />
                             <TextBox Text="{Binding Label}" IsReadOnly="{Binding IsProjected}" />
                             <TextBlock Text="别名（屏幕错字、简体写法、OCR 常见误认；用顿号分隔）" />

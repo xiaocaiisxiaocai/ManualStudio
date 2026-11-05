@@ -24,10 +24,6 @@ public sealed partial class MainViewModel : ViewModelBase
         Translation = new TranslationViewModel(services);
         Hmi = new HmiCaptureViewModel(services);
         Settings = new SettingsViewModel(services);
-        Automation = new AutomationTaskViewModel(services, this);
-        ReviewPage = new ReviewWorkspaceViewModel(services);
-        Knowledge = new KnowledgeSourceViewModel(services);
-        ReviewQueue = new ReviewQueueViewModel(services);
         OcrAccuracy = new OcrAccuracyViewModel(services);
         CurrentPage = Manuals;
         Manuals.Activate();
@@ -40,13 +36,9 @@ public sealed partial class MainViewModel : ViewModelBase
     public TranslationViewModel Translation { get; }
     public HmiCaptureViewModel Hmi { get; }
     public SettingsViewModel Settings { get; }
-    public AutomationTaskViewModel Automation { get; }
-    public ReviewWorkspaceViewModel ReviewPage { get; }
-    public KnowledgeSourceViewModel Knowledge { get; }
-    public ReviewQueueViewModel ReviewQueue { get; }
     public OcrAccuracyViewModel OcrAccuracy { get; }
     public IReadOnlyList<string> Pages { get; } =
-        ["手册", "机型", "模块库", "术语库", "翻译", "人机画面", "设置", "制册任务", "统一审核", "知识源", "待确认", "OCR 校准"];
+        ["手册", "机型", "模块库", "术语库", "翻译", "人机画面", "设置", "OCR 校准"];
     public string DataFolder => _services.Paths.Root;
 
     [ObservableProperty]
@@ -120,11 +112,7 @@ public sealed partial class MainViewModel : ViewModelBase
             4 => Translation,
             5 => Hmi,
             6 => Settings,
-            7 => Automation,
-            8 => ReviewPage,
-            9 => Knowledge,
-            10 => ReviewQueue,
-            11 => OcrAccuracy,
+            7 => OcrAccuracy,
             _ => Manuals,
         };
         (page as IActivatable)?.Activate();
@@ -150,27 +138,6 @@ public sealed partial class MainViewModel : ViewModelBase
         var page = new ReferenceImportViewModel(_services, this);
         page.Activate();
         CurrentPage = page;
-    }
-
-    public void OpenReview(Guid packageId)
-    {
-        SetIndexSilently(8);
-        CurrentPage = ReviewPage;
-        _ = ReviewPage.LoadAsync(packageId);
-    }
-
-    public void OpenAutomation()
-    {
-        SetIndexSilently(7);
-        Automation.Activate();
-        CurrentPage = Automation;
-    }
-
-    public void OpenKnowledge()
-    {
-        SetIndexSilently(9);
-        Knowledge.Activate();
-        CurrentPage = Knowledge;
     }
 
     public void ShowManuals()

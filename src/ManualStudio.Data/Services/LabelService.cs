@@ -166,7 +166,7 @@ public sealed class LabelService(DataContextFactory factory)
             ?? throw new InvalidOperationException("释义条目已被删除。");
         if (entry.Id != 0 && IsProjected(entry))
             throw new InvalidOperationException(
-                "该释义条目由知识发布维护，不能在旧释义库中直接修改；请在「知识源 / 统一审核」中修改并发布新版本。");
+                "该释义条目来自历史已发布知识版本，目前只读；需要调整本手册的说明时，请在模块库或手册工作台中编辑对应元件。");
         if (entry.Id != 0 && entry.Description != edited.Description && entry.Description.Length > 0)
             entry.History = [.. entry.History, new LabelHistory(entry.UpdatedAt, entry.UpdatedBy, entry.Description)];
         entry.Label = edited.Label.Trim();

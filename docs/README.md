@@ -18,7 +18,7 @@
 | 位置 | 说明 |
 |---|---|
 | `implementation/` | 2026-11-02 至 11-03 的实施与复核记录，含 `T00-BASELINE.md`、`IMPLEMENTATION-REPORT.md`、`FINAL-REPORT.md` 及多轮 REVIEW/RECHECK。其中的测试数字（213 / 282 / 290 / 296）是当时结果，当前请以实际运行输出为准。 |
-| `ai-agent-implementation-handoff-v1/` | 2026-11-02 的 AI 制册实施交接包，**已实施并冻结**。包内 `05-BASELINE-FILES.json` 列出的 `GoogleTranslationProvider.cs` 等文件已被删除；为保持 `MANIFEST.sha256.json` 的校验证据，请勿编辑包内文件。 |
+| `ai-agent-implementation-handoff-v1/` | 2026-11-02 的 AI 制册实施交接包，**历史交接包，已冻结**（2026-11-04 已移除其中四个桌面功能页面，当前范围以 README 为准）。包内 `05-BASELINE-FILES.json` 列出的 `GoogleTranslationProvider.cs` 等文件已被删除；为保持 `MANIFEST.sha256.json` 的校验证据，请勿编辑包内文件。 |
 | `ManualStudio-AI-Agent-实施交接包-v1.0.zip` | 上述交接包的压缩副本，仅作归档。 |
 | `AI自动制册与释义库方案-2026-11-02.html` | 方案记录。 |
 

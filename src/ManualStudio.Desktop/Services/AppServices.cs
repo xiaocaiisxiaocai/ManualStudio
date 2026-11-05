@@ -1,11 +1,7 @@
 using ManualStudio.AI;
-using ManualStudio.Automation.Runtime;
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Data;
-using ManualStudio.Data.Automation;
 using ManualStudio.Data.Diagnostics;
-using ManualStudio.Data.Knowledge;
-using ManualStudio.Data.Publication;
 using ManualStudio.Data.Seed;
 using ManualStudio.Data.Services;
 using ManualStudio.Data.Translation;
@@ -36,19 +32,9 @@ public sealed class AppServices
         // 整份翻译作业：一次提交一个作业、单一输出；合规检查未配置模型时明确记 Unavailable。
         TranslationJobs = new TranslationJobService(factory, Manuals, Translation,
             new ServiceTranslationRunner(Translation), new AiTranslationSafetyChecker(Ai));
-        WorkflowBlobs = new WorkflowBlobStore(paths);
-        AutomationTasks = new TaskStore(factory);
-        Sources = new SourceStore(factory, paths);
-        KnowledgeImport = new KnowledgeImportService(factory, Sources);
-        KnowledgeReleases = new KnowledgeReleaseService(factory, WorkflowBlobs);
         // 已发布的知识版本是释义查询的唯一权威，兼容表只在没有活动版本时使用（见 LabelService.Matcher）。
         Labels = new LabelService(factory);
         Hmi = new HmiService(factory, Settings, Manuals, Labels, Assets);
-        DraftBuilds = new DraftBuildService(factory, KnowledgeReleases);
-        WorkflowEngine = new FrameworkWorkflowAdapter(Path.Combine(paths.WorkflowDir, "framework-checkpoints"));
-        Assistant = new AiWorkflowAssistant(Ai, Translation);
-        Automation = new AutomationRuntime(factory, paths, KnowledgeReleases, DraftBuilds, WorkflowEngine, Assistant);
-        Review = new ReviewPublicationService(factory, paths, WorkflowBlobs, DraftBuilds);
         SeedDirectory = SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory);
         Backups = new BackupService(paths, factory, Desktop.AppInfo.Version);
         // Before migrations touch the database.
@@ -93,16 +79,6 @@ public sealed class AppServices
     public DiagnosticsService Diagnostics { get; }
     public LibraryPackService LibraryPack { get; }
     public BackupService Backups { get; }
-    public WorkflowBlobStore WorkflowBlobs { get; }
-    public TaskStore AutomationTasks { get; }
-    public SourceStore Sources { get; }
-    public KnowledgeImportService KnowledgeImport { get; }
-    public KnowledgeReleaseService KnowledgeReleases { get; }
-    public DraftBuildService DraftBuilds { get; }
-    public AutomationRuntime Automation { get; }
-    public FrameworkWorkflowAdapter WorkflowEngine { get; }
-    public AiWorkflowAssistant Assistant { get; }
-    public ReviewPublicationService Review { get; }
 
     /// <summary>Loaded on first use (the OCR model takes a few seconds to load).</summary>
     public IOcrEngine Ocr => _ocr.Value;

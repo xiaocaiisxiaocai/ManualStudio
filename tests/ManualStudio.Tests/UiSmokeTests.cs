@@ -387,7 +387,7 @@ public sealed class UiSmokeTests : IDisposable
             await services.Translation.TranslateMissingAsync(manual, ["th"], Translation.TranslationRoute.Direct, new FakeProvider(), "tester");
             services.Translation.SetStatus(["安全與預防"], "th", Core.Model.TranslationStatus.Reviewed, "tester");
 
-            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-terms"), (4, "11-translation"), (5, "12-hmi"), (6, "13-settings"), (10, "16-review-queue"), (11, "17-ocr-accuracy") })
+            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-terms"), (4, "11-translation"), (5, "12-hmi"), (6, "13-settings"), (7, "14-ocr-accuracy") })
             {
                 main.PageIndex = index;
                 await Task.Yield();
@@ -396,8 +396,6 @@ public sealed class UiSmokeTests : IDisposable
                     library.SelectedItem = library.Items.First(i => i.Module.Key == "fault.signal-light");
                 if (main.CurrentPage is TermsViewModel terms)
                     terms.SelectedTerm = terms.Terms.First(t => t.Source == "原點復歸");
-                if (main.CurrentPage is ReviewQueueViewModel queue)
-                    Assert.Contains("待确认", queue.Summary);
                 if (main.CurrentPage is TranslationViewModel translation)
                 {
                     Assert.True(translation.Rows.Count > 200);
@@ -438,7 +436,7 @@ public sealed class UiSmokeTests : IDisposable
                     Snap(name + "-documents");
                 }
             }
-            // The walk now ends on the new queue page; go back to settings for the narrow-window check.
+            // The walk ends on OCR calibration; go back to settings for the narrow-window check.
             main.PageIndex = 6;
             Dispatcher.UIThread.RunJobs();
             Assert.IsType<SettingsViewModel>(main.CurrentPage);
@@ -577,7 +575,7 @@ public sealed class UiSmokeTests : IDisposable
     }
 
     [Fact]
-    public async Task Automation_task_page_runs_and_opens_single_review_workspace()
+    public async Task Sidebar_has_eight_product_pages_and_routes_ocr_without_removed_modules()
     {
         Environment.SetEnvironmentVariable(AppPaths.RootVariable, _data);
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
@@ -592,39 +590,62 @@ public sealed class UiSmokeTests : IDisposable
             window.DataContext = main;
             window.Show();
 
-            main.OpenAutomation();
-            await Task.Yield();
-            Dispatcher.UIThread.RunJobs();
-            var task = Assert.IsType<AutomationTaskViewModel>(main.CurrentPage);
-            Assert.NotEmpty(task.Machines);
-            task.Name = "UI 自动制册";
-            task.ManualNo = "UI-AUTO-001";
-            task.SelectedMachine = task.Machines.First();
-            task.SelectedTemplate = task.Templates.FirstOrDefault();
-            await task.CreateTaskCommand.ExecuteAsync(null);
-            Assert.NotNull(task.SelectedTask);
-            await task.StartCommand.ExecuteAsync(null);
-            // The run now prepares the review package automatically and switches to the review page.
-            Assert.Contains("审核文件已准备", task.Status);
-            Dispatcher.UIThread.RunJobs();
-            Assert.IsType<ReviewWorkspaceViewModel>(main.CurrentPage);
-            await task.PrepareReviewCommand.ExecuteAsync(null);
-            Dispatcher.UIThread.RunJobs();
-            var review = Assert.IsType<ReviewWorkspaceViewModel>(main.CurrentPage);
-            Assert.NotNull(review.Package);
-            Assert.NotEmpty(review.Artifacts);
-            Assert.False(review.Package!.VisualQaAvailable);
-            Dispatcher.UIThread.RunJobs();
-            window.CaptureRenderedFrame()!.Save(Path.Combine(Path.Combine(RepoRoot(), "out", "ui-snapshots"), "15-automation-review.png"), new PngBitmapEncoderOptions());
+            string[] expectedPages = ["手册", "机型", "模块库", "术语库", "翻译", "人机画面", "设置", "OCR 校准"];
+            Assert.Equal(expectedPages, main.Pages);
+            Assert.DoesNotContain("制册任务", main.Pages);
+            Assert.DoesNotContain("统一审核", main.Pages);
+            Assert.DoesNotContain("知识源", main.Pages);
+            Assert.DoesNotContain("待确认", main.Pages);
+            foreach (var retired in new[] { "AutomationTask", "ReviewWorkspace", "KnowledgeSource", "ReviewQueue" })
+            {
+                Assert.Null(typeof(MainViewModel).Assembly.GetType($"ManualStudio.Desktop.ViewModels.{retired}ViewModel"));
+                Assert.Null(typeof(MainViewModel).Assembly.GetType($"ManualStudio.Desktop.Views.{retired}View"));
+            }
 
-            main.PageIndex = 9;
+            Type[] expectedViewModels =
+            [
+                typeof(ManualListViewModel), typeof(MachinesViewModel), typeof(LibraryViewModel), typeof(TermsViewModel),
+                typeof(TranslationViewModel), typeof(HmiCaptureViewModel), typeof(SettingsViewModel), typeof(OcrAccuracyViewModel),
+            ];
+            for (var index = 0; index < expectedViewModels.Length; index++)
+            {
+                main.PageIndex = index;
+                await Task.Yield();
+                Dispatcher.UIThread.RunJobs();
+                Assert.IsType(expectedViewModels[index], main.CurrentPage);
+            }
+            Assert.Equal(7, main.PageIndex);
+            Assert.IsType<OcrAccuracyViewModel>(main.CurrentPage);
+            Assert.Single(window.GetVisualDescendantsOfType<OcrAccuracyView>());
+
+            var snapshots = Path.Combine(RepoRoot(), "out", "ui-snapshots");
+            Directory.CreateDirectory(snapshots);
+            window.CaptureRenderedFrame()!.Save(Path.Combine(snapshots, "导航移除模块.png"), new PngBitmapEncoderOptions());
+
+            // Sidebar navigation still honours the shared unsaved-work contract after the index removal.
+            main.PageIndex = 2;
             await Task.Yield();
             Dispatcher.UIThread.RunJobs();
-            Assert.IsType<KnowledgeSourceViewModel>(main.CurrentPage);
+            var library = Assert.IsType<LibraryViewModel>(main.CurrentPage);
+            library.SelectedItem = library.Items.First(i => i.Module.Key == "safety.basic");
+            var editor = Assert.IsType<ModuleEditorViewModel>(library.Editor);
+            editor.Title = "未保存的导航测试标题";
+            dialogs.NextSave = SaveDecision.Cancel;
             main.PageIndex = 7;
             await Task.Yield();
             Dispatcher.UIThread.RunJobs();
-            Assert.IsType<AutomationTaskViewModel>(main.CurrentPage);
+            Assert.Equal(2, main.PageIndex);
+            Assert.Same(library, main.CurrentPage);
+            Assert.Same(editor, library.Editor);
+            Assert.Equal("未保存的导航测试标题", editor.Title);
+
+            dialogs.NextSave = SaveDecision.Discard;
+            main.PageIndex = 7;
+            await Task.Yield();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(7, main.PageIndex);
+            Assert.IsType<OcrAccuracyViewModel>(main.CurrentPage);
+            Assert.Single(window.GetVisualDescendantsOfType<OcrAccuracyView>());
             window.Close();
             return true;
         }, CancellationToken.None);
