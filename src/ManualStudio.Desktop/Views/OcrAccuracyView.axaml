@@ -1,25 +1,30 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:converters="using:Avalonia.Data.Converters"
+             xmlns:ocr="using:ManualStudio.Ocr"
              xmlns:content="using:ManualStudio.Core.Content"
              xmlns:sys="using:System"
              x:Class="ManualStudio.Desktop.Views.OcrAccuracyView"
              x:DataType="vm:OcrAccuracyViewModel"
              DragDrop.AllowDrop="True"
              DragDrop.DragOver="OnDragOver"
-             DragDrop.Drop="OnDrop">
+             DragDrop.Drop="OnDrop"
+             KeyDown="OnKeyDown">
 
     <DockPanel Margin="20">
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
             <TextBlock Classes="h1" Text="OCR 校准" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="验证当前 OCR 引擎（PaddleOCR PP-OCRv5 中文模型，支持中文与英文）对这张图的识别准确度：把图片拖到本页任意位置（或点「浏览…」）→ 自动识别 → 粘贴你肉眼读到的期望文本 → 比对。字符准确率按归一化后的编辑距离计算，行顺序自动对齐。" />
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-                <TextBox Text="{Binding ImagePath}" PlaceholderText="图片完整路径（png / jpg / bmp）" />
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                <TextBox Text="{Binding ImagePath}" PlaceholderText="图片完整路径，或直接拖拽／Ctrl+V 粘贴截图" />
                 <Button Grid.Column="1" Content="浏览…" Command="{Binding PickImageCommand}" Margin="8,0,0,0" />
-                <Button Grid.Column="2" Content="运行 OCR" Command="{Binding RunOcrCommand}" Classes="accent" Margin="8,0,0,0"
+                <Button Grid.Column="2" Content="粘贴截图 (Ctrl+V)" Click="OnPasteButton" IsEnabled="{Binding !IsBusy}" Margin="8,0,0,0"
+                        ToolTip.Tip="先截图（Win+Shift+S），回到本页点此按钮或直接 Ctrl+V" />
+                <Button Grid.Column="3" Content="运行 OCR" Command="{Binding RunOcrCommand}" Classes="accent" Margin="8,0,0,0"
                         IsEnabled="{Binding !IsBusy}" />
-                <Button Grid.Column="3" Content="比对准确度" Command="{Binding CompareCommand}" Margin="8,0,0,0"
+                <Button Grid.Column="4" Content="比对准确度" Command="{Binding CompareCommand}" Margin="8,0,0,0"
                         ToolTip.Tip="把识别结果与你输入的期望文本逐行对齐比较" />
             </Grid>
             <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
@@ -29,13 +34,50 @@
         <Grid ColumnDefinitions="*,16,420">
             <Border Classes="panel" Padding="12">
                 <StackPanel Spacing="6">
+                    <TextBlock Classes="h2" Text="长图切分识别（每个按钮／标签单独解释）" />
+                    <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                               Text="OpenCV 把长图按连通域拆成独立小块（按钮、标签、logo），每块单独放大识别——稀疏排列的小按钮不再被漏掉。" />
+                    <ScrollViewer MaxHeight="320">
+                        <ItemsControl ItemsSource="{Binding Segments}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="ocr:OcrSegmentReading">
+                                    <Border BorderBrush="#EEF0F3" BorderThickness="0,0,0,1" Padding="2,6">
+                                        <StackPanel Spacing="2">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Text="{Binding Text}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                           IsVisible="{Binding Text, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+                                                <TextBlock Grid.Column="1" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Top">
+                                                    <Run Text="置信度 " /><Run Text="{Binding Score, StringFormat='{}{0:P0}'}" />
+                                                </TextBlock>
+                                            </Grid>
+                                            <TextBlock FontSize="11" Foreground="#B45309" TextWrapping="Wrap"
+                                                       IsVisible="{Binding HasBadge}" Text="{Binding Badge}" />
+                                            <TextBlock Classes="muted" FontSize="11">
+                                                <Run Text="位置 X" /><Run Text="{Binding Box.X}" />
+                                                <Run Text=" Y" /><Run Text="{Binding Box.Y}" />
+                                                <Run Text=" 宽" /><Run Text="{Binding Box.Width}" />
+                                                <Run Text=" 高" /><Run Text="{Binding Box.Height}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="panel" Padding="12">
+                <StackPanel Spacing="6">
                     <TextBlock Classes="h2" Text="识别结果（按置信度排序）" />
+                    <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{Binding EngineDetails}"
+                               IsVisible="{Binding EngineDetails, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
                     <TextBlock Classes="muted" FontSize="11"
                                Text="置信度低于 60% 的结果在 HMI 抓取中会被当作噪声过滤；低于 85% 标记「待确认」。" />
                     <ScrollViewer MaxHeight="640">
                         <ItemsControl ItemsSource="{Binding Recognized}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="content:OcrText">
+                                <DataTemplate x:DataType="vm:OcrReading">
                                     <Border BorderBrush="#EEF0F3" BorderThickness="0,0,0,1" Padding="2,6">
                                         <StackPanel Spacing="2">
                                             <Grid ColumnDefinitions="*,Auto">
@@ -44,6 +86,8 @@
                                                     <Run Text="置信度 " /><Run Text="{Binding Score, StringFormat='{}{0:P0}'}" />
                                                 </TextBlock>
                                             </Grid>
+                                            <TextBlock FontSize="11" Foreground="#B45309" TextWrapping="Wrap"
+                                                       IsVisible="{Binding HasBadge}" Text="{Binding Badge}" />
                                             <TextBlock Classes="muted" FontSize="11">
                                                 <Run Text="位置 X" /><Run Text="{Binding Box.X}" />
                                                 <Run Text=" Y" /><Run Text="{Binding Box.Y}" />

@@ -140,4 +140,52 @@ public sealed class OcrAccuracyTests
         Assert.Equal(0, reduced.Missed);
         Assert.Equal(report.Extra + 1, reduced.Extra);
     }
+
+    /// <summary>增强识别（原图+放大+反色合并）后，种子 HMI 截图的全部 18 个标签都必须被读出。</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task Enhanced_recognition_reads_every_label_of_the_seed_hmi_screenshot()
+    {
+        var image = Path.Combine(SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory), "assets", "cszr103c-auto.jpg");
+        Assert.True(File.Exists(image), image);
+        using var engine = new PaddleOcrEngine();
+        var enhanced = await engine.RecognizeEnhancedAsync(image);
+
+        string[] labels =
+        [
+            "設備狀態", "總產量", "單位產量", "NG產量", "空載收tray產量", "放板時間", "料號選擇", "整機回原",
+            "四軸回原點", "四軸夾爪解除", "橫移夾爪解除", "置載強制完tray", "空載強制滿tray", "ROBOT原點位置",
+            "ROBOT準備就緒", "ROBOT心跳", "放板信號", "自動",
+        ];
+        var keys = labels.Select(TextMatching.Normalize).ToHashSet(StringComparer.Ordinal);
+        var hits = enhanced.Texts.Count(t => keys.Contains(TextMatching.Normalize(t.Text.Trim())));
+        Assert.True(hits >= 18, $"增强识别后标签命中 {hits}/18；{enhanced.Details}");
+    }
+
+    /// <summary>
+    /// 长图切分：OpenCV 把截图按连通域拆成独立按钮／标签，每块单独强放大识别（95-100%）；
+    /// 整条按钮栏与整片区域不作为切分块（由整图变体覆盖）。
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task The_long_hmi_strip_is_split_into_buttons_read_separately()
+    {
+        var image = Path.Combine(SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory), "assets", "cszr103c-auto.jpg");
+        Assert.True(File.Exists(image), image);
+        using var engine = new PaddleOcrEngine();
+        var enhanced = await engine.RecognizeEnhancedAsync(image);
+
+        Assert.True(enhanced.Segments.Count >= 10, $"切分块数 {enhanced.Segments.Count}；{enhanced.Details}");
+        Assert.Contains(enhanced.Segments, s => TextMatching.Normalize(s.Text) == TextMatching.Normalize("手動畫面"));
+        Assert.All(enhanced.Segments, s =>
+        {
+            Assert.False(s.Box.Width > 800 * 0.9, "整条按钮栏不应作为切分块");
+            Assert.True(s.Box.Width <= 800 * 0.9 && s.Box.Height <= 480 * 0.9);
+        });
+        // 每个被识别的块置信度都很高（单独放大识别的效果）。
+        var recognized = enhanced.Segments.Where(s => s.Text.Length > 0).ToList();
+        Assert.NotEmpty(recognized);
+        Assert.True(recognized.Average(s => s.Score) >= 0.9,
+            $"切分块平均置信度 {recognized.Average(s => s.Score):P0}");
+    }
 }
