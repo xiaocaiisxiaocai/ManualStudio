@@ -134,6 +134,9 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
     public ObservableCollection<ManualSummary> Manuals { get; } = [];
     public ObservableCollection<SegmentRowViewModel> Rows { get; } = [];
 
+    /// <summary>Whole-manual mode: one translation job, one synchronisation check, one confirmation.</summary>
+    public ObservableCollection<string> WholeReport { get; } = [];
+
     /// <summary>Recent whole-manual translation jobs: one submit, one output, with the reasons a job was not delivered.</summary>
     public ObservableCollection<TranslationJobSummary> Jobs { get; } = [];
     public IReadOnlyList<Choice> Filters { get; } =
@@ -153,6 +156,11 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
     [ObservableProperty] public partial string Status { get; set; } = "";
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial bool CanCancel { get; set; }
+
+    /// <summary>逐句明细只在需要人工处理个别句子时展开；默认视图是整册作业。</summary>
+    [ObservableProperty] public partial bool ShowSentenceDetails { get; set; }
+    [ObservableProperty] public partial string WholeCheckSummary { get; set; } = "";
+    [ObservableProperty] public partial bool CanConfirmWhole { get; set; }
 
     public void Activate()
     {
@@ -256,6 +264,10 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
             var terms = services.Terms.List();
             _all = services.Translation.Segments(manual).Select(r => new SegmentRowViewModel(r, terms)).ToList();
         }
+        // A new manual/state invalidates the previous check: never confirm a report that belongs to older bytes.
+        WholeReport.Clear();
+        WholeCheckSummary = "";
+        CanConfirmWhole = false;
         ApplyFilter();
         UpdateSummary();
         _ = LoadJobsAsync();
@@ -332,13 +344,63 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
         };
     }
 
-    private static IReadOnlyList<Choice> LanguageChoices(bool includeAll) =>
-        [.. ManualLanguages.Targets.Select(l => new Choice(ManualLanguages.NameOf(l), l)), .. includeAll ? new[] { new Choice("全部三种语言", "all") } : []];
+    /// <summary>Whole-manual mode puts "all three languages" first, so one submit really covers the whole manual.</summary>
+    private static IReadOnlyList<Choice> LanguageChoices(bool includeAll)
+    {
+        Choice[] all = includeAll ? [new Choice("全部三种语言", "all")] : [];
+        return [.. all, .. ManualLanguages.Targets.Select(l => new Choice(ManualLanguages.NameOf(l), l))];
+    }
 
     private static IReadOnlyList<string> Languages(object? choice) =>
         choice as string == "all" ? ManualLanguages.Targets : [(string)choice!];
 
-    /// <summary>Marks every visible translation in one language as reviewed (for a reviewer who has checked the list).</summary>
+    /// <summary>
+    /// Whole-manual synchronisation check: one report for every segment in every language. Replaces opening the
+    /// sentence grid and ticking hundreds of "已审核" boxes; only real problems (missing, terms, tokens) are listed.
+    /// </summary>
+    [RelayCommand]
+    private void CheckWhole()
+    {
+        var cells = _all.SelectMany(row => row.Cells.Select(cell => new WholeTranslationCell(
+            row.Source, cell.Language, cell.Text, cell.Reviewed, cell.TermWarning, cell.AiNote))).ToList();
+        if (cells.Count == 0)
+        {
+            WholeCheckSummary = "当前手册没有可检查的句子。";
+            CanConfirmWhole = false;
+            return;
+        }
+        var report = WholeTranslationChecker.Check(cells, ManualLanguages.Targets);
+        WholeReport.Clear();
+        foreach (var line in report.Lines) WholeReport.Add(line);
+        WholeCheckSummary = report.Headline;
+        CanConfirmWhole = report.ReadyToConfirm;
+        Status = report.ReadyToConfirm
+            ? "整册同步检查通过；可点「整册确认」一次性标记全部译文为已审核。"
+            : "整册同步检查发现阻断问题；按报告处理（整册翻译／术语／变量）后重新检查。";
+    }
+
+    /// <summary>
+    /// One confirmation for the whole manual: after the synchronisation check passes, every segment of every target
+    /// language is marked reviewed. This is the single human action that satisfies the formal release gate.
+    /// </summary>
+    [RelayCommand]
+    private void ConfirmWhole()
+    {
+        if (!CanConfirmWhole)
+        {
+            Status = "请先运行「整册同步检查」并确认全部通过。";
+            return;
+        }
+        if (HasUnsaved) Save();
+        var sources = _all.Select(r => r.Source).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var language in ManualLanguages.Targets)
+            services.Translation.SetStatus(sources, language, TranslationStatus.Reviewed, services.Author);
+        Reload();
+        Status = $"整册确认完成：{sources.Count} 句 × {ManualLanguages.Targets.Count} 种语言全部标为已审核；"
+                 + "正式发布的译文门禁已满足。";
+    }
+
+    /// <summary>Marks every visible translation in one language as reviewed (advanced per-sentence mode).</summary>
     [RelayCommand]
     private async Task MarkReviewed()
     {

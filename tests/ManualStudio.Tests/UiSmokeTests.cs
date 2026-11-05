@@ -387,7 +387,7 @@ public sealed class UiSmokeTests : IDisposable
             await services.Translation.TranslateMissingAsync(manual, ["th"], Translation.TranslationRoute.Direct, new FakeProvider(), "tester");
             services.Translation.SetStatus(["安全與預防"], "th", Core.Model.TranslationStatus.Reviewed, "tester");
 
-            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-terms"), (4, "11-translation"), (5, "12-hmi"), (6, "13-settings"), (10, "16-review-queue") })
+            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-terms"), (4, "11-translation"), (5, "12-hmi"), (6, "13-settings"), (10, "16-review-queue"), (11, "17-ocr-accuracy") })
             {
                 main.PageIndex = index;
                 await Task.Yield();
@@ -408,6 +408,11 @@ public sealed class UiSmokeTests : IDisposable
                     translation.Filter = translation.Filters.Single(f => (string)f.Value == "ai");
                     Assert.NotEmpty(translation.Rows);
                     Assert.All(translation.Rows, r => Assert.True(r.Th.HasAiNote));
+                    // Whole-manual mode is the default view: one synchronisation check instead of per-sentence review.
+                    Assert.False(translation.ShowSentenceDetails);
+                    translation.CheckWholeCommand.Execute(null);
+                    Assert.NotEmpty(translation.WholeReport);
+                    Assert.Contains("整册同步检查", translation.WholeCheckSummary);
                 }
                 Snap(name);
                 if (main.CurrentPage is HmiCaptureViewModel screens)

@@ -28,6 +28,7 @@ public sealed partial class MainViewModel : ViewModelBase
         ReviewPage = new ReviewWorkspaceViewModel(services);
         Knowledge = new KnowledgeSourceViewModel(services);
         ReviewQueue = new ReviewQueueViewModel(services);
+        OcrAccuracy = new OcrAccuracyViewModel(services);
         CurrentPage = Manuals;
         Manuals.Activate();
     }
@@ -43,8 +44,9 @@ public sealed partial class MainViewModel : ViewModelBase
     public ReviewWorkspaceViewModel ReviewPage { get; }
     public KnowledgeSourceViewModel Knowledge { get; }
     public ReviewQueueViewModel ReviewQueue { get; }
+    public OcrAccuracyViewModel OcrAccuracy { get; }
     public IReadOnlyList<string> Pages { get; } =
-        ["手册", "机型", "模块库", "术语库", "翻译", "人机画面", "设置", "制册任务", "统一审核", "知识源", "待确认"];
+        ["手册", "机型", "模块库", "术语库", "翻译", "人机画面", "设置", "制册任务", "统一审核", "知识源", "待确认", "OCR 校准"];
     public string DataFolder => _services.Paths.Root;
 
     [ObservableProperty]
@@ -122,6 +124,7 @@ public sealed partial class MainViewModel : ViewModelBase
             8 => ReviewPage,
             9 => Knowledge,
             10 => ReviewQueue,
+            11 => OcrAccuracy,
             _ => Manuals,
         };
         (page as IActivatable)?.Activate();

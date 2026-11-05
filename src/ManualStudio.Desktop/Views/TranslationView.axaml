@@ -35,8 +35,8 @@
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
             <TextBlock Classes="h1" Text="翻译" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="每句只翻译一次：相同的句子在所有手册中共用译文（翻译记忆）。底色：红＝未翻译，黄＝机器翻译草稿／未审核，绿＝已审核。画面文字只翻译「译名」，手册中仍显示屏幕原文。BOM 料号与品名不翻译。" />
-            <Grid ColumnDefinitions="Auto,320,Auto,160,*">
+                       Text="整册模式：一次整册翻译 → 一次整册同步检查 → 一次整册确认。不需要逐句勾选「已审核」；只有报告指出个别句子有问题时，才展开逐句明细处理。相同的句子在所有手册中共用译文（翻译记忆）。" />
+            <Grid ColumnDefinitions="Auto,320,*">
                 <TextBlock Text="手册" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <ComboBox Grid.Column="1" ItemsSource="{Binding Manuals}" SelectedItem="{Binding SelectedManual}" HorizontalAlignment="Stretch">
                     <ComboBox.ItemTemplate>
@@ -45,30 +45,61 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBlock Grid.Column="2" Text="显示" VerticalAlignment="Center" Margin="16,0,8,0" />
-                <ComboBox Grid.Column="3" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" HorizontalAlignment="Stretch" />
-                <TextBox Grid.Column="4" Text="{Binding Search}" PlaceholderText="搜索原文或译文" Margin="12,0,0,0" />
             </Grid>
-            <WrapPanel>
-                <WrapPanel.Styles>
-                    <Style Selector="Button">
-                        <Setter Property="Margin" Value="0,0,6,4" />
-                    </Style>
-                </WrapPanel.Styles>
-                <Button Content="保存修改" Command="{Binding SaveCommand}" Classes="accent" />
-                <Button Content="机器翻译未译句子（Google）" Command="{Binding MachineTranslateCommand}" IsEnabled="{Binding !IsBusy}" />
-                <Button Content="停止" Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}" />
-                <Button Content="整份 Word 翻译…" Command="{Binding TranslateDocumentCommand}" IsEnabled="{Binding !IsBusy}"
-                        ToolTip.Tip="选一份 .docx 整份翻译，另存为译文副本：样式、表格、图片、页眉页脚都保留，只替换文字。也可以翻不是本软件导出的 Word。" />
-                <Button Content="AI 检查译文…" Command="{Binding CheckWithAiCommand}" IsEnabled="{Binding !IsBusy}"
-                        ToolTip.Tip="由大模型对照原文检查漏译、误译、数值错误、变量被改动、术语未按术语库" />
-                <Button Content="采用相似句译文" Command="{Binding UseAllSuggestionsCommand}" IsEnabled="{Binding !IsBusy}"
-                        ToolTip.Tip="原文改了一点而没有译文的句子，填入最相似句子的译文作为草稿" />
-                <Button Content="当前列表标为已审核…" Command="{Binding MarkReviewedCommand}" IsEnabled="{Binding !IsBusy}" />
-                <Button Content="导出审核表（Excel）" Command="{Binding ExportReviewCommand}" IsEnabled="{Binding !IsBusy}" />
-                <Button Content="导入审核表" Command="{Binding ImportReviewCommand}" IsEnabled="{Binding !IsBusy}" />
-                <Button Content="刷新" Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsBusy}" />
-            </WrapPanel>
+
+            <Border Classes="panel" Padding="14" BorderBrush="#2563EB" BorderThickness="1">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="整册翻译作业" />
+                    <WrapPanel>
+                        <WrapPanel.Styles>
+                            <Style Selector="Button">
+                                <Setter Property="Margin" Value="0,0,8,4" />
+                            </Style>
+                        </WrapPanel.Styles>
+                        <Button Content="① 整册翻译（补齐全部缺失译文）" Command="{Binding MachineTranslateCommand}" Classes="accent"
+                                IsEnabled="{Binding !IsBusy}"
+                                ToolTip.Tip="一次提交一个整册作业：全部缺失句子、占位符与合规检查一起完成，已有译文不会被覆盖。" />
+                        <Button Content="停止" Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}" />
+                        <Button Content="② 整册同步检查" Command="{Binding CheckWholeCommand}" IsEnabled="{Binding !IsBusy}"
+                                ToolTip.Tip="一次检查整册所有句子 × 三种语言：缺译、术语不一致、变量／占位符异常、未审核草稿与 AI 质疑。" />
+                        <Button Content="③ 整册确认（全部标为已审核）" Command="{Binding ConfirmWholeCommand}"
+                                IsEnabled="{Binding CanConfirmWhole}"
+                                ToolTip.Tip="同步检查通过后，一次把整册全部译文标为已审核，满足正式发布门禁。" />
+                    </WrapPanel>
+                    <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding WholeCheckSummary}" />
+                    <ItemsControl ItemsSource="{Binding WholeReport}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <CheckBox Content="展开逐句明细（高级：仅处理报告指出的个别句子）" IsChecked="{Binding ShowSentenceDetails}" />
+            <StackPanel Spacing="6" IsVisible="{Binding ShowSentenceDetails}">
+                <Grid ColumnDefinitions="Auto,160,*">
+                    <TextBlock Text="显示" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" HorizontalAlignment="Stretch" />
+                    <TextBox Grid.Column="2" Text="{Binding Search}" PlaceholderText="搜索原文或译文" Margin="12,0,0,0" />
+                </Grid>
+                <WrapPanel>
+                    <WrapPanel.Styles>
+                        <Style Selector="Button">
+                            <Setter Property="Margin" Value="0,0,6,4" />
+                        </Style>
+                    </WrapPanel.Styles>
+                    <Button Content="保存修改" Command="{Binding SaveCommand}" />
+                    <Button Content="整份 Word 翻译…" Command="{Binding TranslateDocumentCommand}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Content="AI 检查译文…" Command="{Binding CheckWithAiCommand}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Content="采用相似句译文" Command="{Binding UseAllSuggestionsCommand}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Content="当前列表标为已审核…" Command="{Binding MarkReviewedCommand}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Content="导出审核表（Excel）" Command="{Binding ExportReviewCommand}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Content="导入审核表" Command="{Binding ImportReviewCommand}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Content="刷新" Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsBusy}" />
+                </WrapPanel>
+            </StackPanel>
             <!-- 最近整份翻译作业：一次提交一个作业，状态与未交付原因直接可见 -->
             <ItemsControl ItemsSource="{Binding Jobs}">
                 <ItemsControl.ItemTemplate>
@@ -89,8 +120,14 @@
             <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
         </StackPanel>
 
-        <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
-                  GridLinesVisibility="All" HeadersVisibility="Column" IsReadOnly="True" IsEnabled="{Binding !IsBusy}">
+        <Grid>
+            <Border IsVisible="{Binding !ShowSentenceDetails}" Padding="24" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <TextBlock Classes="muted" FontSize="14" TextWrapping="Wrap" TextAlignment="Center"
+                           Text="整册模式：先「整册翻译」，再「整册同步检查」，报告通过后点「整册确认」即可。无需逐句审核。" />
+            </Border>
+            <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                      GridLinesVisibility="All" HeadersVisibility="Column" IsReadOnly="True" IsEnabled="{Binding !IsBusy}"
+                      IsVisible="{Binding ShowSentenceDetails}">
             <DataGrid.Columns>
                 <DataGridTemplateColumn Header="原文（台灣繁體）" Width="2*">
                     <DataGridTemplateColumn.CellTemplate>
@@ -128,6 +165,7 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
             </DataGrid.Columns>
-        </DataGrid>
+            </DataGrid>
+        </Grid>
     </DockPanel>
 </UserControl>
