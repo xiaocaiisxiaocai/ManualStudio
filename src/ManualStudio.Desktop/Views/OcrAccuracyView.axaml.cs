@@ -72,12 +72,29 @@ public partial class OcrAccuracyView : UserControl
         RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.None);
         var info = new TextBlock
         {
-            Text = $"原图 {segment.Box.Width}×{segment.Box.Height} px · 清晰放大 {segment.DetailScale}×",
+            Text = $"原图 {segment.Box.Width}×{segment.Box.Height} px",
             Margin = new Thickness(12, 10),
         };
-        DockPanel.SetDock(info, Dock.Top);
+        var zoom = new ComboBox
+        {
+            ItemsSource = new[] { "100%（原尺寸）", "200%", "300%", "400%" },
+            SelectedIndex = 0,
+            MinWidth = 150,
+            Margin = new Thickness(12, 8),
+        };
+        zoom.SelectionChanged += (_, _) =>
+        {
+            var scale = zoom.SelectedIndex + 1;
+            if (scale < 1) return;
+            image.Width = segment.Box.Width * scale;
+            image.Height = segment.Box.Height * scale;
+        };
+        var toolbar = new StackPanel { Orientation = Orientation.Horizontal };
+        toolbar.Children.Add(zoom);
+        toolbar.Children.Add(info);
+        DockPanel.SetDock(toolbar, Dock.Top);
         var panel = new DockPanel();
-        panel.Children.Add(info);
+        panel.Children.Add(toolbar);
         panel.Children.Add(new ScrollViewer
         {
             Content = image,

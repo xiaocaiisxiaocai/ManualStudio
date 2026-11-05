@@ -294,10 +294,10 @@ public sealed class OcrSegmentViewModel : IDisposable
         ImagePng = imagePng;
         Readings = readings ?? [];
         RawText = rawReadings is null ? text : OcrRegionText.Compose(rawReadings);
-        InlineScale = IntegerScale(box.Width, box.Height, 260, 180, 4);
+        InlineScale = 1;
         InlineWidth = Math.Max(1, box.Width) * InlineScale;
         InlineHeight = Math.Max(1, box.Height) * InlineScale;
-        DetailScale = IntegerScale(box.Width, box.Height, 1600, 1200, 4);
+        DetailScale = 1;
         DetailWidth = Math.Max(1, box.Width) * DetailScale;
         DetailHeight = Math.Max(1, box.Height) * DetailScale;
         if (imagePng is { Length: > 0 })
@@ -333,17 +333,7 @@ public sealed class OcrSegmentViewModel : IDisposable
     public int DetailScale { get; }
     public double DetailWidth { get; }
     public double DetailHeight { get; }
-    public string ScaleLabel => $"{InlineScale}× 清晰放大";
-
-    private static int IntegerScale(int width, int height, int maxWidth, int maxHeight, int maxScale)
-    {
-        width = Math.Max(1, width);
-        height = Math.Max(1, height);
-        for (var scale = maxScale; scale >= 1; scale--)
-            if (width * scale <= maxWidth && height * scale <= maxHeight)
-                return scale;
-        return 1;
-    }
+    public string ScaleLabel => "100% 原尺寸";
 
     public void Dispose()
     {

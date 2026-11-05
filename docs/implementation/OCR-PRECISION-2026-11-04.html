@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OCR 小字精度与清晰预览</title><style>body{margin:0;background:#eef3f7;color:#203249;font:16px/1.75 "Microsoft YaHei",sans-serif}main{max-width:1100px;background:#fff;border-radius:12px;margin:24px auto;padding:32px}h1{font-size:27px}h2{font-size:21px;margin-top:30px}a{color:#175d88}table{width:100%;border-collapse:collapse;font-size:14px}td,th{border:1px solid #d9e2ec;padding:12px;vertical-align:top;text-align:left}th{background:#edf4fa}pre{white-space:pre-wrap;margin:0}.note{padding:16px;background:#fff4de;border-left:4px solid #b67a1c}.screen{width:100%;border:1px solid #dce4ec}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}.meta{font-size:13px;color:#5c6d80}li{margin:7px 0}@media(max-width:720px){main{margin:0;padding:18px}.pair{grid-template-columns:1fr}td,th{padding:7px}}</style></head><body><main><p class="meta">ManualStudio · 2026-11-04 · 本地真实推理与界面验证</p>
-<h1>英文小字、日期识别已改善，分块预览改为整数倍清晰显示</h1>
+<h1>英文小字、日期识别已改善，分块默认按原尺寸显示</h1>
 <p>在现有中文OCR之后，对小尺寸英文/数字行使用获用户授权加入的本地英文模型重新识别。只有不同预处理结果一致时才采用候选，不使用品牌词典或写死日期。每张裁图仍保留原像素，识别用的放大与预处理不影响PNG导出。</p>
 <table><thead><tr><th>区域</th><th>初次识别</th><th>当前真实结果</th></tr></thead><tbody><tr><td>Logo英文</td><td><pre>SAA
 SymtekAtomgtionAia</pre></td><td><pre>SAA
@@ -8,9 +8,9 @@ Symtek Automation Asia</pre></td></tr><tr><td>日期／时间</td><td><pre>2816/
 (Thu) 15:40</pre></td></tr></tbody></table>
 <p>四个中文按钮仍为：自动画面、数据查看、手动画面、参数设置。</p>
 <div class="note">数值由第二模型重新识别时，界面显示初次结果并提示结合原图核对；格式合法不等于事实已审核。另作更正：之前对时间15:48的判断不够准确，本轮按放大原图及实际识别结果保留15:40，没有把15:48硬写成目标。</div>
-<h2>清晰预览</h2><ul><li>小图默认以3×整数倍显示（81×38 → 243×114），使用最近邻采样，避免非整数平滑缩放。</li><li>点击裁图打开4×查看窗口（81×38 → 324×152），原图仍是38像素高，放大不会创造额外细节。</li><li>放大窗口使用同一原始Bitmap，关闭后不销毁主页面预览；原始PNG导出字节不变。</li></ul>
-<img class="screen" src="../../out/ocr-precision/acceptance/enlarged-preview.png" alt="实际4倍预览窗口">
-<h2>实际界面效果</h2><p class="meta">真实Avalonia控件渲染与本地Paddle推理，非设计效果图。</p><div class="pair"><div><b>之前</b><img class="screen" src="../../out/ocr-precision/before.png" alt="之前"></div><div><b>现在</b><img class="screen" src="../../out/ocr-precision/acceptance/calibration.png" alt="现在"></div></div>
+<h2>原尺寸预览</h2><p>根据后续用户反馈，已取消自动3倍放大。默认100%显示和倍率切换、导出共7项针对性测试通过；下文26项为此前精度改进的验收记录，测试数量不重复累加。</p><ul><li>小图默认100%原尺寸显示（81×38仍显示为81×38）。</li><li>点击裁图也默认100%，可手动选择200%/300%/400%；放大不会创造原图没有的细节。</li><li>放大窗口使用同一原始Bitmap，关闭后不销毁主页面预览；原始PNG导出字节不变。</li></ul>
+<img class="screen" src="../../out/ocr-original-size-acceptance/enlarged-preview.png" alt="实际4倍预览窗口">
+<h2>实际界面效果</h2><p class="meta">真实Avalonia控件渲染与本地Paddle推理，非设计效果图。</p><div class="pair"><div><b>之前</b><img class="screen" src="../../out/ocr-precision/before.png" alt="之前"></div><div><b>现在</b><img class="screen" src="../../out/ocr-original-size-acceptance/calibration.png" alt="现在"></div></div>
 <h2>验证结果</h2><ul><li><b>26项相关测试全部通过，0失败、0跳过。</b>包括真实模型、原图、1px横向偏移、6块像素一致性、中文标签不退化、导出、模型缺失/损坏回退、点击放大和位图释放。</li><li>原图英文输出完整空格；偏移1px的英文结果可能为“SymtekAutomation Asia”。字符按系统已有校准规则忽略空格后匹配，原始空格差异没有被隐藏或改写；日期和时间仍按完整字符串断言。</li><li>本次UI内加载与识别耗时 18.49 秒，只代表本次本机测量。</li><li>构建成功，项目既有可空引用/Watermark警告仍在；此次没有升级NuGet依赖。</li></ul>
 <p><a href="../../out/test-results/ocr-precision-all-final.trx">26项最终TRX</a> · <a href="../../out/ocr-precision/acceptance/results.json">真实结果JSON</a> · <a href="../../out/ocr-precision/precision-results.zip">下载前后效果、6张裁图及识别记录</a></p>
 <h2>模型与兼容性</h2><p>模型来自 <a href="https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec/tree/267c36e24c331595590fe7bd72bde2436fd286f2">PaddlePaddle官方英文模型固定版本</a>，约8MB，Apache-2.0。模型与许可证随项目保存于 <a href="../../data/ocr/en-v5/README.md">data/ocr/en-v5</a>，运行时不下载模型，也不上传图片。</p>
