@@ -1,9 +1,13 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using ManualStudio.Desktop.Services;
 using ManualStudio.Desktop.ViewModels;
@@ -44,6 +48,63 @@ public partial class OcrAccuracyView : UserControl
     {
         if (DataContext is OcrAccuracyViewModel vm)
             await vm.PasteFromClipboardAsync(TryGetClipboardImageBytes);
+    }
+
+    /// <summary>
+    /// Shows the same native bitmap at an integer logical scale with nearest-neighbour interpolation. The modal owner keeps
+    /// the calibration page disabled, so a repeated OCR run cannot dispose the shared bitmap while this window is open.
+    /// </summary>
+    private async void OnOpenSegment(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: OcrSegmentViewModel { Preview: not null } segment }
+            || TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+
+        var image = new Image
+        {
+            Source = segment.Preview,
+            Width = segment.DetailWidth,
+            Height = segment.DetailHeight,
+            Stretch = Stretch.Fill,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.None);
+        var info = new TextBlock
+        {
+            Text = $"原图 {segment.Box.Width}×{segment.Box.Height} px · 清晰放大 {segment.DetailScale}×",
+            Margin = new Thickness(12, 10),
+        };
+        DockPanel.SetDock(info, Dock.Top);
+        var panel = new DockPanel();
+        panel.Children.Add(info);
+        panel.Children.Add(new ScrollViewer
+        {
+            Content = image,
+            Margin = new Thickness(12, 0, 12, 12),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+        });
+        var dialog = new Window
+        {
+            Title = $"OCR 分块 #{segment.Index}",
+            Width = Math.Clamp(segment.DetailWidth + 52, 520, 1100),
+            Height = Math.Clamp(segment.DetailHeight + 92, 320, 760),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false,
+            FontFamily = owner.FontFamily,
+            Content = panel,
+        };
+        try
+        {
+            await dialog.ShowDialog(owner);
+        }
+        finally
+        {
+            // The bitmap belongs to OcrSegmentViewModel; the dialog only borrows it.
+            image.Source = null;
+            dialog.Content = null;
+        }
     }
 
     private static string? FirstImagePath(DragEventArgs e)

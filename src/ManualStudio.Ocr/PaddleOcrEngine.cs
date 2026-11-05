@@ -22,7 +22,8 @@ public sealed record EnhancedOcrResult(
 
 /// <summary>Original region pixels and every reading; Score is the mean of the individual line scores.</summary>
 public sealed record OcrSegment(PixelBox Box, string Text, double Score,
-    byte[]? ImagePng = null, IReadOnlyList<OcrText>? Readings = null);
+    byte[]? ImagePng = null, IReadOnlyList<OcrText>? Readings = null, string? RecognitionWarning = null,
+    IReadOnlyList<OcrText>? RawReadings = null);
 
 /// <summary>Per-segment readings for the calibration UI: the long image split into pieces, explained one by one.</summary>
 public sealed record OcrSegmentReading(PixelBox Box, string Text, double Score, string Badge)
@@ -55,6 +56,7 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
 
     // PaddleOcrAll is not thread-safe.
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TinyTextRefiner _tinyText = new();
 
     public async Task<IReadOnlyList<OcrText>> RecognizeAsync(string imagePath, CancellationToken cancellationToken = default)
     {
@@ -112,6 +114,8 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
                 var segments = SegmentAndRead(image, cancellationToken);
                 if (segments.Count > 0)
                     details.Add($"切分 {segments.Count} 块分别识别");
+                if (_tinyText.LinesRead > 0) details.Add($"本地英文/数字小字复读 {_tinyText.LinesRead} 行");
+                if (_tinyText.ModelMissing) details.Add("英文增强模型不可用，保留原始识别结果");
                 Log.LogInformation("OCR 增强：{Details}", string.Join("，", details));
                 return new EnhancedOcrResult(merged, $"图片 {image.Width}×{image.Height}；" + string.Join("；", details), segments);
             }, cancellationToken);
@@ -128,6 +132,7 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
     private List<OcrSegment> SegmentAndRead(Mat source, CancellationToken cancellationToken)
     {
         var segments = new List<OcrSegment>();
+        _tinyText.BeginImage();
         foreach (var box in HmiRegionSegmenter.FindRegions(source))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -142,9 +147,10 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
                     box.Y + (int)Math.Round(t.Box.Y / factor),
                     Math.Max(1, (int)Math.Round(t.Box.Width / factor)), Math.Max(1, (int)Math.Round(t.Box.Height / factor))),
             }).OrderBy(t => t.Box.Y).ThenBy(t => t.Box.X).ToList();
+            var refined = _tinyText.Refine(source, box, readings, cancellationToken);
             Cv2.ImEncode(".png", piece, out var png);
-            segments.Add(new OcrSegment(box, OcrRegionText.Compose(readings),
-                readings.Count == 0 ? 0 : readings.Average(t => t.Score), png, readings));
+            segments.Add(new OcrSegment(box, OcrRegionText.Compose(refined.Texts),
+                refined.Texts.Count == 0 ? 0 : refined.Texts.Average(t => t.Score), png, refined.Texts, refined.Warning, readings));
         }
         return segments.OrderBy(s => s.Box.Y).ThenBy(s => s.Box.X).ToList();
     }
@@ -278,6 +284,7 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
 
     public void Dispose()
     {
+        _tinyText.Dispose();
         if (_ocr.IsValueCreated)
             _ocr.Value.Dispose();
         _gate.Dispose();

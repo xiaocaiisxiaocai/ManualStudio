@@ -1,0 +1,3 @@
+# Model hashes are validated before native inference; preserve exact upstream bytes on every platform.
+data/ocr/en-v5/LICENSE -text
+data/ocr/en-v5/inference.* binary

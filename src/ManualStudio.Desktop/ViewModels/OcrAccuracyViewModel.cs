@@ -133,9 +133,9 @@ public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewMod
             var lowestLineScore = segment.Readings is { Count: > 0 }
                 ? segment.Readings.Min(t => t.Score) : segment.Score;
             var badge = segment.Text.Length == 0 ? "✗ 未识别出文字"
-                : OcrRegionText.ValidationWarning(segment.Text) ?? Badge(lowestLineScore);
+                : OcrRegionText.ValidationWarning(segment.Text) ?? segment.RecognitionWarning ?? Badge(lowestLineScore);
             Segments.Add(new OcrSegmentViewModel(index, segment.Box, segment.Text, segment.Score, badge,
-                segment.ImagePng, segment.Readings));
+                segment.ImagePng, segment.Readings, segment.RawReadings));
         }
         HasResult = Recognized.Count > 0 || Segments.Count > 0;
         OnPropertyChanged(nameof(CanExportSegments));
@@ -284,7 +284,7 @@ public sealed record OcrReading(string Text, double Score, PixelBox Box, string 
 public sealed class OcrSegmentViewModel : IDisposable
 {
     public OcrSegmentViewModel(int index, PixelBox box, string text, double score, string badge,
-        byte[]? imagePng, IReadOnlyList<OcrText>? readings)
+        byte[]? imagePng, IReadOnlyList<OcrText>? readings, IReadOnlyList<OcrText>? rawReadings = null)
     {
         Index = index;
         Box = box;
@@ -293,6 +293,13 @@ public sealed class OcrSegmentViewModel : IDisposable
         Badge = badge;
         ImagePng = imagePng;
         Readings = readings ?? [];
+        RawText = rawReadings is null ? text : OcrRegionText.Compose(rawReadings);
+        InlineScale = IntegerScale(box.Width, box.Height, 260, 180, 4);
+        InlineWidth = Math.Max(1, box.Width) * InlineScale;
+        InlineHeight = Math.Max(1, box.Height) * InlineScale;
+        DetailScale = IntegerScale(box.Width, box.Height, 1600, 1200, 4);
+        DetailWidth = Math.Max(1, box.Width) * DetailScale;
+        DetailHeight = Math.Max(1, box.Height) * DetailScale;
         if (imagePng is { Length: > 0 })
         {
             try
@@ -311,12 +318,32 @@ public sealed class OcrSegmentViewModel : IDisposable
     public PixelBox Box { get; }
     public string Text { get; }
     public string DisplayText => string.IsNullOrWhiteSpace(Text) ? "（未识别出文字）" : Text;
+    public string RawText { get; }
+    public string RawTextLabel => "初次识别：" + RawText.Replace(Environment.NewLine, " / ");
+    public bool HasRefinement => RawText != Text;
     public double Score { get; }
     public string Badge { get; }
     public bool HasBadge => Badge.Length > 0;
     public byte[]? ImagePng { get; }
     public IReadOnlyList<OcrText> Readings { get; }
     public Bitmap? Preview { get; private set; }
+    public int InlineScale { get; }
+    public double InlineWidth { get; }
+    public double InlineHeight { get; }
+    public int DetailScale { get; }
+    public double DetailWidth { get; }
+    public double DetailHeight { get; }
+    public string ScaleLabel => $"{InlineScale}× 清晰放大";
+
+    private static int IntegerScale(int width, int height, int maxWidth, int maxHeight, int maxScale)
+    {
+        width = Math.Max(1, width);
+        height = Math.Max(1, height);
+        for (var scale = maxScale; scale >= 1; scale--)
+            if (width * scale <= maxWidth && height * scale <= maxHeight)
+                return scale;
+        return 1;
+    }
 
     public void Dispose()
     {

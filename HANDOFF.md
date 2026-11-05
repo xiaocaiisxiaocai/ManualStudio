@@ -1,5 +1,13 @@
 # 项目踩坑记录
 
+## 英文小字模型与清晰预览（2026-11-04）
+
+- Sdcb 本地包虽暴露 EnglishV5 API，当前安装包并未包含对应模型资源；已获用户同意，随项目加入 `data/ocr/en-v5` 官方固定版本模型，文件哈希见 `source.json`。
+- 新英文模型是 PIR JSON；本机直接用旧配置创建 predictor 会触发原生异常。`VerifiedEnglishModel` 必须先校验三文件哈希、从内存加载，并显式开启 `NewIREnabled` 与 `NewExecutorEnabled`。模型缺失/哈希失败回退原识别；`InvalidDataException` 不继承 `IOException`，必须显式捕获。
+- 模型 JSON/YAML 同样参与哈希，`.gitattributes` 将 `inference.*` 设为 binary，避免 Windows 换行转换破坏校验。
+- 小图预览用原 Bitmap 的整数倍率近邻显示，原 PNG 不放大、不重绘；数字二次识别保留初次值供 Review。原图时间按本次像素核对为15:40，不能把旧OCR的15:48当期望值写回。
+- 真实推理、1px偏移、缺失/损坏回退、清晰放大弹窗及导出共26项相关测试通过；效果见 `docs/implementation/OCR-PRECISION-2026-11-04.html`。
+
 ## HMI 控件切分与真实 OCR（2026-11-04）
 
 - 导航条按控件边界裁切，不能把文字连通域或OCR行当控件；日期/时间多行属于同一分块。`samples/hmi-navigation-strip.png` 应得到6块，边界由像素检测，不硬编码数量。

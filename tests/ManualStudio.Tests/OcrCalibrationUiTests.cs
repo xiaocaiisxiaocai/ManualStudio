@@ -4,6 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Avalonia.Interactivity;
+using Avalonia.Media;
 using ManualStudio.Data;
 using ManualStudio.Desktop.Services;
 using ManualStudio.Desktop.ViewModels;
@@ -23,7 +26,7 @@ public sealed class OcrCalibrationUiTests
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "ManualStudio.slnx"))) root = root.Parent;
         Assert.NotNull(root);
-        var artifacts = Path.Combine(root.FullName, "out", "hmi-ocr-acceptance");
+        var artifacts = Path.Combine(root.FullName, "out", "ocr-precision", "acceptance");
         Directory.CreateDirectory(artifacts);
         var data = Directory.CreateTempSubdirectory("ms-ocr-ui-").FullName;
         var prior = Environment.GetEnvironmentVariable(AppPaths.RootVariable);
@@ -37,7 +40,7 @@ public sealed class OcrCalibrationUiTests
                 var vm = new OcrAccuracyViewModel(services);
                 var window = new Window
                 {
-                    Width = 1440, Height = 1120, Title = "OCR calibration acceptance",
+                    Width = 1440, Height = 1280, Title = "OCR calibration acceptance",
                     Content = new OcrAccuracyView { DataContext = vm },
                 };
                 var dialogs = new AutoDialogs(new DialogService(window)) { NextFolder = artifacts };
@@ -50,6 +53,10 @@ public sealed class OcrCalibrationUiTests
                     stopwatch.Stop();
                     Assert.Equal(6, vm.Segments.Count);
                     Assert.All(vm.Segments, s => Assert.NotNull(s.Preview));
+                    Assert.Equal(3, vm.Segments[0].InlineScale);
+                    Assert.Equal(4, vm.Segments[0].DetailScale);
+                    Assert.Equal(243, vm.Segments[0].InlineWidth);
+                    Assert.Equal(324, vm.Segments[0].DetailWidth);
                     Assert.True(vm.CanExportSegments);
                     var before = Directory.GetDirectories(artifacts).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     await vm.ExportSegmentsCommand.ExecuteAsync(null);
@@ -64,10 +71,23 @@ public sealed class OcrCalibrationUiTests
                         image = "samples/hmi-navigation-strip.png", engine = "real local PaddleOCR PP-OCRv5",
                         elapsedMilliseconds = stopwatch.ElapsedMilliseconds, exportDirectory = exported,
                         details = vm.EngineDetails,
-                        segments = vm.Segments.Select(s => new { s.Index, s.Box, s.Text, s.Score, s.Badge, s.Readings }),
+                        segments = vm.Segments.Select(s => new { s.Index, s.Box, s.Text, s.RawText, s.Score, s.Badge, s.Readings }),
                     }, new JsonSerializerOptions { WriteIndented = true }));
                     Dispatcher.UIThread.RunJobs();
                     window.CaptureRenderedFrame()!.Save(Path.Combine(artifacts, "calibration.png"), new PngBitmapEncoderOptions());
+                    var openPreview = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                        button => ReferenceEquals(button.Tag, vm.Segments[0]));
+                    openPreview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    var detail = Assert.Single(window.OwnedWindows);
+                    var detailImage = Assert.Single(detail.GetVisualDescendants().OfType<Image>());
+                    Assert.Equal(324, detailImage.Width);
+                    Assert.Equal(152, detailImage.Height);
+                    Assert.Equal(BitmapInterpolationMode.None, RenderOptions.GetBitmapInterpolationMode(detailImage));
+                    detail.CaptureRenderedFrame()!.Save(Path.Combine(artifacts, "enlarged-preview.png"), new PngBitmapEncoderOptions());
+                    detail.Close();
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.NotNull(vm.Segments[0].Preview);
                     var oldSegments = vm.Segments.ToList();
                     vm.ImagePath = Path.Combine(root.FullName, "samples", "a-different-image.png");
                     Assert.Empty(vm.Segments);

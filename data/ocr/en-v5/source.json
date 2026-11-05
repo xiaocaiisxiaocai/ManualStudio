@@ -1,0 +1,21 @@
+{
+  "repo": "PaddlePaddle/en_PP-OCRv5_mobile_rec",
+  "revision": "267c36e24c331595590fe7bd72bde2436fd286f2",
+  "files": [
+    {
+      "name": "inference.json",
+      "length": 217712,
+      "sha256": "FD1B6EC722EA841A72D3BA43E527DF1D1066D5D7808E0503EE3EEC7265188753"
+    },
+    {
+      "name": "inference.pdiparams",
+      "length": 7772315,
+      "sha256": "3EC8A97ED6CEFE8568D3E2EE90BB193299B566A7661AA4FD52D224B96B59F66B"
+    },
+    {
+      "name": "inference.yml",
+      "length": 3964,
+      "sha256": "27E91D0582F40168AA218303C76E184BC78FA7A5D105AAD0CFBAD8458B441067"
+    }
+  ]
+}

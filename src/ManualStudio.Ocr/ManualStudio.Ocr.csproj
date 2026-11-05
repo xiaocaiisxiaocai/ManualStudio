@@ -12,6 +12,14 @@
     <PackageReference Include="Sdcb.PaddleOCR.Models.Local" Version="3.3.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\..\data\ocr\en-v5\**\*">
+      <Link>ocr-models\en-v5\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

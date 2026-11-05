@@ -8,6 +8,10 @@ namespace ManualStudio.Ocr;
 public static class OcrRegionText
 {
     public static string Compose(IReadOnlyList<OcrText> readings)
+        => string.Join(Environment.NewLine, Lines(readings).Select(row =>
+            string.Join(" ", row.OrderBy(r => r.Box.X).Select(r => r.Text))));
+
+    internal static List<List<OcrText>> Lines(IReadOnlyList<OcrText> readings)
     {
         var lines = new List<List<OcrText>>();
         foreach (var item in readings.OrderBy(r => r.Box.Y).ThenBy(r => r.Box.X))
@@ -18,8 +22,7 @@ public static class OcrRegionText
             if (line is null) lines.Add([item]);
             else line.Add(item);
         }
-        return string.Join(Environment.NewLine, lines.Select(row =>
-            string.Join(" ", row.OrderBy(r => r.Box.X).Select(r => r.Text))));
+        return lines;
     }
 
     public static string? ValidationWarning(string text)
