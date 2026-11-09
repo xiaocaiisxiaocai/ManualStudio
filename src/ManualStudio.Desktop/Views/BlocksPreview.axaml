@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:content="using:ManualStudio.Core.Content"
              xmlns:local="using:ManualStudio.Desktop"
+             xmlns:views="using:ManualStudio.Desktop.Views"
              x:Class="ManualStudio.Desktop.Views.BlocksPreview"
              x:DataType="x:Object">
     <!-- Read-only rendering of a list of blocks (DataContext = the blocks). -->
@@ -23,17 +24,8 @@
                 </ItemsControl>
             </DataTemplate>
             <DataTemplate DataType="content:TableBlock">
-                <Border BorderBrush="#D1D5DB" BorderThickness="1" Padding="6" Margin="0,4">
-                    <StackPanel>
-                        <TextBlock Text="{Binding Header, Converter={x:Static local:Converters.JoinCells}}" FontWeight="SemiBold" />
-                        <ItemsControl ItemsSource="{Binding Rows}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="x:Object">
-                                    <TextBlock Text="{Binding Converter={x:Static local:Converters.JoinCells}}" TextWrapping="Wrap" FontSize="12" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
+                <Border BorderBrush="#D1D5DB" BorderThickness="1" Padding="6" Margin="0,4" CornerRadius="3">
+                    <views:TablePreviewView DataContext="{Binding}" />
                 </Border>
             </DataTemplate>
             <DataTemplate DataType="content:ImageBlock">

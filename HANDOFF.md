@@ -1,5 +1,12 @@
 # 项目踩坑记录
 
+## 工作台预览内调整（2026-11-08）
+
+- 用户要求取消独立编辑页，默认只展示目录和连续正文。当前工作台已移除编辑/预览页签，按章节在正文原位置展开轻量调整，保存或取消后回到正文。模块库、结构工具与检查结果默认折叠。
+- 目录定位不能替换正在调整的Editor，保存前仍需处理保存/放弃/取消。SaveStructure会重写NodeId，正文包装必须在Rebuild后重新建立，不能复用旧RenderedSection作为写入目标。
+- 表格预览改为真正的DataGrid，内联编辑按单元格操作。TableBlockViewModel.SetCells保留字面竖线、换行、原有条件/列宽，并兼容无表头表格。正文纸面在暗色主题下仍使用浅色作用域以保持可读。
+- 验收截图与内联修改后Word位于`out/preview-workbench-acceptance`；新版程序位于`out/preview-workbench-build/bin/ManualStudio.Desktop/debug_win-x64/ManualStudio.exe`。常规回归412项通过、1项可选样本跳过，最终3项专项验证原位保存/取消、单元格与无表头兼容及暗色显示。
+
 ## 第一期六章中文半自动制册（2026-11-08）
 
 - 用户确认日常拼接、修改、图片/Excel上传、冲突检查、Word导出在一个工作台完成，维护与配置单独入口。翻译不在本期制册步骤中。

@@ -332,7 +332,7 @@ public sealed class UiSmokeTests : IDisposable
             Assert.Contains(diffLines, l => l is { Kind: Assembly.DiffKind.Removed, Text: "【標題】基本安全知識" });
             Assert.Contains(diffLines, l => l is { Kind: Assembly.DiffKind.Added, Text: "【標題】基本安全知識（本機型）" });
 
-            window.GetVisualDescendantsOfType<TabControl>().First().SelectedIndex = 1;
+            Assert.Empty(window.GetVisualDescendantsOfType<TabControl>());
             Snap("06-preview");
 
             main.Manuals.ReferenceImportCommand.Execute(null);

@@ -132,6 +132,7 @@ public sealed partial class ListBlockViewModel(ModuleEditorViewModel owner, List
 /// </summary>
 public sealed partial class TableBlockViewModel(ModuleEditorViewModel owner, TableBlock block) : BlockViewModel(owner, block)
 {
+    private TableBlock? _cellContent;
     public const string CellBreak = "↵";
 
     public override string Kind => "表格";
@@ -147,7 +148,20 @@ public sealed partial class TableBlockViewModel(ModuleEditorViewModel owner, Tab
 
     public string Summary => $"{RowsText.Split('\n').Count(l => l.Trim().Length > 0)} 行";
 
-    partial void OnRowsTextChanged(string value) => OnPropertyChanged(nameof(Summary));
+    partial void OnRowsTextChanged(string value)
+    {
+        _cellContent = null;
+        OnPropertyChanged(nameof(Summary));
+    }
+    partial void OnHeaderTextChanged(string value) => _cellContent = null;
+
+    public void SetCells(IReadOnlyList<string> header, IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        HeaderText = FormatRow(header);
+        RowsText = string.Join(Environment.NewLine, rows.Select(FormatRow));
+        _cellContent = new TableBlock { Header = header.ToList(), Rows = rows.Select(r => r.ToList()).ToList() };
+        Owner.MarkDirty();
+    }
 
     private static string FormatRow(IEnumerable<string> cells) =>
         string.Join(" | ", cells.Select(c => c.Replace("\r\n", "\n").Replace("\n", CellBreak)));
@@ -165,8 +179,9 @@ public sealed partial class TableBlockViewModel(ModuleEditorViewModel owner, Tab
             .ToList();
         return new TableBlock
         {
-            Header = HeaderText.Trim().Length == 0 ? [] : ParseRow(HeaderText),
-            Rows = RowsText.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0).Select(ParseRow).ToList(),
+            Header = _cellContent?.Header.ToList() ?? (HeaderText.Trim().Length == 0 ? [] : ParseRow(HeaderText)),
+            Rows = _cellContent?.Rows.Select(r => r.ToList()).ToList()
+                ?? RowsText.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0).Select(ParseRow).ToList(),
             ColumnWeights = weights.Count > 0 ? weights : null,
         };
     }

@@ -1,0 +1,178 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             xmlns:desktop="using:ManualStudio.Desktop"
+             xmlns:views="using:ManualStudio.Desktop.Views"
+             x:Class="ManualStudio.Desktop.Views.InlineSectionEditorView"
+             x:DataType="vm:ViewModelBase">
+    <UserControl.Resources>
+        <DataTemplate x:Key="InlineBlockHeader" x:DataType="vm:BlockViewModel">
+            <DockPanel Margin="0,0,0,2">
+                <Button Content="⋯" HorizontalAlignment="Right" Classes="small" ToolTip.Tip="段落或图片操作">
+                    <Button.Flyout><Flyout><StackPanel Spacing="4">
+                        <Button Content="上移" Command="{Binding MoveUpCommand}"/>
+                        <Button Content="下移" Command="{Binding MoveDownCommand}"/>
+                        <Button Content="删除" Command="{Binding RemoveCommand}"/>
+                    </StackPanel></Flyout></Button.Flyout>
+                </Button>
+            </DockPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ContentControl Content="{Binding}">
+        <ContentControl.DataTemplates>
+            <DataTemplate DataType="vm:ChapterEditorViewModel" x:DataType="vm:ChapterEditorViewModel">
+                <Border Classes="panel" Padding="14">
+                    <StackPanel Spacing="8">
+
+                        <TextBox Text="{Binding Title}" FontSize="17" FontWeight="SemiBold"
+                                 PlaceholderText="章节标题" />
+                        <CheckBox IsChecked="{Binding Numbered}" Content="参与章节编号" />
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+
+            <DataTemplate DataType="vm:ModuleEditorViewModel" x:DataType="vm:ModuleEditorViewModel">
+                <DockPanel>
+                    <Button DockPanel.Dock="Bottom" Content="添加内容 ▾" HorizontalAlignment="Left" Margin="0,8,0,0">
+                        <Button.Flyout><Flyout><StackPanel Spacing="4">
+                            <Button Content="正文段落" Command="{Binding AddParagraphCommand}"/>
+                            <Button Content="小标题" Command="{Binding AddSubheadingCommand}"/>
+                            <Button Content="列表" Command="{Binding AddListCommand}"/>
+                            <Button Content="表格" Command="{Binding AddTableCommand}"/>
+                            <Button Content="提示" Command="{Binding AddNoticeCommand}"/>
+                            <Button Content="图片" Command="{Binding AddImageCommand}"/>
+                            <Button Content="人机画面" Command="{Binding AddScreenCommand}"/>
+                        </StackPanel></Flyout></Button.Flyout>
+                    </Button>
+                    <Border DockPanel.Dock="Top" Classes="panel" Padding="12" Margin="0,0,0,8">
+                        <Grid ColumnDefinitions="Auto,*">
+
+                            <TextBox Grid.Column="1" Text="{Binding Title}" FontSize="17" FontWeight="SemiBold"
+                                     PlaceholderText="本节标题" />
+                        </Grid>
+                    </Border>
+
+
+                        <ItemsControl ItemsSource="{Binding Blocks}">
+                            <ItemsControl.DataTemplates>
+                                <DataTemplate DataType="vm:ParagraphBlockViewModel" x:DataType="vm:ParagraphBlockViewModel">
+                                    <Border Padding="0,2" Margin="0,0,0,4">
+                                        <StackPanel>
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" />
+                                            <TextBox Text="{Binding Text}" BorderThickness="0" Background="Transparent" AcceptsReturn="True" TextWrapping="Wrap"
+                                                     MinHeight="36" PlaceholderText="正文段落" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+
+                                <DataTemplate DataType="vm:SubheadingBlockViewModel" x:DataType="vm:SubheadingBlockViewModel">
+                                    <Border Classes="block">
+                                        <StackPanel>
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" />
+                                            <TextBox Text="{Binding Text}" FontSize="15" FontWeight="SemiBold"
+                                                     PlaceholderText="小标题" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+
+                                <DataTemplate DataType="vm:ListBlockViewModel" x:DataType="vm:ListBlockViewModel">
+                                    <Border Classes="block">
+                                        <StackPanel>
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" />
+                                            <TextBox Text="{Binding ItemsText}" BorderThickness="0" Background="Transparent" AcceptsReturn="True" TextWrapping="Wrap"
+                                                     MinHeight="60" PlaceholderText="每行一项" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+
+                                <DataTemplate DataType="vm:NoticeBlockViewModel" x:DataType="vm:NoticeBlockViewModel">
+                                    <Border Classes="block" BorderBrush="#F59E0B" Background="#FFFBEB">
+                                        <StackPanel>
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" />
+                                            <TextBlock Text="{Binding Level.Label}" Classes="muted" FontSize="11" Margin="0,0,0,4" />
+                                            <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap"
+                                                     MinHeight="64" PlaceholderText="提示内容" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+
+                                <DataTemplate DataType="vm:TableBlockViewModel" x:DataType="vm:TableBlockViewModel">
+                                    <Border Classes="block">
+                                        <StackPanel Spacing="5">
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}"/>
+                                            <views:TableCellEditorView DataContext="{Binding}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+
+                                <DataTemplate DataType="vm:ImageBlockViewModel" x:DataType="vm:ImageBlockViewModel">
+                                    <Border Classes="block">
+                                        <StackPanel Spacing="6">
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" />
+                                            <Image Source="{Binding Preview}" MaxHeight="260" Stretch="Uniform"
+                                                   HorizontalAlignment="Left" />
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBox Text="{Binding Caption}" PlaceholderText="图片说明（可选）" />
+                                                <Button Grid.Column="1" Content="更换图片…" Command="{Binding ChangeImageCommand}"
+                                                        Margin="8,0,0,0" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+
+                                <DataTemplate DataType="vm:ScreenBlockViewModel" x:DataType="vm:ScreenBlockViewModel">
+                                    <Border Classes="block">
+                                        <StackPanel Spacing="7">
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" />
+                                            <Grid ColumnDefinitions="260,*">
+                                                <Image Source="{Binding Preview}" MaxWidth="250" MaxHeight="220" Stretch="Uniform"
+                                                       HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                                <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="5">
+                                                    <TextBox Text="{Binding Caption}" PlaceholderText="画面说明（可选）" />
+                                                    <Button Content="更换截图…" Command="{Binding ChangeImageCommand}"
+                                                            HorizontalAlignment="Left" />
+                                                    <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="11"
+                                                               TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <Expander Header="元件说明" IsExpanded="True">
+                                                <DockPanel>
+                                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,4">
+                                                    <Button Content="新增元件" Command="{Binding AddElementCommand}" Classes="small"/>
+                                                    <Button Content="删除元件" Command="{Binding RemoveElementCommand}" Classes="small"/>
+                                                    <Button Content="填写标准说明" Command="{Binding FillDescriptionsCommand}" Classes="small"/>
+                                                </StackPanel>
+                                                <DataGrid ItemsSource="{Binding Elements}" AutoGenerateColumns="False"
+                                                          SelectedItem="{Binding SelectedElement}"
+                                                          CanUserSortColumns="False" CanUserReorderColumns="False"
+                                                          GridLinesVisibility="All" HeadersVisibility="Column"
+                                                          MaxHeight="300" MinHeight="90">
+                                                    <DataGrid.Columns>
+                                                        <DataGridTemplateColumn Header="图" Width="48">
+                                                            <DataGridTemplateColumn.CellTemplate>
+                                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                                    <Image Source="{Binding ImageAsset, Converter={x:Static desktop:Converters.AssetBitmap}}"
+                                                                           Width="38" Height="26" Stretch="Uniform" />
+                                                                </DataTemplate>
+                                                            </DataGridTemplateColumn.CellTemplate>
+                                                        </DataGridTemplateColumn>
+                                                        <DataGridTextColumn Header="分组" Binding="{Binding Group}" Width="90" />
+                                                        <DataGridTextColumn Header="画面文字" Binding="{Binding Label}" Width="130" />
+                                                        <DataGridTextColumn Header="说明" Binding="{Binding Description}" Width="*" />
+                                                        <DataGridCheckBoxColumn Header="待确认" Binding="{Binding NeedsReview}" Width="64" />
+                                                    </DataGrid.Columns>
+                                                </DataGrid>
+                                                </DockPanel>
+                                            </Expander>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.DataTemplates>
+                        </ItemsControl>
+
+                </DockPanel>
+            </DataTemplate>
+        </ContentControl.DataTemplates>
+    </ContentControl>
+</UserControl>

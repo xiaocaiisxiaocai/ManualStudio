@@ -57,6 +57,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     private List<AiFinding> _aiFindings = [];
     private string? _checkedFingerprint;
     private bool _suppressSelection;
+    private ManualNode? _inlineEditingNode;
 
     /// <summary>Incremented for every editor switch, so an older switch that finishes late cannot win.</summary>
     private int _switchVersion;
@@ -85,6 +86,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [ObservableProperty] public partial string ManualTitle { get; set; }
     [ObservableProperty] public partial string ManualNo { get; set; }
     [ObservableProperty] public partial string ManualVersion { get; set; }
+    [ObservableProperty] public partial string RenderedTitle { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
     [ObservableProperty] public partial string IssueSummary { get; set; } = "";
     [ObservableProperty] public partial string LibrarySearch { get; set; } = "";
@@ -99,7 +101,41 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [ObservableProperty] public partial RenderedSection? PreviewSection { get; set; }
     [ObservableProperty] public partial bool IsAiBusy { get; set; }
     [ObservableProperty] public partial bool IsImportBusy { get; set; }
-    public ObservableCollection<RenderedSection> ManualPreview { get; } = [];
+    public ObservableCollection<PreviewSectionViewModel> ManualPreview { get; } = [];
+
+    internal async Task BeginPreviewEditAsync(int nodeId)
+    {
+        var target = Roots.SelectMany(n => n.SelfAndDescendants()).FirstOrDefault(n => n.Node.Id == nodeId);
+        if (target is null) return;
+        _suppressSelection = true;
+        SelectedNode = target;
+        _suppressSelection = false;
+        var version = ++_switchVersion;
+        await SwitchEditorAsync(target, version);
+        if (version != _switchVersion || _editorNode != target.Node) return;
+        _inlineEditingNode = target.Node;
+        RefreshInlineEditors();
+    }
+
+    internal void CancelPreviewEdit()
+    {
+        var active = Roots.SelectMany(n => n.SelfAndDescendants()).FirstOrDefault(n => n.Node == _editorNode);
+        LoadEditor(active);
+        _inlineEditingNode = null;
+        RefreshInlineEditors();
+    }
+
+    partial void OnEditorChanged(ViewModelBase? value) => RefreshInlineEditors();
+
+    private void RefreshInlineEditors()
+    {
+        foreach (var item in ManualPreview)
+        {
+            item.IsAdjusting = _inlineEditingNode is not null && _inlineEditingNode == _editorNode
+                && item.Section.NodeId == _editorNode.Id;
+            item.Editor = item.IsAdjusting ? Editor : null;
+        }
+    }
 
     public bool HasPendingEdits => Editor switch
     {
@@ -150,9 +186,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         select ??= SelectedNode?.Node;
 
         var render = _services.Manuals.Render(_manual);
+        RenderedTitle = render.Manual.Title;
+        _inlineEditingNode = null;
         if (_checkedFingerprint != SixChapterConflictChecks.Fingerprint(render.Manual)) _aiFindings = [];
+        foreach (var item in ManualPreview) { item.IsAdjusting = false; item.Editor = null; }
         ManualPreview.Clear();
-        foreach (var root in render.Manual.AllSections()) ManualPreview.Add(root);
+        foreach (var root in render.Manual.AllSections()) ManualPreview.Add(new PreviewSectionViewModel(this, root));
         _sections = render.Manual.AllSections().ToDictionary(s => s.NodeId);
         _modules = _services.Library.GetMany(_manual.Nodes.Where(n => n.ModuleId is not null).Select(n => n.ModuleId!.Value));
         var flagged = render.Issues.Where(i => i.Severity != IssueSeverity.Info && i.NodeId is not null).Select(i => i.NodeId!.Value).ToHashSet();
@@ -234,6 +273,11 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
 
     partial void OnSelectedNodeChanged(NodeViewModel? oldValue, NodeViewModel? newValue)
     {
+        if (_inlineEditingNode is not null)
+        {
+            PreviewSection = newValue is not null ? _sections.GetValueOrDefault(newValue.Node.Id) : null;
+            return;
+        }
         if (!_suppressSelection)
             _ = SwitchEditorAsync(newValue, ++_switchVersion);
     }

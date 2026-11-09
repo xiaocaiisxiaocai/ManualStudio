@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
+using System.ComponentModel;
 using ManualStudio.Desktop.ViewModels;
 
 namespace ManualStudio.Desktop.Views;
@@ -17,6 +19,7 @@ public partial class WorkbenchView : UserControl
     private PointerPressedEventArgs? _pressed;
     private Point _pressedAt;
     private object? _dragItem;
+    private WorkbenchViewModel? _subscribed;
 
     public WorkbenchView()
     {
@@ -30,6 +33,34 @@ public partial class WorkbenchView : UserControl
         DragDrop.SetAllowDrop(StructureTree, true);
         StructureTree.AddHandler(DragDrop.DragOverEvent, OnDragOver);
         StructureTree.AddHandler(DragDrop.DropEvent, OnDrop);
+        DataContextChanged += (_, _) => SubscribeSelection();
+        AttachedToVisualTree += (_, _) => SubscribeSelection();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_subscribed is not null) _subscribed.PropertyChanged -= OnWorkbenchChanged;
+            _subscribed = null;
+        };
+    }
+
+    private void SubscribeSelection()
+    {
+        if (_subscribed is not null) _subscribed.PropertyChanged -= OnWorkbenchChanged;
+        _subscribed = ViewModel;
+        if (_subscribed is not null) _subscribed.PropertyChanged += OnWorkbenchChanged;
+    }
+
+    private void OnWorkbenchChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(WorkbenchViewModel.PreviewSection)) return;
+        var model = ViewModel;
+        var id = model?.PreviewSection?.NodeId;
+        if (id is null) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ViewModel != model || model?.PreviewSection?.NodeId != id) return;
+            DocumentSections.GetVisualDescendants().OfType<Border>()
+                .FirstOrDefault(b => b.Tag is PreviewSectionViewModel item && item.Section.NodeId == id)?.BringIntoView();
+        });
     }
 
     private WorkbenchViewModel? ViewModel => DataContext as WorkbenchViewModel;
