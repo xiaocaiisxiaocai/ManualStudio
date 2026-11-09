@@ -20,11 +20,13 @@ public sealed partial class MainViewModel : ViewModelBase
         Manuals = new ManualListViewModel(services, this);
         Machines = new MachinesViewModel(services);
         Library = new LibraryViewModel(services);
+        Labels = new LabelsViewModel(services);
         Terms = new TermsViewModel(services);
         Translation = new TranslationViewModel(services);
         Hmi = new HmiCaptureViewModel(services);
         Settings = new SettingsViewModel(services);
         OcrAccuracy = new OcrAccuracyViewModel(services);
+        Maintenance = new MaintenanceViewModel(services, Machines, Library, Labels, Settings, OcrAccuracy);
         CurrentPage = Manuals;
         Manuals.Activate();
     }
@@ -32,13 +34,15 @@ public sealed partial class MainViewModel : ViewModelBase
     public ManualListViewModel Manuals { get; }
     public MachinesViewModel Machines { get; }
     public LibraryViewModel Library { get; }
+    public LabelsViewModel Labels { get; }
     public TermsViewModel Terms { get; }
     public TranslationViewModel Translation { get; }
     public HmiCaptureViewModel Hmi { get; }
     public SettingsViewModel Settings { get; }
     public OcrAccuracyViewModel OcrAccuracy { get; }
+    public MaintenanceViewModel Maintenance { get; }
     public IReadOnlyList<string> Pages { get; } =
-        ["手册", "机型", "模块库", "术语库", "翻译", "人机画面", "设置", "OCR 校准"];
+        ["手册", "维护与配置"];
     public string DataFolder => _services.Paths.Root;
 
     [ObservableProperty]
@@ -106,13 +110,7 @@ public sealed partial class MainViewModel : ViewModelBase
         }
         ViewModelBase page = newIndex switch
         {
-            1 => Machines,
-            2 => Library,
-            3 => Terms,
-            4 => Translation,
-            5 => Hmi,
-            6 => Settings,
-            7 => OcrAccuracy,
+            1 => Maintenance,
             _ => Manuals,
         };
         (page as IActivatable)?.Activate();

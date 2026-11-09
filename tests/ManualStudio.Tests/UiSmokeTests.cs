@@ -42,13 +42,16 @@ public sealed class AutoDialogs(IDialogService inner) : IDialogService
     public List<string> Drafts { get; } = [];
     public object? NextChoice { get; set; }
     public string? NextFolder { get; set; }
+    public string? NextFile { get; set; }
+    public IReadOnlyList<string>? NextFiles { get; set; }
+    public string? NextWordPath { get; set; }
     public Func<string, string, Task<SaveDecision>>? AskSaveHandler { get; set; }
 
     public Task<string?> PickImageAsync() => inner.PickImageAsync();
     public Task<string?> PickWordTemplateAsync() => inner.PickWordTemplateAsync();
-    public Task<string?> PickFileAsync(string title, string kind, IReadOnlyList<string> patterns) => inner.PickFileAsync(title, kind, patterns);
-    public Task<IReadOnlyList<string>> PickFilesAsync(string title, string kind, IReadOnlyList<string> patterns) => inner.PickFilesAsync(title, kind, patterns);
-    public Task<string?> SaveWordAsync(string suggestedName, string? startFolder) => inner.SaveWordAsync(suggestedName, startFolder);
+    public Task<string?> PickFileAsync(string title, string kind, IReadOnlyList<string> patterns) => NextFile is null ? inner.PickFileAsync(title, kind, patterns) : Task.FromResult<string?>(NextFile);
+    public Task<IReadOnlyList<string>> PickFilesAsync(string title, string kind, IReadOnlyList<string> patterns) => NextFiles is null ? inner.PickFilesAsync(title, kind, patterns) : Task.FromResult(NextFiles);
+    public Task<string?> SaveWordAsync(string suggestedName, string? startFolder) => NextWordPath is null ? inner.SaveWordAsync(suggestedName, startFolder) : Task.FromResult<string?>(NextWordPath);
     public Task<string?> SaveFileAsync(string title, string suggestedName, string kind, string extension, string? startFolder) =>
         inner.SaveFileAsync(title, suggestedName, kind, extension, startFolder);
     public Task<string?> PickFolderAsync(string title, string? startFolder) => NextFolder is null
@@ -159,8 +162,9 @@ public sealed class UiSmokeTests : IDisposable
         }
         if (prompt.Contains("## 待校對的手冊內容"))
         {
-            var heading = prompt.Split('\n').First(l => l.StartsWith("### ", StringComparison.Ordinal))[4..];
-            return JsonSerializer.Serialize(new { findings = new[] { new { section = heading, quote = "", problem = "測試意見：與規格書不符", suggestion = "", severity = "warning" } } });
+            var excerpt = Regex.Match(prompt, @"### ([^\r\n]+)\r?\n([^\r\n]+)");
+            var heading = excerpt.Groups[1].Value;
+            return JsonSerializer.Serialize(new { findings = new[] { new { section = heading, quote = excerpt.Groups[2].Value, problem = "測試意見：與規格書不符", suggestion = "", severity = "warning" } } });
         }
         if (prompt.Contains("## 模組庫"))
         {
@@ -232,6 +236,7 @@ public sealed class UiSmokeTests : IDisposable
             Assert.NotNull(main.Manuals.NewTemplate);
 
             main.Manuals.NewManualNo = "SAA-103C-OM-001";
+            main.Manuals.UseCustomTemplate = true; // Existing saved templates remain editable through the advanced selector.
             await main.Manuals.CreateCommand.ExecuteAsync(null);
             var workbench = Assert.IsType<WorkbenchViewModel>(main.CurrentPage);
             Assert.Equal(7, workbench.Roots.Count);
@@ -387,48 +392,15 @@ public sealed class UiSmokeTests : IDisposable
             await services.Translation.TranslateMissingAsync(manual, ["th"], Translation.TranslationRoute.Direct, new FakeProvider(), "tester");
             services.Translation.SetStatus(["安全與預防"], "th", Core.Model.TranslationStatus.Reviewed, "tester");
 
-            foreach (var (index, name) in new[] { (1, "08-machines"), (2, "09-library"), (3, "10-terms"), (4, "11-translation"), (5, "12-hmi"), (6, "13-settings"), (7, "14-ocr-accuracy") })
+            foreach (var (index, name) in new[] { (0, "08-machines"), (2, "09-library"), (3, "10-labels"), (4, "13-settings"), (5, "14-ocr-accuracy") })
             {
-                main.PageIndex = index;
+                main.PageIndex = 1;
+                main.Maintenance.SelectedIndex = index;
                 await Task.Yield();
                 Dispatcher.UIThread.RunJobs();
-                if (main.CurrentPage is LibraryViewModel library)
+                if (index == 2 && main.Library is { } library)
                     library.SelectedItem = library.Items.First(i => i.Module.Key == "fault.signal-light");
-                if (main.CurrentPage is TermsViewModel terms)
-                    terms.SelectedTerm = terms.Terms.First(t => t.Source == "原點復歸");
-                if (main.CurrentPage is TranslationViewModel translation)
-                {
-                    Assert.True(translation.Rows.Count > 200);
-                    Assert.Contains("ภาษาไทย：已审核 1", translation.Summary);
-                    dialogs.NextChoice = "th";
-                    await translation.CheckWithAiCommand.ExecuteAsync(null);
-                    Assert.Contains("句有疑问", translation.Status);
-                    translation.Filter = translation.Filters.Single(f => (string)f.Value == "ai");
-                    Assert.NotEmpty(translation.Rows);
-                    Assert.All(translation.Rows, r => Assert.True(r.Th.HasAiNote));
-                    // Whole-manual mode is the default view: one synchronisation check instead of per-sentence review.
-                    Assert.False(translation.ShowSentenceDetails);
-                    translation.CheckWholeCommand.Execute(null);
-                    Assert.NotEmpty(translation.WholeReport);
-                    Assert.Contains("整册同步检查", translation.WholeCheckSummary);
-                }
                 Snap(name);
-                if (main.CurrentPage is HmiCaptureViewModel screens)
-                {
-                    // Screenshots from a folder (as saved by the HMI) are read with real OCR and paired with the manual's screens.
-                    var folder = Directory.CreateTempSubdirectory("ms-ui-hmi-").FullName;
-                    foreach (var asset in new[] { "cszr103c-auto.jpg", "cszr103c-manual-1.jpg" })
-                        File.Copy(services.Assets.GetPath(asset), Path.Combine(folder, asset));
-                    await screens.ImportFolderAsync(folder);
-                    Directory.Delete(folder, recursive: true);
-                    Assert.True(screens.Rows.Count == 2, $"rows={screens.Rows.Count}; status={screens.Status}");
-                    Assert.Equal(["自動畫面", "手動畫面一（輸送機構）"], screens.Rows.Select(r => r.Existing?.Title));
-                    screens.SelectedRow = screens.Rows[0];
-                    Snap(name + "-import");
-                    await screens.ApplyAsync([screens.Rows[0]]);
-                    Assert.True(screens.Rows[0].Applied, screens.Status);
-                    Assert.Contains("已写入手册", screens.Status);
-                }
                 if (main.CurrentPage is MachinesViewModel machines)
                 {
                     Assert.Single(machines.Documents);
@@ -437,9 +409,11 @@ public sealed class UiSmokeTests : IDisposable
                 }
             }
             // The walk ends on OCR calibration; go back to settings for the narrow-window check.
-            main.PageIndex = 6;
+            main.PageIndex = 1;
+            main.Maintenance.SelectedIndex = 4;
             Dispatcher.UIThread.RunJobs();
-            Assert.IsType<SettingsViewModel>(main.CurrentPage);
+            Assert.IsType<MaintenanceViewModel>(main.CurrentPage);
+            Assert.Equal(4, main.Maintenance.SelectedIndex);
             Assert.Empty(dialogs.Messages);
 
             // M4: the layout must survive the minimum supported window size.
@@ -575,84 +549,63 @@ public sealed class UiSmokeTests : IDisposable
     }
 
     [Fact]
-    public async Task Sidebar_has_eight_product_pages_and_routes_ocr_without_removed_modules()
+    public async Task Single_workbench_creates_six_chapters_imports_Excel_checks_and_exports_Chinese()
     {
         Environment.SetEnvironmentVariable(AppPaths.RootVariable, _data);
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
         await session.Dispatch(async () =>
         {
-            var services = AppServices.Create(_ => new FakeChatClient("{}"));
+            var services = AppServices.Create(_ => new FakeChatClient("""{"findings":[]}"""));
             Converters.Assets = services.Assets;
             var window = new MainWindow();
-            var dialogs = new AutoDialogs(new DialogService(window));
+            var dialogs = new AutoDialogs(new DialogService(window)) { NextConfirm = false };
             services.Dialogs = dialogs;
             var main = new MainViewModel(services);
             window.DataContext = main;
             window.Show();
-
-            string[] expectedPages = ["手册", "机型", "模块库", "术语库", "翻译", "人机画面", "设置", "OCR 校准"];
-            Assert.Equal(expectedPages, main.Pages);
-            Assert.DoesNotContain("制册任务", main.Pages);
-            Assert.DoesNotContain("统一审核", main.Pages);
-            Assert.DoesNotContain("知识源", main.Pages);
-            Assert.DoesNotContain("待确认", main.Pages);
-            foreach (var retired in new[] { "AutomationTask", "ReviewWorkspace", "KnowledgeSource", "ReviewQueue" })
+            Assert.Equal(new[] { "手册", "维护与配置" }, main.Pages);
+            main.PageIndex = 1;
+            await Task.Yield();
+            Assert.IsType<MaintenanceViewModel>(main.CurrentPage);
+            main.PageIndex = 0;
+            await main.Manuals.CreateCommand.ExecuteAsync(null);
+            var workbench = Assert.IsType<WorkbenchViewModel>(main.CurrentPage);
+            Assert.Equal(6, workbench.Roots.Count);
+            var excel = Path.Combine(_data, "mechanical.xlsx");
+            using (var book = new ClosedXML.Excel.XLWorkbook())
             {
-                Assert.Null(typeof(MainViewModel).Assembly.GetType($"ManualStudio.Desktop.ViewModels.{retired}ViewModel"));
-                Assert.Null(typeof(MainViewModel).Assembly.GetType($"ManualStudio.Desktop.Views.{retired}View"));
+                var sheet = book.AddWorksheet("机构件");
+                sheet.Cell(1,1).Value = "料号"; sheet.Cell(1,2).Value = "说明";
+                sheet.Cell(2,1).Value = "00001"; sheet.Cell(2,2).Value = "机构测试项";
+                book.SaveAs(excel);
             }
-
-            Type[] expectedViewModels =
-            [
-                typeof(ManualListViewModel), typeof(MachinesViewModel), typeof(LibraryViewModel), typeof(TermsViewModel),
-                typeof(TranslationViewModel), typeof(HmiCaptureViewModel), typeof(SettingsViewModel), typeof(OcrAccuracyViewModel),
-            ];
-            for (var index = 0; index < expectedViewModels.Length; index++)
-            {
-                main.PageIndex = index;
-                await Task.Yield();
-                Dispatcher.UIThread.RunJobs();
-                Assert.IsType(expectedViewModels[index], main.CurrentPage);
-            }
-            Assert.Equal(7, main.PageIndex);
-            Assert.IsType<OcrAccuracyViewModel>(main.CurrentPage);
-            Assert.Single(window.GetVisualDescendantsOfType<OcrAccuracyView>());
-
-            var snapshots = Path.Combine(RepoRoot(), "out", "ui-snapshots");
-            Directory.CreateDirectory(snapshots);
-            window.CaptureRenderedFrame()!.Save(Path.Combine(snapshots, "导航移除模块.png"), new PngBitmapEncoderOptions());
-
-            // Sidebar navigation still honours the shared unsaved-work contract after the index removal.
-            main.PageIndex = 2;
-            await Task.Yield();
+            dialogs.NextFile = excel;
+            await workbench.UploadMechanicalCommand.ExecuteAsync(null);
+            Assert.Contains("共1行", workbench.Status);
+            await workbench.CheckCommand.ExecuteAsync(null);
+            var docx = Path.Combine(_data, "中文样册.docx");
+            dialogs.NextWordPath = docx;
+            await workbench.ExportDraftCommand.ExecuteAsync(null);
+            Assert.True(File.Exists(docx), workbench.Status);
+            using (var document = WordprocessingDocument.Open(docx, false))
+                Assert.Contains("00001", document.MainDocumentPart!.Document.InnerText);
+            services.Ai.SaveOptions(new AI.AiOptions { Endpoint = "https://example.invalid/v1", Model = "fake" });
+            await workbench.ReviewWithAiCommand.ExecuteAsync(null);
+            Assert.Contains("AI", workbench.Status);
             Dispatcher.UIThread.RunJobs();
-            var library = Assert.IsType<LibraryViewModel>(main.CurrentPage);
-            library.SelectedItem = library.Items.First(i => i.Module.Key == "safety.basic");
-            var editor = Assert.IsType<ModuleEditorViewModel>(library.Editor);
-            editor.Title = "未保存的导航测试标题";
-            dialogs.NextSave = SaveDecision.Cancel;
-            main.PageIndex = 7;
-            await Task.Yield();
+            var screenshots = Path.Combine(RepoRoot(), "out", "six-chapter-acceptance");
+            Directory.CreateDirectory(screenshots);
+            window.CaptureRenderedFrame()!.Save(Path.Combine(screenshots,"workbench.png"), new PngBitmapEncoderOptions());
+            main.PageIndex = 1;
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(2, main.PageIndex);
-            Assert.Same(library, main.CurrentPage);
-            Assert.Same(editor, library.Editor);
-            Assert.Equal("未保存的导航测试标题", editor.Title);
-
-            dialogs.NextSave = SaveDecision.Discard;
-            main.PageIndex = 7;
-            await Task.Yield();
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(7, main.PageIndex);
-            Assert.IsType<OcrAccuracyViewModel>(main.CurrentPage);
-            Assert.Single(window.GetVisualDescendantsOfType<OcrAccuracyView>());
+            window.CaptureRenderedFrame()!.Save(Path.Combine(screenshots,"maintenance.png"), new PngBitmapEncoderOptions());
             window.Close();
             return true;
         }, CancellationToken.None);
     }
 
     [Fact]
-    public async Task Multi_language_export_restores_existing_files_when_publish_fails()
+    public async Task Chinese_export_keeps_existing_files_when_destination_is_a_directory()
     {
         Environment.SetEnvironmentVariable(AppPaths.RootVariable, _data);
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
@@ -682,14 +635,16 @@ public sealed class UiSmokeTests : IDisposable
                 return Path.Combine(folder, name);
             }
 
-            var first = FileName(ManualLanguages.All[0]);
+            var first = FileName(ManualLanguages.Source);
             var second = FileName(ManualLanguages.All[1]);
-            await File.WriteAllTextAsync(first, "old file");
+            Directory.CreateDirectory(first);
+            await File.WriteAllTextAsync(Path.Combine(first, "keep.txt"), "old file");
             Directory.CreateDirectory(second);
+            dialogs.NextWordPath = first;
 
             await workbench.ExportDraftCommand.ExecuteAsync(null);
 
-            Assert.Equal("old file", await File.ReadAllTextAsync(first));
+            Assert.Equal("old file", await File.ReadAllTextAsync(Path.Combine(first, "keep.txt")));
             Assert.True(Directory.Exists(second));
             Assert.Contains("没有发布新文件", workbench.Status);
             Assert.Contains(dialogs.Messages, m => m.StartsWith("导出未完成", StringComparison.Ordinal));

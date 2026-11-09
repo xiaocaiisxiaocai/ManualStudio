@@ -40,7 +40,7 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock Classes="muted" Text="还没有手册。在右侧选择机型和骨架即可组装第一本。"
+                <TextBlock Classes="muted" Text="还没有手册。选择机型即可建立六章中文手册。"
                            HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsEmpty}" />
             </Grid>
         </DockPanel>
@@ -49,7 +49,7 @@
             <StackPanel Spacing="8">
                 <TextBlock Classes="h2" Text="组装新手册" />
                 <TextBlock Classes="muted" TextWrapping="Wrap"
-                           Text="不需要上传旧手册：选机型和骨架，系统会按机型资料和条件自动带入模块，之后可在工作台拖放调整。" />
+                           Text="选择机型后带入六章内容，在同一工作台上传画面、清单并核对生成 Word。" />
                 <TextBlock Text="机型" Margin="0,6,0,0" />
                 <ComboBox ItemsSource="{Binding Machines}" SelectedItem="{Binding NewMachine}" HorizontalAlignment="Stretch">
                     <ComboBox.ItemTemplate>
@@ -62,15 +62,15 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBlock Text="骨架" />
-                <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding NewTemplate}" HorizontalAlignment="Stretch">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="model:ManualTemplate">
-                            <TextBlock Text="{Binding Name}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
                 <TextBlock Text="手册名称（可用变量，如 {型號}）" />
+                <Expander Header="使用其他章节模板">
+                    <StackPanel Spacing="6">
+                        <CheckBox Content="改用已保存的模板" IsChecked="{Binding UseCustomTemplate}"/>
+                        <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding NewTemplate}" IsEnabled="{Binding UseCustomTemplate}">
+                            <ComboBox.ItemTemplate><DataTemplate x:DataType="model:ManualTemplate"><TextBlock Text="{Binding Name}"/></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                </Expander>
                 <TextBox Text="{Binding NewTitle}" />
                 <TextBlock Text="手册编号" />
                 <TextBox Text="{Binding NewManualNo}" PlaceholderText="例如 SAA-103C-OM-001" />

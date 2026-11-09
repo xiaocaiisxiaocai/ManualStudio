@@ -20,11 +20,11 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid RowDefinitions="Auto,*,4,170" ColumnDefinitions="280,4,360,4,*">
+    <Grid RowDefinitions="Auto,*,4,150" ColumnDefinitions="200,4,230,4,*" IsEnabled="{Binding !IsImportBusy}">
 
         <!-- Header: manual info and manual-level actions -->
         <Border Grid.ColumnSpan="5" Background="{DynamicResource PageCanvas}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,0,1" Padding="12,8">
-            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto">
                 <Button Content="← 返回" Command="{Binding BackCommand}" VerticalAlignment="Center" Margin="0,0,12,0" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <TextBox Text="{Binding ManualTitle}" Width="360" FontWeight="SemiBold" PlaceholderText="手册名称" />
@@ -32,22 +32,17 @@
                     <TextBox Text="{Binding ManualVersion}" Width="60" PlaceholderText="版本" />
                     <Button Content="保存信息" Command="{Binding SaveInfoCommand}" />
                 </StackPanel>
-                <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" Classes="toolbar" Margin="12,6,0,0">
-                    <Button Content="检查" Command="{Binding CheckCommand}" />
-                    <Button Content="AI 校对" Command="{Binding ReviewWithAiCommand}" IsEnabled="{Binding !IsAiBusy}"
-                            ToolTip.Tip="由大模型通读全文，找出前后矛盾、与机型资料或 BOM 机构不符、复制错误等问题（只提意见，不改内容）" />
-                    <Button Content="AI 组装建议" Command="{Binding SuggestWithAiCommand}" IsEnabled="{Binding !IsAiBusy}"
-                            ToolTip.Tip="根据机型资料、机构清单和参考资料，建议加入哪些库模块、哪些章节可能不适用、还缺什么内容" />
-                    <Button Content="导入 BOM" Command="{Binding ImportBomCommand}" ToolTip.Tip="从 ERP 导出的 Excel 更新本机型的耗材清单" />
-                    <Button Content="另存为骨架" Command="{Binding SaveAsTemplateCommand}" />
-                    <Button Content="发行记录…" Command="{Binding ShowReleasesCommand}"
-                            ToolTip.Tip="以往正式发行的版本，可以重新导出当时的内容" />
-                    <Button Content="导出草稿" Command="{Binding ExportDraftCommand}"
-                            ToolTip.Tip="随时可以导出；封面和每页页眉标有「草稿」，用于内部审阅" />
-                    <Button Content="导出正式版" Command="{Binding ExportFormalCommand}" Classes="accent"
-                            ToolTip.Tip="需要通过完整性检查（无【待確認】、无缺漏、已翻译），并记录发行快照" />
-                </StackPanel>
-                <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,6,0,0" FontSize="12" Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                <WrapPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,6,0,0" IsEnabled="{Binding !IsImportBusy}">
+                    <Button Content="保存" Command="{Binding SaveEditorCommand}" Margin="0,0,6,0" />
+                    <Button Content="上传人机画面" Command="{Binding UploadScreensCommand}" Margin="0,0,6,0" />
+                    <Button Content="上传机构件 Excel" Command="{Binding UploadMechanicalCommand}" Margin="0,0,6,0" />
+                    <Button Content="上传电料 Excel" Command="{Binding UploadElectricalCommand}" Margin="0,0,6,0" />
+                    <Button Content="检查缺项" Command="{Binding CheckCommand}" Margin="0,0,6,0" />
+                    <Button Content="AI 检查冲突" Command="{Binding ReviewWithAiCommand}" IsEnabled="{Binding !IsAiBusy}" Margin="0,0,6,0" />
+                    <Button Content="生成草稿 Word" Command="{Binding ExportDraftCommand}" Margin="0,0,6,0" />
+                    <Button Content="生成正式 Word" Command="{Binding ExportFormalCommand}" Classes="accent" />
+                </WrapPanel>
+                <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Margin="0,6,0,0" FontSize="12" Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding MachineLabel}" />
                     <Run Text="    " />
                     <Run Text="{Binding Status}" Foreground="#2563EB" />
@@ -58,7 +53,7 @@
         <!-- Library -->
         <DockPanel Grid.Row="1" Margin="8">
             <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,6">
-                <TextBlock Classes="h2" Text="模块库" />
+                <TextBlock Classes="h2" Text="可复用内容" />
                 <TextBox Text="{Binding LibrarySearch}" PlaceholderText="搜索标题、键或内容" />
                 <ComboBox ItemsSource="{Binding LibraryTypes}" SelectedItem="{Binding LibraryType}" HorizontalAlignment="Stretch" />
             </StackPanel>
@@ -119,6 +114,8 @@
                     <Button Content="与库版本对比" Command="{Binding CompareWithLibraryCommand}"
                             ToolTip.Tip="本机型版本与模块库版本逐行对比" />
                     <Button Content="转为本地" Command="{Binding ConvertToLocalCommand}" />
+                    <Button Content="记为此机型默认" Command="{Binding SaveChapterDefaultsCommand}" />
+                    <Button Content="保存章节模板" Command="{Binding SaveAsTemplateCommand}" />
                 </WrapPanel>
             </StackPanel>
             <TreeView x:Name="StructureTree" ItemsSource="{Binding Roots}" SelectedItem="{Binding SelectedNode}">
@@ -166,14 +163,18 @@
                     </Grid>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="预览">
-                <ScrollViewer DataContext="{Binding PreviewSection}">
-                    <StackPanel Margin="4" Spacing="6" x:DataType="asm:RenderedSection"
-                                IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}">
-                        <TextBlock Classes="h1" Text="{Binding Heading}" TextWrapping="Wrap" />
-                        <TextBlock Classes="muted" FontSize="11" Text="预览已代入机型变量；最终版式以导出的 Word 为准。" />
-                        <views:BlocksPreview DataContext="{Binding Blocks}" />
-                    </StackPanel>
+            <TabItem Header="整册预览">
+                <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding ManualPreview}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="asm:RenderedSection">
+                                <StackPanel Margin="8" Spacing="6">
+                                    <TextBlock Classes="h2" Text="{Binding Heading}" TextWrapping="Wrap"/>
+                                    <views:BlocksPreview DataContext="{Binding Blocks}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </ScrollViewer>
             </TabItem>
         </TabControl>

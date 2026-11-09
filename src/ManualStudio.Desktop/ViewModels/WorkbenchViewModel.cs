@@ -49,12 +49,13 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
 
     private readonly AppServices _services;
     private readonly MainViewModel _main;
-    private readonly Manual _manual;
+    private Manual _manual;
     private readonly MachineLineage _lineage;
     private Dictionary<int, Module> _modules = [];
     private Dictionary<int, RenderedSection> _sections = [];
     private ManualNode? _editorNode;
     private List<AiFinding> _aiFindings = [];
+    private string? _checkedFingerprint;
     private bool _suppressSelection;
 
     /// <summary>Incremented for every editor switch, so an older switch that finishes late cannot win.</summary>
@@ -97,6 +98,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
 
     [ObservableProperty] public partial RenderedSection? PreviewSection { get; set; }
     [ObservableProperty] public partial bool IsAiBusy { get; set; }
+    [ObservableProperty] public partial bool IsImportBusy { get; set; }
+    public ObservableCollection<RenderedSection> ManualPreview { get; } = [];
 
     public bool HasPendingEdits => Editor switch
     {
@@ -105,7 +108,16 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         _ => false,
     };
 
-    public bool HasUnsavedChanges => HasPendingEdits;
+    public bool HasUnsavedChanges => HasPendingEdits || ManualTitle != _manual.Title
+        || ManualNo != _manual.ManualNo || ManualVersion != _manual.Version;
+
+    public void DiscardPending()
+    {
+        ManualTitle = _manual.Title;
+        ManualNo = _manual.ManualNo;
+        ManualVersion = _manual.Version;
+        LoadEditor(SelectedNode);
+    }
 
     public async Task<bool> TrySavePendingAsync() => await TryAsync(PersistEditor);
 
@@ -138,6 +150,9 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         select ??= SelectedNode?.Node;
 
         var render = _services.Manuals.Render(_manual);
+        if (_checkedFingerprint != SixChapterConflictChecks.Fingerprint(render.Manual)) _aiFindings = [];
+        ManualPreview.Clear();
+        foreach (var root in render.Manual.AllSections()) ManualPreview.Add(root);
         _sections = render.Manual.AllSections().ToDictionary(s => s.NodeId);
         _modules = _services.Library.GetMany(_manual.Nodes.Where(n => n.ModuleId is not null).Select(n => n.ModuleId!.Value));
         var flagged = render.Issues.Where(i => i.Severity != IssueSeverity.Info && i.NodeId is not null).Select(i => i.NodeId!.Value).ToHashSet();
@@ -152,9 +167,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             Issues.Clear();
             foreach (var issue in render.Issues.OrderByDescending(i => i.Severity))
                 Issues.Add(new IssueViewModel(issue));
+            foreach (var conflict in SixChapterConflictChecks.Check(render.Manual))
+                Issues.Add(new IssueViewModel(new Issue(conflict.Severity, "content.conflict",
+                    conflict.Problem + "\n" + conflict.Quote + "\n" + conflict.Suggestion, conflict.NodeId)));
             var errors = render.Issues.Count(i => i.Severity == IssueSeverity.Error);
             var warnings = render.Issues.Count(i => i.Severity == IssueSeverity.Warning);
-            IssueSummary = $"完整性检查：{errors} 个错误，{warnings} 个警告，{render.Issues.Count - errors - warnings} 个提示";
+            IssueSummary = $"检查结果：{Issues.Count} 项，错误 {errors}，完整性警告 {warnings}";
 
             // Node ids change when the structure is saved, so AI findings are re-linked by section heading.
             var byHeading = render.Manual.AllSections().GroupBy(s => s.Heading).ToDictionary(g => g.Key, g => g.First().NodeId);
@@ -255,6 +273,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         if (!await EnsureEditorSavedAsync("开始 AI 校对前，要保存当前修改吗？"))
             return;
         Rebuild(_editorNode);
+        var checkedManual = _services.Manuals.Render(_manual).Manual;
+        var fingerprint = SixChapterConflictChecks.Fingerprint(checkedManual);
         IsAiBusy = true;
         Status = "AI 正在校对全文…（较长的手册需要几分钟）";
         try
@@ -265,9 +285,17 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 Status = "AI 校对结果没有显示：编辑区有未保存的修改，请先保存（或放弃修改）后再校对一次。";
                 return;
             }
-            _aiFindings = findings;
+            var current = _services.Manuals.Render(_manual).Manual;
+            if (SixChapterConflictChecks.Fingerprint(current) != fingerprint)
+            {
+                Status = "内容在检查期间已变更，请对当前版本重新检查。";
+                return;
+            }
+            _checkedFingerprint = fingerprint;
+            _aiFindings = SixChapterConflictChecks.Locate(current, findings).ToList();
             Rebuild();
-            Status = _aiFindings.Count == 0 ? "AI 校对完成，没有发现问题。" : $"AI 校对完成：{_aiFindings.Count} 条意见，见下方标有「AI」的项目。";
+            Status = $"AI 检查完成，可定位意见 {_aiFindings.Count} 条。";
+            if (findings.Count > _aiFindings.Count) Status += $"另有 {findings.Count - _aiFindings.Count} 条建议缺少可核对原文，请重新检查。";
         }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {
@@ -428,19 +456,30 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     /// <summary>Writes the open editor to the database without rebuilding. Returns true when something was saved.</summary>
     private bool PersistEditor()
     {
+        var metadataChanged = ManualTitle != _manual.Title || ManualNo != _manual.ManualNo || ManualVersion != _manual.Version;
+        if (metadataChanged)
+        {
+            if (string.IsNullOrWhiteSpace(ManualTitle)) throw new InvalidOperationException("手册名称不能为空。");
+            _manual.Title = ManualTitle.Trim();
+            _manual.ManualNo = ManualNo.Trim();
+            _manual.Version = ManualVersion.Trim();
+            _services.Manuals.SaveStructure(_manual);
+        }
         switch (Editor)
         {
             case ChapterEditorViewModel chapter when chapter.IsDirty:
+                _aiFindings = [];
                 chapter.Node.Title = chapter.Title.Trim();
                 chapter.Node.Numbered = chapter.Numbered;
                 _services.Manuals.SaveStructure(_manual);
                 return true;
             case ModuleEditorViewModel module when module.IsDirty && _editorNode is not null:
+                _aiFindings = [];
                 _services.Manuals.SaveNodeContent(_manual, _editorNode, module.Title.Trim(), module.BuildBlocks(), module.BuildCondition(), _services.Author);
                 module.IsDirty = false;
                 return true;
             default:
-                return false;
+                return metadataChanged;
         }
     }
 
@@ -821,12 +860,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         Rebuild();
 
         var kind = formal ? "正式版" : "草稿";
-        var choices = ManualLanguages.All.Select(l => new Choice(ManualLanguages.NameOf(l), l)).Append(new Choice("全部四种语言", "all")).ToList();
-        if (await _services.Dialogs.AskAsync($"导出{kind}", null, "", "导出哪种语言？（其他语言使用「翻译」页中的译文）", choices) is not { } answer)
-            return;
-        IReadOnlyList<string> languages = answer.Choice as string == "all" ? ManualLanguages.All : [(string)answer.Choice!];
+        IReadOnlyList<string> languages = [ManualLanguages.Source];
         var renders = languages.ToDictionary(l => l, l => _services.Manuals.Render(_manual, l));
         var issues = renders.Values.SelectMany(r => r.Issues).ToList();
+        issues.AddRange(SixChapterConflictChecks.Check(renders[ManualLanguages.Source].Manual)
+            .Where(f => f.Severity == IssueSeverity.Error)
+            .Select(f => new Issue(IssueSeverity.Error, "module.empty", f.Section + " " + f.Problem, f.NodeId)));
 
         if (formal)
         {

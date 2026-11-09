@@ -25,6 +25,8 @@ public sealed class AppServices
         Library = new LibraryService(factory);
         Machines = new MachineService(factory);
         Manuals = new ManualService(factory, Settings, Assets);
+        SixChapterManuals = new SixChapterManualService(factory);
+        ChapterImports = new ManualChapterImportService(factory);
         Import = new ImportService(factory, Assets, Library);
         Terms = new TermService(factory);
         Translation = new TranslationService(factory, Settings);
@@ -69,6 +71,8 @@ public sealed class AppServices
     public LibraryService Library { get; }
     public MachineService Machines { get; }
     public ManualService Manuals { get; }
+    public SixChapterManualService SixChapterManuals { get; }
+    public ManualChapterImportService ChapterImports { get; }
     public LabelService Labels { get; }
     public ImportService Import { get; }
     public TermService Terms { get; }

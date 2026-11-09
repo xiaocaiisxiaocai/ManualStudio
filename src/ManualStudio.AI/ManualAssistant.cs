@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Model;
@@ -156,9 +157,15 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
             throw new InvalidOperationException(
                 $"章节「{oversized.Title}」有 {oversized.Text.Length:N0} 字，超过 AI 校对单章 {ReviewBatchCharacters:N0} 字上限。请先拆分章节再校对，以免内容被截断。");
         var findings = new List<AiFinding>();
+        var crossChapter = string.Join("\n", sections.SelectMany(s => s.Text.Split('\n')
+            .Where(line => Regex.IsMatch(line, @"\d+\s*(V|MPa|mm|秒|分鐘|分钟)|[A-Z]{2,8}-\d", RegexOptions.IgnoreCase))
+            .Take(12).Select(line => $"[{s.Title}] {line}")));
+        if (crossChapter.Length > 8000) crossChapter = crossChapter[..8000];
         foreach (var batch in Batches(sections, s => s.Title.Length + s.Text.Length, ReviewBatchCharacters))
         {
             var prompt = new StringBuilder(Materials(machine, []));
+            prompt.Append("\n## 跨章参数原文摘录（用来定位疑点，回路或用途不同可合理并存）\n")
+                .Append(Material("cross-chapter-parameters", crossChapter));
             var content = new StringBuilder();
             foreach (var section in batch)
                 content.Append("### ").Append(section.Title).Append('\n').Append(section.Text).Append("\n\n");

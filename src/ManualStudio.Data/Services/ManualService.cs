@@ -110,6 +110,17 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     /// </summary>
     private static void SaveStructureCore(ManualStudioDbContext db, Manual manual)
     {
+        var chapterSettings = db.Settings.Where(s => s.Key.StartsWith($"manual.chapter.{manual.Id}.")).ToList();
+        if (chapterSettings.Count > 0)
+        {
+            var previousRoots = db.ManualNodes.AsNoTracking().Where(n => n.ManualId == manual.Id && n.ParentId == null).ToList();
+            foreach (var setting in chapterSettings)
+            {
+                var previous = previousRoots.SingleOrDefault(n => n.Title == setting.Value);
+                var current = previous is null ? null : manual.Nodes.FirstOrDefault(n => n.Id == previous.Id);
+                if (current is not null && current.Parent is null) setting.Value = current.Title ?? "";
+            }
+        }
         db.ManualNodes.Where(n => n.ManualId == manual.Id).ExecuteDelete();
         manual.UpdatedAt = DateTime.Now;
         db.Manuals.Where(m => m.Id == manual.Id).ExecuteUpdate(s => s
@@ -186,10 +197,12 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         var module = db.Modules.Find(node.ModuleId) ?? throw new InvalidOperationException("模組已被刪除。");
         var lineage = DataHelpers.LoadLineage(db, manual.MachineId);
         Module result;
-        if (ModuleResolver.RequiresCopyOnEdit(module, lineage))
+        var shared = db.ManualNodes.Any(n => n.ModuleId == module.Id && n.Id != node.Id);
+        if (ModuleResolver.RequiresCopyOnEdit(module, lineage) || shared)
         {
             var baseVersion = node.PinnedVersion ?? module.Version;
             var copy = ModuleEditing.CreateMachineCopy(module, baseVersion, lineage, title, blocks, condition, trackBase: true);
+            if (shared) copy.Key = $"manual.{manual.Id}.edit.{Guid.NewGuid():N}";
             result = new EfModuleStore(db).Add(copy, author, $"由「{module.Title}」v{baseVersion} 建立本機型版本");
             AppLog.For("Data").LogInformation("为机型 {Machine} 建立「{Title}」的本机型版本（来自 {Key} v{Version}）",
                 lineage.Machine.Code, module.Title, module.Key, baseVersion);
@@ -199,6 +212,8 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         else
         {
             DataHelpers.ApplyContent(db, module, title, blocks, condition, author, null);
+            node.PinnedVersion = module.Version;
+            SaveStructureCore(db, manual);
             db.SaveChanges();
             result = module;
         }

@@ -2,7 +2,11 @@ using ClosedXML.Excel;
 
 namespace ManualStudio.Import;
 
-public sealed record BomTable(string Sheet, IReadOnlyList<string> Header, IReadOnlyList<IReadOnlyList<string>> Rows);
+public sealed record BomTable(string Sheet, IReadOnlyList<string> Header, IReadOnlyList<IReadOnlyList<string>> Rows)
+{
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+    public string? SourceName { get; init; }
+}
 
 /// <summary>Reads a BOM exported from the ERP as .xlsx: finds the header row by its column names and keeps code, description, quantity and unit.</summary>
 public static class BomImporter
@@ -10,9 +14,16 @@ public static class BomImporter
     private static readonly string[] CodeHeaders = ["元件編碼", "元件编码", "料號", "料号", "品號", "品号", "物料編碼", "物料编码", "零件編號", "零件编号", "Part No", "PartNo", "Item No", "P/N"];
     private static readonly string[] DescriptionHeaders = ["物件說明", "物件说明", "品名規格", "品名规格", "品名", "規格", "规格", "描述", "名稱", "名称", "說明", "说明", "Description", "Desc"];
     private static readonly string[] QuantityHeaders = ["數量", "数量", "用量", "Qty", "QTY", "Quantity"];
-    private static readonly string[] UnitHeaders = ["單位", "单位", "Unit", "UOM"];
+    private static readonly string[] UnitHeaders = ["單位", "单位", "Unit", "UOM", "Un"];
 
-    public static BomTable Read(string path)
+    public static IReadOnlyList<string> Sheets(string path)
+    {
+        if (new FileInfo(path).Length > 100L * 1024 * 1024) throw new InvalidDataException("Excel超过100MB限制。");
+        using var book = new XLWorkbook(path);
+        return book.Worksheets.Where(s => s.RangeUsed() != null).Select(s => s.Name).ToList();
+    }
+
+    public static BomTable Read(string path, string? sheetName = null)
     {
         var info = new FileInfo(path);
         if (info.Length > 100L * 1024 * 1024)
@@ -20,6 +31,7 @@ public static class BomImporter
         using var workbook = new XLWorkbook(path);
         foreach (var sheet in workbook.Worksheets)
         {
+            if (sheetName is not null && sheet.Name != sheetName) continue;
             var used = sheet.RangeUsed();
             if (used is null)
                 continue;
@@ -38,23 +50,21 @@ public static class BomImporter
                     columns.Add(("單位", unit));
 
                 var rows = new List<IReadOnlyList<string>>();
+                var warnings = new List<string>();
                 // A single formatted cell far below the table would otherwise be scanned cell by cell for a million rows.
                 var lastRow = Math.Min(used.LastRow().RowNumber(), row.RowNumber() + 20_000);
-                var emptyRun = 0;
                 for (var r = row.RowNumber() + 1; r <= lastRow; r++)
                 {
                     var values = columns.Select(c => sheet.Cell(r, c.Column).GetFormattedString().Trim()).ToList();
-                    if (values[0].Length > 0)
+                    if (values.Any(v => v.Length > 0))
                     {
+                        if (CodeHeaders.Contains(values[0]) && DescriptionHeaders.Contains(values[1])) continue;
+                        if (values[0].Length == 0) warnings.Add($"工作表「{sheet.Name}」第 {r} 行有内容但缺料号，请核对。");
                         rows.Add(values);
-                        emptyRun = 0;
-                    }
-                    else if (++emptyRun >= 200)
-                    {
-                        break;
                     }
                 }
-                return new BomTable(sheet.Name, columns.Select(c => c.Name).ToList(), rows);
+                if (used.LastRow().RowNumber() > lastRow) throw new InvalidDataException("清单超过20000行，请拆分后导入，尚未写入手册。");
+                return new BomTable(sheet.Name, columns.Select(c => c.Name).ToList(), rows) { Warnings = warnings, SourceName = Path.GetFileName(path) };
             }
         }
         throw new InvalidDataException($"找不到 BOM 表头。需要有料号列（{string.Join("、", CodeHeaders.Take(6))}…）和说明列（{string.Join("、", DescriptionHeaders.Take(6))}…）。");

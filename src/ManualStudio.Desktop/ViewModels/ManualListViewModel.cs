@@ -20,6 +20,7 @@ public sealed partial class ManualListViewModel(AppServices services, MainViewMo
     [ObservableProperty] public partial string NewTitle { get; set; } = "{機型名稱} {型號} 操作說明書";
     [ObservableProperty] public partial string NewManualNo { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
+    [ObservableProperty] public partial bool UseCustomTemplate { get; set; }
 
     public bool IsEmpty => Manuals.Count == 0;
 
@@ -49,17 +50,17 @@ public sealed partial class ManualListViewModel(AppServices services, MainViewMo
     [RelayCommand]
     private async Task Create()
     {
-        if (NewMachine is null || NewTemplate is null)
+        if (NewMachine is null)
         {
-            Status = "请选择机型和骨架。";
+            Status = "请选择机型。";
             return;
         }
         try
         {
-            var result = services.Manuals.Create(NewMachine.Id, NewTemplate.Id, NewTitle.Trim(), NewManualNo.Trim());
-            if (result.Warnings.Count > 0)
-                await services.Dialogs.ShowMessageAsync("组装提示", string.Join(Environment.NewLine, result.Warnings));
-            main.OpenWorkbench(result.Manual.Id);
+            var manualId = UseCustomTemplate && NewTemplate is not null
+                ? services.Manuals.Create(NewMachine.Id, NewTemplate.Id, NewTitle.Trim(), NewManualNo.Trim()).Manual.Id
+                : services.SixChapterManuals.Create(NewMachine.Id, NewTitle.Trim(), NewManualNo.Trim()).Manual.Id;
+            main.OpenWorkbench(manualId);
         }
         catch (InvalidOperationException ex)
         {

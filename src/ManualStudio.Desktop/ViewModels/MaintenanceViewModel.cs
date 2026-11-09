@@ -1,0 +1,84 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using ManualStudio.Desktop.Services;
+
+namespace ManualStudio.Desktop.ViewModels;
+
+/// <summary>
+/// One maintenance entry for the less frequent editors. The existing page view models stay shared with <see cref="MainViewModel"/>,
+/// while tab changes retain the same save/discard/cancel contract as top-level navigation.
+/// </summary>
+public sealed partial class MaintenanceViewModel : ViewModelBase, IActivatable, IUnsavedWork
+{
+    private readonly AppServices _services;
+    private readonly IReadOnlyList<ViewModelBase> _sections;
+    private bool _settingIndex;
+    private int _switchVersion;
+
+    public MaintenanceViewModel(AppServices services, MachinesViewModel machines, LibraryViewModel library,
+        LabelsViewModel labels, SettingsViewModel settings, OcrAccuracyViewModel ocrAccuracy)
+    {
+        _services = services;
+        Machines = machines;
+        Library = library;
+        Labels = labels;
+        Settings = settings;
+        OcrAccuracy = ocrAccuracy;
+        ChapterDefaults = new ChapterDefaultsViewModel(services);
+        _sections = [Machines, ChapterDefaults, Library, Labels, Settings, OcrAccuracy];
+    }
+
+    public MachinesViewModel Machines { get; }
+    public LibraryViewModel Library { get; }
+    public LabelsViewModel Labels { get; }
+    public SettingsViewModel Settings { get; }
+    public OcrAccuracyViewModel OcrAccuracy { get; }
+    public ChapterDefaultsViewModel ChapterDefaults { get; }
+
+    [ObservableProperty] public partial int SelectedIndex { get; set; }
+
+    private ViewModelBase CurrentSection => _sections[Math.Clamp(SelectedIndex, 0, _sections.Count - 1)];
+
+    public bool HasUnsavedChanges => CurrentSection is IUnsavedWork { HasUnsavedChanges: true };
+
+    public Task<bool> TrySavePendingAsync() => CurrentSection is IUnsavedWork work
+        ? work.TrySavePendingAsync()
+        : Task.FromResult(true);
+
+    public void Activate() => (CurrentSection as IActivatable)?.Activate();
+
+    partial void OnSelectedIndexChanged(int oldValue, int newValue)
+    {
+        if (!_settingIndex)
+            _ = SwitchSafeAsync(oldValue, newValue, ++_switchVersion);
+    }
+
+    private async Task SwitchSafeAsync(int oldIndex, int newIndex, int version)
+    {
+        try
+        {
+            var oldSection = _sections[Math.Clamp(oldIndex, 0, _sections.Count - 1)];
+            if (oldSection is IUnsavedWork work
+                && !await PendingEdits.ResolveAsync(_services.Dialogs, work, "切换维护页签前，要保存当前修改吗？"))
+            {
+                if (version == _switchVersion)
+                    SetIndexSilently(oldIndex);
+                return;
+            }
+            if (version == _switchVersion)
+                (_sections[Math.Clamp(newIndex, 0, _sections.Count - 1)] as IActivatable)?.Activate();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            if (version == _switchVersion)
+                SetIndexSilently(oldIndex);
+        }
+    }
+
+    private void SetIndexSilently(int index)
+    {
+        _settingIndex = true;
+        SelectedIndex = index;
+        _settingIndex = false;
+    }
+}
