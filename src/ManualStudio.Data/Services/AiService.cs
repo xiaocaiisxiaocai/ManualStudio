@@ -58,8 +58,8 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
     /// <summary>Why AI features cannot run yet, or null when the endpoint is configured.</summary>
     public string? Problem => Options().Problem;
 
-    /// <summary>Sends one short request with unsaved settings; returns the model name the server reports.</summary>
-    public Task<string> TestAsync(AiOptions options, CancellationToken cancellationToken = default) =>
+    /// <summary>Verifies JSON output and returns requested / response metadata model identifiers.</summary>
+    public Task<AiConnectionTestResult> TestAsync(AiOptions options, CancellationToken cancellationToken = default) =>
         Assistant(options).PingAsync(cancellationToken);
 
     // ---------- reference documents ----------

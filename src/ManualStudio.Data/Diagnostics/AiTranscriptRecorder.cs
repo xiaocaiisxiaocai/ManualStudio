@@ -23,6 +23,7 @@ public sealed class AiTranscriptRecorder(string folder) : IAiRecorder
             .Append("时间：").Append(now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).Append('\n')
             .Append("功能：").Append(exchange.Feature).Append("（第 ").Append(exchange.Attempt).Append(" 次）\n")
             .Append("模型：").Append(exchange.Model).Append("　接口：").Append(SafeEndpoint(exchange.Endpoint)).Append('\n')
+            .Append("接口返回模型标识：").Append(exchange.ReportedModel ?? "未提供").Append('\n')
             .Append("用时：").Append(exchange.Duration.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)).Append(" 秒")
             .Append(exchange.InputTokens is { } input ? $"　输入 {input} tokens" : "")
             .Append(exchange.OutputTokens is { } output ? $"　输出 {output} tokens" : "")

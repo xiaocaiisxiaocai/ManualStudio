@@ -379,10 +379,13 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
     }
 
     /// <summary>One short round trip to verify endpoint, key and model.</summary>
-    public async Task<string> PingAsync(CancellationToken cancellationToken = default)
+    public async Task<AiConnectionTestResult> PingAsync(CancellationToken cancellationToken = default)
     {
-        var json = await AskJsonAsync("连接测试", """請回覆 {"ok":true,"model":"你的模型名稱"}""", cancellationToken);
-        return json.Text("model");
+        var (json, response) = await AskJsonResponseAsync("连接测试", """只回复 JSON：{"ok":true}。""", cancellationToken,
+            "这是接口连接与 JSON 输出测试，只返回指定 JSON。");
+        if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
+            throw new InvalidOperationException("接口已响应，但未通过 JSON 输出检查：需要返回布尔值 ok=true。");
+        return new AiConnectionTestResult(options.Model, string.IsNullOrWhiteSpace(response.ModelId) ? null : response.ModelId.Trim());
     }
 
     // ---------- helpers ----------
@@ -390,6 +393,10 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
     private static readonly ILogger Log = AppLog.For("AI");
 
     private async Task<JsonElement> AskJsonAsync(string feature, string prompt, CancellationToken cancellationToken)
+        => (await AskJsonResponseAsync(feature, prompt, cancellationToken)).Json;
+
+    private async Task<(JsonElement Json, ChatResponse Response)> AskJsonResponseAsync(string feature, string prompt,
+        CancellationToken cancellationToken, string? systemPrompt = null)
     {
         if (prompt.Length > options.MaxInputCharacters)
             throw new InvalidOperationException(
@@ -399,13 +406,13 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
             Temperature = 0.2f,
             ResponseFormat = options.JsonMode ? ChatResponseFormat.Json : null,
         };
-        List<ChatMessage> messages = [new(ChatRole.System, Rules), new(ChatRole.User, prompt)];
+        List<ChatMessage> messages = [new(ChatRole.System, systemPrompt ?? Rules), new(ChatRole.User, prompt)];
         var response = await SendAsync(feature, messages, chatOptions, 1, cancellationToken);
         if (AiJson.TryParse(response.Text, out var json, out var lenient))
         {
             if (lenient)
                 Log.LogInformation("AI {Feature}：回复不是纯 JSON，已按宽松模式截取。回复开头：{Preview}", feature, Preview(response.Text));
-            return json;
+            return (json, response);
         }
 
         Log.LogWarning("AI {Feature}：回复不是有效的 JSON，要求重答。回复开头：{Preview}", feature, Preview(response.Text));
@@ -416,7 +423,7 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         {
             if (lenient)
                 Log.LogInformation("AI {Feature}：重答仍不是纯 JSON，已按宽松模式截取。回复开头：{Preview}", feature, Preview(response.Text));
-            return json;
+            return (json, response);
         }
         Log.LogError("AI {Feature}：重答后仍不是有效的 JSON。回复开头：{Preview}", feature, Preview(response.Text));
         throw new InvalidOperationException($"大模型沒有回覆有效的 JSON：{Preview(response.Text)}");
@@ -433,11 +440,11 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         {
             var response = await client.GetResponseAsync(messages, chatOptions, cancellationToken);
             var elapsed = Stopwatch.GetElapsedTime(started);
-            Log.LogInformation("AI {Feature}：模型 {Model}，第 {Attempt} 次，送出 {Characters} 字，回复 {Reply} 字，输入 {InputTokens} / 输出 {OutputTokens} tokens，{Ms} ms",
-                feature, options.Model, attempt, characters, response.Text.Length, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount,
+            Log.LogInformation("AI {Feature}：请求模型 {Model}，接口返回模型 {ReportedModel}，第 {Attempt} 次，送出 {Characters} 字，回复 {Reply} 字，输入 {InputTokens} / 输出 {OutputTokens} tokens，{Ms} ms",
+                feature, options.Model, response.ModelId ?? "未提供", attempt, characters, response.Text.Length, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount,
                 (long)elapsed.TotalMilliseconds);
             Record(new AiExchange(feature, options.Model, SafeEndpoint(options.Endpoint), sent, response.Text, elapsed, attempt,
-                response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount, null));
+                response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount, null, response.ModelId));
             return response;
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)

@@ -77,7 +77,7 @@ public sealed class DiagnosticsTests : IDisposable
     [Fact]
     public async Task Ai_requests_and_replies_are_recorded_without_the_key()
     {
-        var client = new FakeChatClient("""{"rows":[{"message":"升降伺服異常","actions":["檢查伺服"]}]}""");
+        var client = new FakeChatClient("""{"rows":[{"message":"升降伺服異常","actions":["檢查伺服"]}]}""") { ResponseModelId = "server-model-version" };
         var service = new AiService(_factory, _settings, _manuals, _ => client, _paths.AiLogsDir);
         service.SaveOptions(new AiOptions { Endpoint = "https://api.example.com/v1", ApiKey = "sk-very-secret", Model = "test-model" });
         var machineId = new MachineService(_factory).List().Single().Id;
@@ -90,6 +90,7 @@ public sealed class DiagnosticsTests : IDisposable
         Assert.Contains("故障表起草", Path.GetFileName(file));
         var text = File.ReadAllText(file);
         Assert.Contains("模型：test-model", text);
+        Assert.Contains("接口返回模型标识：server-model-version", text);
         Assert.Contains("接口：https://api.example.com", text);
         Assert.Contains("===== system =====", text);
         Assert.Contains("不得編造", text);
@@ -118,7 +119,7 @@ public sealed class DiagnosticsTests : IDisposable
 
         // A reply that is not JSON is retried, and both attempts are kept.
         recorded.Clear();
-        var chatty = new FakeChatClient((_, call) => call == 1 ? "好的！" : """{"model":"m"}""");
+        var chatty = new FakeChatClient((_, call) => call == 1 ? "好的！" : """{"ok":true}""");
         await new ManualAssistant(chatty, new AiOptions { Endpoint = "http://x/v1", Model = "m" }, recorder).PingAsync();
         Assert.Equal([1, 2], recorded.Select(r => r.Attempt));
         Assert.Equal("好的！", recorded[0].Response);

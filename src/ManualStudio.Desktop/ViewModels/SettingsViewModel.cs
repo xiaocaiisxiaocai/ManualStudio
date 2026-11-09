@@ -285,7 +285,13 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
     [RelayCommand]
     private async Task TestAi()
     {
-        Save();
+        if (!SaveCore())
+        {
+            AiStatus = "未执行连接测试：" + Status;
+            return;
+        }
+        _snapshot = Snapshot();
+        _translationSnapshot = TranslationSnapshot();
         if (services.Ai.Problem is { } problem)
         {
             AiStatus = problem;
@@ -295,8 +301,10 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
         AiStatus = "测试中…";
         try
         {
-            var model = await services.Ai.TestAsync(services.Ai.Options());
-            AiStatus = $"连接成功，模型回复：{(model.Length == 0 ? "（未报告模型名称）" : model)}";
+            var result = await services.Ai.TestAsync(services.Ai.Options());
+            AiStatus = $"连接成功，JSON 输出检查通过。请求模型：{result.RequestedModel}；接口返回标识：{result.ReportedModel ?? "未提供"}。";
+            if (result.ReportedModel is not null && !string.Equals(result.RequestedModel, result.ReportedModel, StringComparison.OrdinalIgnoreCase))
+                AiStatus += " 返回标识与请求不同，请核对接口的模型映射。";
         }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {

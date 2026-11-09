@@ -15,7 +15,8 @@ public sealed record AiExchange(
     int Attempt,
     long? InputTokens,
     long? OutputTokens,
-    string? Error);
+    string? Error,
+    string? ReportedModel = null);
 
 /// <summary>Keeps AI requests and replies, so a strange draft can be traced back to exactly what the model saw.</summary>
 public interface IAiRecorder

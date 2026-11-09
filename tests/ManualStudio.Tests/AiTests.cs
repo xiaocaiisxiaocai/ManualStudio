@@ -18,6 +18,7 @@ namespace ManualStudio.Tests;
 public sealed class FakeChatClient(Func<IReadOnlyList<ChatMessage>, int, string> respond) : IChatClient
 {
     public List<(List<ChatMessage> Messages, ChatOptions? Options)> Requests { get; } = [];
+    public string? ResponseModelId { get; set; }
 
     public FakeChatClient(string reply) : this((_, _) => reply)
     {
@@ -29,7 +30,7 @@ public sealed class FakeChatClient(Func<IReadOnlyList<ChatMessage>, int, string>
     {
         var list = messages.ToList();
         Requests.Add((list, options));
-        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, respond(list, Requests.Count))));
+        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, respond(list, Requests.Count))) { ModelId = ResponseModelId });
     }
 
     public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
@@ -148,8 +149,32 @@ public class AiAssistantTests
     public async Task Json_mode_can_be_turned_off_for_servers_that_reject_it()
     {
         var client = new FakeChatClient("""{"ok":true,"model":"qwen"}""");
-        Assert.Equal("qwen", await new ManualAssistant(client, new AiOptions { Endpoint = "http://x/v1", Model = "m", JsonMode = false }).PingAsync());
+        var result = await new ManualAssistant(client, new AiOptions { Endpoint = "http://x/v1", Model = "m", JsonMode = false }).PingAsync();
+        Assert.Equal("m", result.RequestedModel);
+        Assert.Null(result.ReportedModel);
         Assert.Null(client.Requests[0].Options!.ResponseFormat);
+    }
+
+    [Fact]
+    public async Task Connection_test_uses_response_metadata_and_ignores_generated_model_identity()
+    {
+        var client = new FakeChatClient("""{"ok":true,"model":"Claude (Anthropic)"}""") { ResponseModelId = "deepseek-server-id" };
+        var result = await new ManualAssistant(client, Options).PingAsync();
+        Assert.Equal(Options.Model, result.RequestedModel);
+        Assert.Equal("deepseek-server-id", result.ReportedModel);
+        Assert.DoesNotContain("模型名稱", client.Prompt());
+        Assert.DoesNotContain(ManualAssistant.Rules, client.Requests.Single().Messages[0].Text);
+    }
+
+    [Theory]
+    [InlineData("{\"ok\":false}")]
+    [InlineData("{\"ok\":\"true\"}")]
+    [InlineData("{\"model\":\"Claude\"}")]
+    [InlineData("[]")]
+    public async Task Connection_test_rejects_missing_or_invalid_success_marker(string reply)
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new ManualAssistant(new FakeChatClient(reply), Options).PingAsync());
+        Assert.Contains("未通过 JSON 输出检查", error.Message);
     }
 
     [Fact]

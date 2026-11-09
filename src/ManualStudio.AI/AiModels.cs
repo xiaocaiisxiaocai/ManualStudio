@@ -3,6 +3,9 @@ using ManualStudio.Core.Model;
 
 namespace ManualStudio.AI;
 
+/// <summary>Transport metadata from a successful JSON round trip, never the model's generated self-description.</summary>
+public sealed record AiConnectionTestResult(string RequestedModel, string? ReportedModel);
+
 /// <summary>What the model knows about the machine; everything it writes must come from this and the documents.</summary>
 /// <param name="BaseCode">The machine this one was derived from, when the mechanism lists differ.</param>
 /// <param name="AddedMechanisms">Mechanisms this machine has and its base machine does not.</param>
