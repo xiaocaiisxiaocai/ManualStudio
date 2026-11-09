@@ -6,17 +6,16 @@
     <Grid RowDefinitions="Auto,*" Margin="16,14,16,16">
         <StackPanel Spacing="3" Margin="4,0,4,10">
             <TextBlock Classes="h1" Text="维护与配置" />
-            <TextBlock Classes="muted" Text="机型、模块与标准释义等基础资料在这里集中维护。" />
         </StackPanel>
 
         <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedIndex}">
-            <TabItem Header="机型">
+            <TabItem Header="机型资料">
                 <ContentControl Content="{Binding Machines}" />
             </TabItem>
-            <TabItem Header="机型章节绑定">
+            <TabItem Header="机型常用章节">
                 <ContentControl Content="{Binding ChapterDefaults}" />
             </TabItem>
-            <TabItem Header="标准章节">
+            <TabItem Header="章节内容">
                 <ContentControl Content="{Binding Library}" />
             </TabItem>
             <TabItem Header="标准释义">

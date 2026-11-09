@@ -399,7 +399,10 @@ public sealed class UiSmokeTests : IDisposable
                 await Task.Yield();
                 Dispatcher.UIThread.RunJobs();
                 if (index == 2 && main.Library is { } library)
+                {
+                    library.ChapterFilter = library.ChapterFilters.First(c => (ManualStudio.Data.Services.ManualChapter)c.Value == ManualStudio.Data.Services.ManualChapter.Fault);
                     library.SelectedItem = library.Items.First(i => i.Module.Key == "fault.signal-light");
+                }
                 Snap(name);
                 if (main.CurrentPage is MachinesViewModel machines)
                 {

@@ -1,6 +1,7 @@
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Json;
 using ManualStudio.Core.Model;
+using ManualStudio.Data.Services;
 
 namespace ManualStudio.Data.Seed;
 
@@ -47,6 +48,8 @@ public sealed class SeedImporter(DataContextFactory factory, AssetStore assets)
         public string? Series { get; set; }
         public string? Machine { get; set; }
         public int SortOrder { get; set; }
+        /// <summary>Optional explicit six-chapter classification. Null keeps legacy data unchanged; zero is explicit.</summary>
+        public int? Chapter { get; set; }
         public Condition? Condition { get; set; }
         public string? Notes { get; set; }
         public List<Block> Blocks { get; set; } = [];
@@ -172,7 +175,7 @@ public sealed class SeedImporter(DataContextFactory factory, AssetStore assets)
         var store = new EfModuleStore(db);
         foreach (var seed in modules)
         {
-            store.Add(new Module
+            var module = store.Add(new Module
             {
                 Key = seed.Key,
                 Title = seed.Title,
@@ -187,7 +190,14 @@ public sealed class SeedImporter(DataContextFactory factory, AssetStore assets)
                 Notes = seed.Notes,
                 Blocks = seed.Blocks,
             }, "內建", "內建種子");
+            if (seed.Chapter is int chapter)
+            {
+                if (!Enum.IsDefined(typeof(ManualChapter), chapter))
+                    throw new InvalidDataException($"種子模組「{seed.Key}」的章節分類 {chapter} 無效。");
+                ManualChapterCatalogService.SetChapter(db, module.Id, (ManualChapter)chapter);
+            }
         }
+        db.SaveChanges();
         transaction.Commit();
     }
 }

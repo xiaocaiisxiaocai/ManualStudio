@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using ManualStudio.Assembly;
 using ManualStudio.Core.Content;
+using ManualStudio.Core.Json;
 using ManualStudio.Core.Model;
 using ManualStudio.Data;
 using ManualStudio.Data.Seed;
@@ -63,6 +64,13 @@ public sealed class LibraryPackTests : IDisposable
         return path;
     }
 
+    private static List<string> SettingsSnapshot(Site site)
+    {
+        using var db = site.Factory.Create();
+        return db.Settings.AsNoTracking().OrderBy(setting => setting.Key)
+            .Select(setting => setting.Key + "=" + setting.Value).ToList();
+    }
+
     [Fact]
     public void A_pack_brings_the_shared_library_to_an_empty_database()
     {
@@ -94,6 +102,117 @@ public sealed class LibraryPackTests : IDisposable
 
         // Importing the same pack again changes nothing.
         Assert.Equal(0, target.Packs.Import(pack, "importer").Changes);
+    }
+
+    [Fact]
+    public void A_pack_roundtrips_zero_and_custom_chapters_by_target_id_without_bumping_module_versions()
+    {
+        var source = NewSite(seeded: false);
+        Module Add(Site site, string key) => site.Library.Create(new Module
+            { Key = key, Title = key, Type = ModuleType.Text, Scope = ModuleScope.Builtin }, "test");
+        var sourceAction = Add(source, "custom.action");
+        var sourceZero = Add(source, "custom.zero");
+        var sourceCatalog = new ManualChapterCatalogService(source.Factory);
+        sourceCatalog.SetChapter(sourceAction.Id, ManualChapter.Action);
+        sourceCatalog.SetChapter(sourceZero.Id, ManualChapter.Unclassified);
+        var pack = Export(source);
+        using (var zip = ZipFile.OpenRead(pack))
+        using (var reader = new StreamReader(zip.GetEntry("modules/library.json")!.Open()))
+        {
+            var packed = ManualJson.Deserialize<List<SeedImporter.SeedModule>>(reader.ReadToEnd());
+            Assert.Equal(2, packed.Single(module => module.Key == sourceAction.Key).Chapter);
+            Assert.Equal(0, packed.Single(module => module.Key == sourceZero.Key).Chapter);
+        }
+
+        var target = NewSite(seeded: false);
+        Add(target, "filler");
+        var targetAction = Add(target, sourceAction.Key);
+        var targetZero = Add(target, sourceZero.Key);
+        Assert.NotEqual(sourceAction.Id, targetAction.Id);
+        var targetCatalog = new ManualChapterCatalogService(target.Factory);
+        targetCatalog.SetChapter(targetAction.Id, ManualChapter.Fault);
+        targetCatalog.SetChapter(targetZero.Id, ManualChapter.Safety);
+        var settingsBeforePreview = SettingsSnapshot(target);
+
+        var preview = target.Packs.Preview(pack);
+        Assert.Equal(2, preview.Categories.Single(category => category.Name == "模块归类").Updated);
+        Assert.Equal(settingsBeforePreview, SettingsSnapshot(target));
+        var actionVersion = targetAction.Version;
+        var zeroVersion = targetZero.Version;
+        var report = target.Packs.Import(pack, "importer");
+
+        Assert.Equal(2, report.Categories.Single(category => category.Name == "模块归类").Updated);
+        Assert.Equal(ManualChapter.Action, targetCatalog.GetChapter(targetAction));
+        Assert.Equal(ManualChapter.Unclassified, targetCatalog.GetChapter(targetZero));
+        Assert.Equal(actionVersion, target.Library.Get(targetAction.Id)!.Version);
+        Assert.Equal(zeroVersion, target.Library.Get(targetZero.Id)!.Version);
+        Assert.Equal(0, target.Packs.Import(pack, "importer").Changes);
+    }
+
+    [Fact]
+    public void A_legacy_pack_without_chapters_preserves_the_target_classification()
+    {
+        var source = NewSite(seeded: false);
+        var module = source.Library.Create(new Module
+            { Key = "custom.legacy", Title = "旧包模块", Type = ModuleType.Text, Scope = ModuleScope.Builtin }, "source");
+        new ManualChapterCatalogService(source.Factory).SetChapter(module.Id, ManualChapter.Action);
+        var pack = Export(source);
+        using (var zip = ZipFile.Open(pack, ZipArchiveMode.Update))
+        {
+            var entry = zip.GetEntry("modules/library.json")!;
+            List<SeedImporter.SeedModule> packed;
+            using (var reader = new StreamReader(entry.Open())) packed = ManualJson.Deserialize<List<SeedImporter.SeedModule>>(reader.ReadToEnd());
+            entry.Delete();
+            foreach (var seed in packed) seed.Chapter = null;
+            using var writer = new StreamWriter(zip.CreateEntry("modules/library.json").Open());
+            writer.Write(ManualJson.Serialize(packed, true));
+        }
+        var target = NewSite(seeded: false);
+        var targetModule = target.Library.Create(new Module
+            { Key = module.Key, Title = module.Title, Type = module.Type, Scope = ModuleScope.Builtin }, "target");
+        var catalog = new ManualChapterCatalogService(target.Factory);
+        catalog.SetChapter(targetModule.Id, ManualChapter.Fault);
+
+        Assert.Equal(0, target.Packs.Preview(pack).Categories.Single(category => category.Name == "模块归类").Updated);
+        target.Packs.Import(pack, "importer");
+        Assert.Equal(ManualChapter.Fault, catalog.GetChapter(targetModule));
+    }
+
+    [Fact]
+    public void A_bound_chapter_conflict_preserves_classification_while_content_still_imports()
+    {
+        var source = NewSite(seeded: false);
+        var sourceModule = source.Library.Create(new Module
+        {
+            Key = "custom.bound", Title = "已绑定模块", Type = ModuleType.Text, Scope = ModuleScope.Builtin,
+            Blocks = [new ParagraphBlock { Text = "包中新正文" }],
+        }, "source");
+        new ManualChapterCatalogService(source.Factory).SetChapter(sourceModule.Id, ManualChapter.Fault);
+        var pack = Export(source);
+        var target = NewSite(seeded: false);
+        var targetModule = target.Library.Create(new Module
+        {
+            Key = sourceModule.Key, Title = sourceModule.Title, Type = sourceModule.Type, Scope = ModuleScope.Builtin,
+            Blocks = [new ParagraphBlock { Text = "本机旧正文" }],
+        }, "target");
+        var machine = new MachineService(target.Factory).Save(new Machine { Code = "PACK-BOUND", Name = "包冲突" });
+        var six = new SixChapterManualService(target.Factory);
+        six.SetBindings(machine.Id, [targetModule.Id], []);
+        var catalog = new ManualChapterCatalogService(target.Factory);
+        var version = targetModule.Version;
+
+        var preview = target.Packs.Preview(pack);
+        Assert.Equal(1, preview.Categories.Single(category => category.Name == "模块归类").Conflicts);
+        Assert.Equal(ManualChapter.Action, catalog.GetChapter(targetModule));
+        Assert.Equal(version, target.Library.Get(targetModule.Id)!.Version);
+        var report = target.Packs.Import(pack, "importer");
+
+        Assert.Equal(1, report.Categories.Single(category => category.Name == "模块归类").Conflicts);
+        Assert.Contains(report.Notes, note => note.Contains("绑定冲突") && note.Contains("保留本机"));
+        Assert.Equal(ManualChapter.Action, catalog.GetChapter(targetModule));
+        Assert.Equal([targetModule.Id], six.GetBindings(machine.Id).ActionModuleIds);
+        Assert.Equal(version + 1, target.Library.Get(targetModule.Id)!.Version);
+        Assert.Equal("包中新正文", target.Library.Get(targetModule.Id)!.Blocks.OfType<ParagraphBlock>().Single().Text);
     }
 
     [Fact]

@@ -57,10 +57,23 @@ public sealed partial class ManualListViewModel(AppServices services, MainViewMo
         }
         try
         {
-            var manualId = UseCustomTemplate && NewTemplate is not null
-                ? services.Manuals.Create(NewMachine.Id, NewTemplate.Id, NewTitle.Trim(), NewManualNo.Trim()).Manual.Id
-                : services.SixChapterManuals.Create(NewMachine.Id, NewTitle.Trim(), NewManualNo.Trim()).Manual.Id;
+            int manualId;
+            IReadOnlyList<string> warnings;
+            if (UseCustomTemplate && NewTemplate is not null)
+            {
+                var result = services.Manuals.Create(NewMachine.Id, NewTemplate.Id, NewTitle.Trim(), NewManualNo.Trim());
+                manualId = result.Manual.Id;
+                warnings = result.Warnings;
+            }
+            else
+            {
+                var result = services.SixChapterManuals.Create(NewMachine.Id, NewTitle.Trim(), NewManualNo.Trim());
+                manualId = result.Manual.Id;
+                warnings = result.Warnings;
+            }
             main.OpenWorkbench(manualId);
+            if (warnings.Count > 0 && main.CurrentPage is WorkbenchViewModel workbench)
+                workbench.Status = string.Join(" ", warnings);
         }
         catch (InvalidOperationException ex)
         {

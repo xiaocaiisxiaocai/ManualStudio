@@ -34,20 +34,6 @@ public sealed class SixChapterManualService(DataContextFactory factory)
     private static readonly string[] SafetyKeys = ["safety.basic", "safety.system", "safety.touchscreen"];
     private static readonly string[] MaintenanceKeys = ["maintenance.general"];
 
-    private static readonly IReadOnlySet<ModuleType> ActionTypes = new HashSet<ModuleType>
-    {
-        ModuleType.Text,
-        ModuleType.Image,
-    };
-
-    private static readonly IReadOnlySet<ModuleType> FaultTypes = new HashSet<ModuleType>
-    {
-        ModuleType.FaultTable,
-        ModuleType.SignalLight,
-        ModuleType.VendorDoc,
-        ModuleType.Text,
-    };
-
     public SixChapterBindings GetBindings(int machineId)
     {
         using var db = factory.Create();
@@ -67,12 +53,13 @@ public sealed class SixChapterManualService(DataContextFactory factory)
         using var transaction = db.Database.BeginTransaction();
         var lineage = DataHelpers.LoadLineage(db, machineId);
         var current = ReadBindings(db, machineId);
-        var actions = actionModuleIds is null
-            ? current.ActionModuleIds.ToList()
-            : ValidateModules(db, lineage, actionModuleIds, SixChapterSection.Action).Select(m => m.Id).ToList();
-        var faults = faultModuleIds is null
-            ? current.FaultModuleIds.ToList()
-            : ValidateModules(db, lineage, faultModuleIds, SixChapterSection.Fault).Select(m => m.Id).ToList();
+        var actions = ValidateModules(db, lineage, actionModuleIds ?? current.ActionModuleIds, SixChapterSection.Action)
+            .Select(m => m.Id).ToList();
+        var faults = ValidateModules(db, lineage, faultModuleIds ?? current.FaultModuleIds, SixChapterSection.Fault)
+            .Select(m => m.Id).ToList();
+        var duplicate = actions.Intersect(faults).FirstOrDefault();
+        if (duplicate != 0)
+            throw new InvalidOperationException($"模块（Id={duplicate}）不能同时绑定到第 2 章和第 4 章。");
         var stored = new BindingData
         {
             TemplateVersion = CurrentTemplateVersion,
@@ -95,11 +82,15 @@ public sealed class SixChapterManualService(DataContextFactory factory)
     {
         using var db = factory.Create();
         var lineage = DataHelpers.LoadLineage(db, machineId);
-        var allowed = TypesOf(section);
+        var chapters = ManualChapterCatalogService.ResolveAll(db);
+        var requiredChapter = ChapterOf(section);
+        var bindings = ReadBindings(db, machineId);
+        var bound = bindings.ActionModuleIds.Concat(bindings.FaultModuleIds).ToHashSet();
         return db.Modules.AsNoTracking().ToList()
-            .Where(m => allowed.Contains(m.Type) && ModuleResolver.IsVisible(m, lineage)
-                && !m.Key.StartsWith("safety.", StringComparison.Ordinal)
-                && m.Key != "maintenance.general")
+            .Where(m => chapters.GetValueOrDefault(m.Id) == requiredChapter
+                && ModuleResolver.IsVisible(m, lineage)
+                && Condition.Allows(m.Condition, lineage.Features)
+                && (!ManualChapterCatalogService.IsPerManual(m) || bound.Contains(m.Id)))
             .OrderBy(m => m.SortOrder)
             .ThenBy(m => m.Title, StringComparer.Ordinal)
             .ToList();
@@ -118,13 +109,25 @@ public sealed class SixChapterManualService(DataContextFactory factory)
         var lineage = DataHelpers.LoadLineage(db, machineId);
         var bindings = ReadBindings(db, machineId);
         var store = new EfModuleStore(db);
-        var template = DefaultTemplate();
+        var resolver = new ModuleResolver(store);
+        var chapters = ManualChapterCatalogService.ResolveAll(db);
+        var templateWarnings = new List<string>();
+        var safetyKeys = EligibleDefaults(SafetyKeys, ManualChapter.Safety, 1, resolver, lineage, chapters, templateWarnings);
+        var maintenanceKeys = EligibleDefaults(MaintenanceKeys, ManualChapter.Maintenance, 5, resolver, lineage, chapters, templateWarnings);
+        var template = DefaultTemplate(safetyKeys, maintenanceKeys);
         var built = ManualBuilder.Build(template, lineage, store, title.Trim(), manualNo?.Trim() ?? "");
-        var warnings = built.Warnings.ToList();
+        var warnings = built.Warnings.Concat(templateWarnings).ToList();
         var roots = built.Manual.Roots.OrderBy(n => n.SortOrder).ToList();
 
-        var resolver = new ModuleResolver(store);
         var sourceSpec = resolver.ResolveKey("spec.basic", lineage);
+        var sourceSpecRejected = false;
+        if (sourceSpec is not null && (chapters.GetValueOrDefault(sourceSpec.Id) != ManualChapter.Safety
+            || !Condition.Allows(sourceSpec.Condition, lineage.Features)))
+        {
+            warnings.Add($"预置模块「{sourceSpec.Title}」（spec.basic）当前分类或适用条件不符合第 1 章，未复制其内容。");
+            sourceSpec = null;
+            sourceSpecRejected = true;
+        }
         var localSpec = new Module
         {
             Key = $"six.spec.{machineId}.{Guid.NewGuid():N}",
@@ -141,7 +144,7 @@ public sealed class SixChapterManualService(DataContextFactory factory)
         var specNode = ManualTree.AddModule(built.Manual, roots[0], localSpec);
         specNode.Mode = NodeMode.Local;
         specNode.PinnedVersion = null;
-        if (sourceSpec is null)
+        if (sourceSpec is null && !sourceSpecRejected)
             warnings.Add("模块库中找不到「spec.basic」，已建立空白的本册机型规格模块。");
 
         AddBindings(db, built.Manual, roots[1], lineage, bindings.ActionModuleIds, SixChapterSection.Action, warnings);
@@ -160,17 +163,17 @@ public sealed class SixChapterManualService(DataContextFactory factory)
         return new SixChapterCreateResult(built.Manual, warnings, bindings);
     }
 
-    private static ManualTemplate DefaultTemplate() => new()
+    private static ManualTemplate DefaultTemplate(IReadOnlyList<string> safetyKeys, IReadOnlyList<string> maintenanceKeys) => new()
     {
         Name = "六章操作说明书",
         Description = $"内建六章结构 v{CurrentTemplateVersion}",
         Nodes =
         [
-            Chapter("安全与预防", SafetyKeys.Select(ModuleNode).ToList()),
+            Chapter("安全与预防", safetyKeys.Select(ModuleNode).ToList()),
             Chapter("动作概述", []),
             Chapter("人机接口操作说明", []),
-            Chapter("故障訊息及排除方法", []),
-            Chapter("維護與保養", MaintenanceKeys.Select(ModuleNode).ToList()),
+            Chapter("故障讯息及排除方法", []),
+            Chapter("维护与保养", maintenanceKeys.Select(ModuleNode).ToList()),
             Chapter("耗材与清单", []),
         ],
     };
@@ -187,7 +190,8 @@ public sealed class SixChapterManualService(DataContextFactory factory)
     private static void AddBindings(ManualStudioDbContext db, Manual manual, ManualNode chapter, MachineLineage lineage,
         IReadOnlyList<int> ids, SixChapterSection section, List<string> warnings)
     {
-        var allowed = TypesOf(section);
+        var chapters = ManualChapterCatalogService.ResolveAll(db);
+        var requiredChapter = ChapterOf(section);
         var modules = db.Modules.AsNoTracking().Where(m => ids.Contains(m.Id)).ToDictionary(m => m.Id);
         foreach (var id in ids)
         {
@@ -196,9 +200,20 @@ public sealed class SixChapterManualService(DataContextFactory factory)
                 warnings.Add($"第 {(int)section} 章绑定的模块 Id={id} 已不存在，已略过。");
                 continue;
             }
-            if (!allowed.Contains(module.Type) || !ModuleResolver.IsVisible(module, lineage))
+            var actualChapter = chapters.GetValueOrDefault(module.Id);
+            if (actualChapter != requiredChapter)
             {
-                warnings.Add($"模块「{module.Title}」不适用于第 {(int)section} 章或当前机型，已略过。");
+                warnings.Add($"模块「{module.Title}」当前分类为{ChapterLabel(actualChapter)}，不能用于第 {(int)section} 章，已略过。");
+                continue;
+            }
+            if (!ModuleResolver.IsVisible(module, lineage))
+            {
+                warnings.Add($"模块「{module.Title}」不适用于当前机型，已从第 {(int)section} 章略过。");
+                continue;
+            }
+            if (!Condition.Allows(module.Condition, lineage.Features))
+            {
+                warnings.Add($"模块「{module.Title}」的适用条件不符合当前机型，已从第 {(int)section} 章略过。");
                 continue;
             }
             var node = ManualTree.AddModule(manual, chapter, module);
@@ -211,25 +226,62 @@ public sealed class SixChapterManualService(DataContextFactory factory)
     {
         var distinct = ids.Distinct().ToList();
         var modules = db.Modules.Where(m => distinct.Contains(m.Id)).ToDictionary(m => m.Id);
-        var allowed = TypesOf(section);
+        var chapters = ManualChapterCatalogService.ResolveAll(db).ToDictionary(pair => pair.Key, pair => pair.Value);
+        var requiredChapter = ChapterOf(section);
         foreach (var id in distinct)
         {
             if (!modules.TryGetValue(id, out var module))
                 throw new InvalidOperationException($"找不到模块（Id={id}）。");
-            if (!allowed.Contains(module.Type))
-                throw new InvalidOperationException($"模块「{module.Title}」的类型不能用于第 {(int)section} 章。");
             if (!ModuleResolver.IsVisible(module, lineage))
                 throw new InvalidOperationException($"模块「{module.Title}」不适用于当前机型。");
+            if (!Condition.Allows(module.Condition, lineage.Features))
+                throw new InvalidOperationException($"模块「{module.Title}」的适用条件不符合当前机型。");
+            var actualChapter = chapters.GetValueOrDefault(module.Id);
+            if (actualChapter == ManualChapter.Unclassified)
+            {
+                ManualChapterCatalogService.SetChapter(db, module.Id, requiredChapter);
+                chapters[module.Id] = requiredChapter;
+            }
+            else if (actualChapter != requiredChapter)
+            {
+                throw new InvalidOperationException($"模块「{module.Title}」已归入第 {(int)actualChapter} 章，不能绑定到第 {(int)section} 章。");
+            }
         }
         return distinct.Select(id => modules[id]).ToList();
     }
 
-    private static IReadOnlySet<ModuleType> TypesOf(SixChapterSection section) => section switch
+    private static ManualChapter ChapterOf(SixChapterSection section) => section switch
     {
-        SixChapterSection.Action => ActionTypes,
-        SixChapterSection.Fault => FaultTypes,
+        SixChapterSection.Action => ManualChapter.Action,
+        SixChapterSection.Fault => ManualChapter.Fault,
         _ => throw new ArgumentOutOfRangeException(nameof(section)),
     };
+
+    private static IReadOnlyList<string> EligibleDefaults(IEnumerable<string> keys, ManualChapter requiredChapter, int chapterNumber,
+        ModuleResolver resolver, MachineLineage lineage, IReadOnlyDictionary<int, ManualChapter> chapters, List<string> warnings)
+    {
+        var result = new List<string>();
+        foreach (var key in keys)
+        {
+            var module = resolver.ResolveKey(key, lineage);
+            if (module is null)
+            {
+                result.Add(key); // Preserve ManualBuilder's existing missing-module warning.
+                continue;
+            }
+            var actualChapter = chapters.GetValueOrDefault(module.Id);
+            if (actualChapter != requiredChapter)
+            {
+                warnings.Add($"预置模块「{module.Title}」（{key}）当前分类为{ChapterLabel(actualChapter)}，未带入第 {chapterNumber} 章。");
+                continue;
+            }
+            result.Add(key);
+        }
+        return result;
+    }
+
+    private static string ChapterLabel(ManualChapter chapter) =>
+        chapter == ManualChapter.Unclassified ? "「未分类」" : $"「第 {(int)chapter} 章」";
 
     private static void EnsureMachine(ManualStudioDbContext db, int machineId)
     {

@@ -14,12 +14,33 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
 {
     private Module? _module;
     private Dictionary<int, string> _machineCodes = [];
+    private Dictionary<int, ManualChapter> _chapterByModule = [];
+    private HashSet<int> _explicitChapterModules = [];
+    private HashSet<int> _reusableModuleIds = [];
+    private ManualChapter _loadedChapter;
+    private Choice _activeChapterFilter = Chapters[0];
     private string _snapshot = "";
     private bool _suppressSelection;
+    private bool _suppressChapterSelection;
+    private bool _suppressChapterFilter;
+    private int _chapterSwitchVersion;
+
+    private static readonly IReadOnlyList<Choice> Chapters =
+    [
+        new("第1章 安全与预防", ManualChapter.Safety),
+        new("第2章 动作概述", ManualChapter.Action),
+        new("第3章 人机接口操作说明", ManualChapter.Hmi),
+        new("第4章 故障讯息及排除方法", ManualChapter.Fault),
+        new("第5章 维护与保养", ManualChapter.Maintenance),
+        new("第6章 耗材与清单", ManualChapter.Parts),
+        new("未归类", ManualChapter.Unclassified),
+    ];
 
     public IReadOnlyList<Choice> TypeFilters => Labels.AllModuleTypes;
     public IReadOnlyList<Choice> ScopeFilters => Labels.AllScopes;
     public IReadOnlyList<Choice> ScopeChoices => Labels.Scopes;
+    public IReadOnlyList<Choice> ChapterFilters => Chapters;
+    public IReadOnlyList<Choice> ChapterChoices => Chapters;
     public ObservableCollection<LibraryItemViewModel> Items { get; } = [];
     public ObservableCollection<ModuleRevision> Revisions { get; } = [];
     public ObservableCollection<Choice> SeriesChoices { get; } = [];
@@ -28,8 +49,15 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
     [ObservableProperty] public partial string Search { get; set; } = "";
     [ObservableProperty] public partial Choice TypeFilter { get; set; } = Labels.AllModuleTypes[0];
     [ObservableProperty] public partial Choice ScopeFilter { get; set; } = Labels.AllScopes[0];
+    [ObservableProperty] public partial Choice ChapterFilter { get; set; } = Chapters[0];
     [ObservableProperty] public partial LibraryItemViewModel? SelectedItem { get; set; }
     [ObservableProperty] public partial ModuleEditorViewModel? Editor { get; set; }
+    [ObservableProperty] public partial IReadOnlyList<Block> PreviewBlocks { get; set; } = [];
+    [ObservableProperty] public partial bool IsEditingContent { get; set; }
+    [ObservableProperty] public partial Choice? ModuleChapter { get; set; }
+    [ObservableProperty] public partial string ChapterLabel { get; set; } = "";
+    [ObservableProperty] public partial string ChapterSourceText { get; set; } = "";
+    [ObservableProperty] public partial string ScopeSummary { get; set; } = "";
     [ObservableProperty] public partial string Key { get; set; } = "";
     [ObservableProperty] public partial int SortOrder { get; set; }
     [ObservableProperty] public partial string Notes { get; set; } = "";
@@ -40,44 +68,120 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
     [ObservableProperty] public partial string UsageText { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
 
+    public bool IsClassificationDirty => _module is not null
+        && ModuleChapter?.Value is ManualChapter chapter
+        && chapter != _loadedChapter;
+
+    public bool IsPreviewing => Editor is not null && !IsEditingContent;
+    public bool HasSelection => Editor is not null;
+    public bool HasNoSelection => Editor is null;
+    public bool HasMetadataChanges => _module is not null && (Snapshot() != _snapshot
+        || Editor?.ConditionText != (_module.Condition?.ToString() ?? ""));
+
     public void Activate()
     {
-        _machineCodes = services.Machines.List().ToDictionary(m => m.Id, m => m.Code);
+        var hadUnsavedChanges = HasUnsavedChanges;
+        var selectedId = SelectedItem?.Module.Id ?? _module?.Id;
+        var machines = services.Machines.List();
+        _machineCodes = machines.ToDictionary(m => m.Id, m => m.Code);
         SeriesChoices.Clear();
         foreach (var series in services.Machines.ListSeries())
             SeriesChoices.Add(new Choice(series.Name, series.Id));
         MachineChoices.Clear();
-        foreach (var (id, code) in _machineCodes)
-            MachineChoices.Add(new Choice(code, id));
-        Refresh(SelectedItem?.Module.Id);
+        foreach (var machine in machines)
+            MachineChoices.Add(new Choice(machine.Code, machine.Id));
+        Refresh(selectedId);
         // Re-read the record every time the page is shown: a library import on another page may have changed it.
-        if (SelectedItem is { } item)
+        if (!hadUnsavedChanges && SelectedItem is { } item)
             Load(item.Module.Id);
-        else if (!HasUnsavedChanges)
+        else if (!hadUnsavedChanges && Items.FirstOrDefault() is { } first)
         {
-            _module = null;
-            Editor = null;
+            SelectAndLoad(first);
+        }
+        else if (!hadUnsavedChanges)
+        {
+            ClearSelection();
         }
     }
 
     partial void OnSearchChanged(string value) => Refresh(SelectedItem?.Module.Id);
     partial void OnTypeFilterChanged(Choice value) => Refresh(SelectedItem?.Module.Id);
     partial void OnScopeFilterChanged(Choice value) => Refresh(SelectedItem?.Module.Id);
+    partial void OnChapterFilterChanged(Choice oldValue, Choice newValue)
+    {
+        if (!_suppressChapterFilter)
+            _ = SwitchChapterAsync(oldValue, newValue, ++_chapterSwitchVersion);
+    }
+    partial void OnIsEditingContentChanged(bool value) => OnPropertyChanged(nameof(IsPreviewing));
+    partial void OnEditorChanged(ModuleEditorViewModel? oldValue, ModuleEditorViewModel? newValue)
+    {
+        if (oldValue is not null) oldValue.PropertyChanged -= EditorPropertyChanged;
+        if (newValue is not null) newValue.PropertyChanged += EditorPropertyChanged;
+        OnPropertyChanged(nameof(IsPreviewing));
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(HasNoSelection));
+        OnPropertyChanged(nameof(HasMetadataChanges));
+    }
+
+    private void EditorPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ModuleEditorViewModel.ConditionText))
+            OnPropertyChanged(nameof(HasMetadataChanges));
+    }
+
+    partial void OnModuleChapterChanged(Choice? value)
+    {
+        if (!_suppressChapterSelection)
+            OnPropertyChanged(nameof(IsClassificationDirty));
+    }
+
+    partial void OnKeyChanged(string value) => OnPropertyChanged(nameof(HasMetadataChanges));
+    partial void OnSortOrderChanged(int value) => OnPropertyChanged(nameof(HasMetadataChanges));
+    partial void OnNotesChanged(string value) => OnPropertyChanged(nameof(HasMetadataChanges));
+
+    partial void OnScopeChanged(Choice? value)
+    {
+        RefreshScopeSummary();
+        OnPropertyChanged(nameof(HasMetadataChanges));
+    }
+
+    partial void OnSeriesChanged(Choice? value)
+    {
+        RefreshScopeSummary();
+        OnPropertyChanged(nameof(HasMetadataChanges));
+    }
+
+    partial void OnMachineChoiceChanged(Choice? value)
+    {
+        RefreshScopeSummary();
+        OnPropertyChanged(nameof(HasMetadataChanges));
+    }
 
     /// <summary>The editor's content plus the metadata fields on the form; both are lost if the page is left without saving.</summary>
     private string Snapshot() => string.Join('\u0001', Key, SortOrder, Notes, Scope?.Value, Series?.Value, MachineChoice?.Value);
 
-    public bool HasUnsavedChanges => Editor?.IsDirty == true || (_module is not null && Snapshot() != _snapshot);
+    public bool HasUnsavedChanges => Editor?.IsDirty == true
+        || (_module is not null && Snapshot() != _snapshot)
+        || IsClassificationDirty;
 
-    public async Task<bool> TrySavePendingAsync() => await SaveCoreAsync();
+    public async Task<bool> TrySavePendingAsync() => await SaveAllPendingAsync();
 
     /// <summary>Rebuilds the list. The editor is left alone, so typing in the search box never discards edits.</summary>
     private void Refresh(int? selectId)
     {
+        var catalog = services.ChapterCatalog.List();
+        _chapterByModule = catalog.ToDictionary(entry => entry.Module.Id, entry => entry.Chapter);
+        _explicitChapterModules = catalog.Where(entry => entry.IsExplicit).Select(entry => entry.Module.Id).ToHashSet();
+        _reusableModuleIds = catalog.Where(entry => entry.IsReusable).Select(entry => entry.Module.Id).ToHashSet();
         var query = new ModuleQuery(Search, TypeFilter.Value as ModuleType?, ScopeFilter.Value as ModuleScope?);
         Items.Clear();
         foreach (var module in services.Library.List(query))
         {
+            if (!_reusableModuleIds.Contains(module.Id))
+                continue;
+            var chapter = _chapterByModule.GetValueOrDefault(module.Id, ManualChapter.Unclassified);
+            if (ChapterFilter.Value is ManualChapter filterChapter && chapter != filterChapter)
+                continue;
             var owner = module.Scope switch
             {
                 ModuleScope.Machine => _machineCodes.GetValueOrDefault(module.MachineId ?? 0, "机型") + (module.BaseModuleId is null ? "" : " 覆盖"),
@@ -95,7 +199,82 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
             _suppressSelection = false;
         }
         if (_module is null)
+        {
             Editor = null;
+            PreviewBlocks = [];
+        }
+    }
+
+    private async Task SwitchChapterAsync(Choice oldValue, Choice newValue, int version)
+    {
+        if (HasUnsavedChanges)
+        {
+            var decision = await services.Dialogs.AskSaveAsync("未保存的章节内容", "切换章节前，要保存当前修改吗？");
+            if (version != _chapterSwitchVersion)
+                return;
+            if (decision == SaveDecision.Cancel || decision == SaveDecision.Save && !await SaveAllPendingAsync())
+            {
+                RestoreChapterFilter(_activeChapterFilter);
+                return;
+            }
+        }
+        if (version != _chapterSwitchVersion || !Equals(ChapterFilter, newValue))
+            return;
+        _activeChapterFilter = newValue;
+        Refresh(null);
+        if (Items.FirstOrDefault() is { } first)
+            SelectAndLoad(first);
+        else
+            ClearSelection();
+    }
+
+    private void RestoreChapterFilter(Choice value)
+    {
+        _suppressChapterFilter = true;
+        try
+        {
+            ChapterFilter = value;
+        }
+        finally
+        {
+            _suppressChapterFilter = false;
+        }
+    }
+
+    private void SelectAndLoad(LibraryItemViewModel item)
+    {
+        _suppressSelection = true;
+        try
+        {
+            SelectedItem = item;
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+        Load(item.Module.Id);
+    }
+
+    private void ClearSelection()
+    {
+        _suppressSelection = true;
+        try
+        {
+            SelectedItem = null;
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+        _module = null;
+        Editor = null;
+        PreviewBlocks = [];
+        Revisions.Clear();
+        UsageText = "";
+        ChapterLabel = "";
+        ChapterSourceText = "";
+        ScopeSummary = "";
+        Status = "";
     }
 
     partial void OnSelectedItemChanged(LibraryItemViewModel? value)
@@ -117,12 +296,15 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
     {
         var decision = await services.Dialogs.AskSaveAsync("未保存的修改",
             $"「{_module?.Title ?? "当前模块"}」有未保存的修改，切换到「{target.Module.Title}」前要保存吗？");
-        if (decision == SaveDecision.Cancel || (decision == SaveDecision.Save && !await SaveCoreAsync()))
+        if (decision == SaveDecision.Cancel || (decision == SaveDecision.Save && !await SaveAllPendingAsync()))
         {
             RestoreSelection();
             return;
         }
-        Load(target.Module.Id);
+        if (Items.FirstOrDefault(item => item.Module.Id == target.Module.Id) is { } currentTarget)
+            SelectAndLoad(currentTarget);
+        else
+            ClearSelection();
     }
 
     private void RestoreSelection()
@@ -144,6 +326,7 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
         if (_module is null)
         {
             Editor = null;
+            PreviewBlocks = [];
             return;
         }
         Key = _module.Key;
@@ -152,22 +335,164 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
         Scope = ScopeChoices.First(c => (ModuleScope)c.Value == _module.Scope);
         Series = SeriesChoices.FirstOrDefault(c => (int)c.Value == _module.SeriesId);
         MachineChoice = MachineChoices.FirstOrDefault(c => (int)c.Value == _module.MachineId);
+        _loadedChapter = _chapterByModule.GetValueOrDefault(_module.Id, ManualChapter.Unclassified);
+        SetModuleChapter(_loadedChapter);
+        RefreshChapterSummary();
+        RefreshScopeSummary();
         var usage = services.Library.UsageCount(moduleId);
         UsageText = usage == 0 ? "目前没有手册使用。" : $"有 {usage} 处手册使用此模块。";
         var info = $"直接编辑模块库：保存后版本号 +1（目前 v{_module.Version}），引用它的手册会收到更新提示。";
-        Editor = new ModuleEditorViewModel(services, _module.Type, _module.Title, _module.Blocks.Select(b => b.Clone()), _module.Condition, info);
+        Editor = CreateEditor(_module, info);
+        PreviewBlocks = _module.CloneBlocks();
+        IsEditingContent = false;
         Revisions.Clear();
         foreach (var revision in services.Library.Revisions(moduleId))
             Revisions.Add(revision);
         _snapshot = Snapshot();
+        OnPropertyChanged(nameof(HasMetadataChanges));
         Status = "";
+    }
+
+    private ModuleEditorViewModel CreateEditor(Module module, string? info = null) => new(
+        services,
+        module.Type,
+        module.Title,
+        module.Blocks.Select(block => block.Clone()),
+        module.Condition,
+        info ?? $"编辑共享章节内容（当前 v{module.Version}）。",
+        moduleKey: module.Key);
+
+    private void SetModuleChapter(ManualChapter chapter)
+    {
+        _suppressChapterSelection = true;
+        try
+        {
+            ModuleChapter = ChapterChoices.First(choice => (ManualChapter)choice.Value == chapter);
+        }
+        finally
+        {
+            _suppressChapterSelection = false;
+        }
+        OnPropertyChanged(nameof(IsClassificationDirty));
+    }
+
+    private void RefreshChapterSummary()
+    {
+        ChapterLabel = ChapterChoices.First(choice => (ManualChapter)choice.Value == _loadedChapter).Label;
+        ChapterSourceText = _module is not null && _explicitChapterModules.Contains(_module.Id)
+            ? "已人工归类"
+            : _module?.BaseModuleId is not null ? "沿用共用内容归属，可手动调整" : "系统建议归属，可手动调整";
+    }
+
+    private void RefreshScopeSummary()
+    {
+        if (_module is null)
+        {
+            ScopeSummary = "";
+            return;
+        }
+        var scope = Scope?.Value is ModuleScope selectedScope ? selectedScope : _module.Scope;
+        ScopeSummary = scope switch
+        {
+            ModuleScope.Series => $"系列共享：{Series?.Label ?? "尚未选择系列"}",
+            ModuleScope.Machine => $"仅机型：{MachineChoice?.Label ?? "尚未选择机型"}"
+                + (_module.BaseModuleId is null ? "" : "（覆盖共享内容）"),
+            _ => "全部机型共享",
+        };
+    }
+
+    [RelayCommand]
+    private void EditContent() => IsEditingContent = Editor is not null;
+
+    [RelayCommand]
+    private async Task CancelContent()
+    {
+        if (_module is null || Editor is null)
+            return;
+        if (!Editor.IsDirty)
+        {
+            IsEditingContent = false;
+            return;
+        }
+        var decision = await services.Dialogs.AskSaveAsync("正文尚未保存", $"要保存「{Editor.Title}」的正文修改吗？");
+        if (decision == SaveDecision.Cancel)
+            return;
+        if (decision == SaveDecision.Save)
+        {
+            if (await SaveCoreAsync())
+                IsEditingContent = false;
+            return;
+        }
+        Editor = CreateEditor(_module);
+        IsEditingContent = false;
+        Status = "已放弃正文修改。";
+    }
+
+    [RelayCommand]
+    private async Task SaveClassification()
+    {
+        if (Editor?.IsDirty == true || HasMetadataChanges)
+        {
+            var decision = await services.Dialogs.AskSaveAsync("正文或高级设置尚未保存", "归类后当前内容可能离开这个列表，要先保存其他修改吗？");
+            if (decision == SaveDecision.Cancel)
+                return;
+            if (decision == SaveDecision.Save && !await SaveCoreAsync())
+                return;
+        }
+        await SaveClassificationCoreAsync(realignList: true);
+    }
+
+    private async Task<bool> SaveClassificationCoreAsync(bool realignList)
+    {
+        var selectedChapter = ModuleChapter;
+        if (_module is null || selectedChapter?.Value is not ManualChapter chapter || !IsClassificationDirty)
+            return true;
+        try
+        {
+            var label = selectedChapter.Label;
+            services.ChapterCatalog.SetChapter(_module.Id, chapter);
+            _loadedChapter = chapter;
+            _chapterByModule[_module.Id] = chapter;
+            _explicitChapterModules.Add(_module.Id);
+            RefreshChapterSummary();
+            OnPropertyChanged(nameof(IsClassificationDirty));
+            if (realignList)
+            {
+                Refresh(null);
+                if (Items.FirstOrDefault() is { } first)
+                    SelectAndLoad(first);
+                else
+                    ClearSelection();
+            }
+            Status = $"已归入「{label}」。归类不会改变内容版本。";
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            await services.Dialogs.ShowMessageAsync("无法保存章节归类", ex.Message);
+            return false;
+        }
     }
 
     [RelayCommand]
     private async Task Save()
     {
         if (await SaveCoreAsync())
-            Status = $"已保存为 v{_module?.Version}。";
+        {
+            IsEditingContent = false;
+            Status = $"已保存为共享新版本 v{_module?.Version}。后续新手册使用新版本；已有手册固定版本不会自动改变。";
+        }
+    }
+
+    private async Task<bool> SaveAllPendingAsync()
+    {
+        if (Editor?.IsDirty == true || (_module is not null && Snapshot() != _snapshot))
+        {
+            if (!await SaveCoreAsync())
+                return false;
+        }
+        return !IsClassificationDirty || await SaveClassificationCoreAsync(realignList: true);
     }
 
     /// <summary>Writes the form; returns false when the library refused the change.</summary>
@@ -175,6 +500,7 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
     {
         if (_module is null || Editor is null)
             return false;
+        var pendingChapter = ModuleChapter?.Value as ManualChapter?;
         var edited = new Module
         {
             Id = _module.Id,
@@ -194,6 +520,8 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
             var saved = services.Library.Save(edited, services.Author);
             Refresh(saved.Id);
             Load(saved.Id);
+            if (pendingChapter is ManualChapter chapter && chapter != _loadedChapter)
+                SetModuleChapter(chapter);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -230,7 +558,7 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
     {
         if (!await PendingEdits.ResolveAsync(services.Dialogs, this, "新建模块前，要保存当前模块未保存的修改吗？"))
             return;
-        if (await services.Dialogs.AskAsync("新建内建模块", "模块标题", "", "模块类型", Labels.ModuleTypes) is not { } form)
+        if (await services.Dialogs.AskAsync("新建章节内容", "内容标题", "", "内容类型", Labels.ModuleTypes) is not { } form)
             return;
         var type = (ModuleType)form.Choice!;
         var module = services.Library.Create(new Module
@@ -241,10 +569,15 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
             Scope = ModuleScope.Builtin,
             Blocks = type == ModuleType.Screen ? [new ScreenBlock()] : [new ParagraphBlock()],
         }, services.Author);
+        var newChapter = (ManualChapter)ChapterFilter.Value;
+        services.ChapterCatalog.SetChapter(module.Id, newChapter);
         Search = "";
         Refresh(module.Id);
         Load(module.Id);
-        Status = "已建立。建议把「键」改成有意义的名称（骨架会用它引用模块）。";
+        IsEditingContent = true;
+        Status = newChapter == ManualChapter.Unclassified
+            ? "已建立为未归类内容。请在上方选择实际所属章节并保存归类。"
+            : $"已建立并归入「{ChapterLabel}」。请编辑内容；底层键可在“高级设置”中调整。";
     }
 
     /// <summary>Saves the shared library (not machines or manuals) as a pack for another computer or as a copy.</summary>
@@ -326,6 +659,7 @@ public sealed partial class LibraryViewModel(AppServices services) : ViewModelBa
         {
             _module = null;
             Editor = null;
+            PreviewBlocks = [];
             Refresh(null);
         }
     }

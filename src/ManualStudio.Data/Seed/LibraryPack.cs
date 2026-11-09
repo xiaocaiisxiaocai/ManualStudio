@@ -4,6 +4,7 @@ using ManualStudio.Core.Content;
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Json;
 using ManualStudio.Core.Model;
+using ManualStudio.Data.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -41,6 +42,7 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
     {
         using var db = factory.Create();
         var series = db.Series.AsNoTracking().ToList();
+        var chapters = ManualChapterCatalogService.ResolveAll(db);
         string? SeriesName(int? id) => id is null ? null : series.FirstOrDefault(s => s.Id == id)?.Name;
 
         var modules = db.Modules.AsNoTracking().Where(m => m.Scope != ModuleScope.Machine).ToList()
@@ -53,6 +55,7 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                 Scope = m.Scope,
                 Series = SeriesName(m.SeriesId),
                 SortOrder = m.SortOrder,
+                Chapter = (int)chapters.GetValueOrDefault(m.Id),
                 Condition = m.Condition,
                 Notes = m.Notes,
                 Blocks = m.Blocks,
@@ -198,18 +201,23 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
 
         // Modules: matched by key, scope and series; content changes get a new version and metadata changes are applied in place.
         int moduleAdded = 0, moduleUpdated = 0, moduleSame = 0;
+        int chapterAdded = 0, chapterUpdated = 0, chapterSame = 0, chapterConflicts = 0;
         var store = new EfModuleStore(db);
         var existingModules = db.Modules.Where(m => m.Scope != ModuleScope.Machine).ToList();
+        var effectiveChapters = ManualChapterCatalogService.ResolveAll(db).ToDictionary(pair => pair.Key, pair => pair.Value);
+        var explicitChapters = ReadExplicitChapters(db);
         foreach (var seed in modules.Where(m => m.Scope != ModuleScope.Machine))
         {
             var seriesId = SeriesId(seed.Series);
             var existing = seed.Scope == ModuleScope.Series && seriesId is null ? null
                 : existingModules.FirstOrDefault(m => m.Key == seed.Key && m.Scope == seed.Scope && m.SeriesId == seriesId);
+            var isNew = existing is null;
+            Module? target = existing;
             if (existing is null)
             {
                 moduleAdded++;
                 if (apply)
-                    store.Add(new Module
+                    target = store.Add(new Module
                     {
                         Key = seed.Key,
                         Title = seed.Title,
@@ -238,6 +246,46 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                     existing.Notes = seed.Notes;
                     db.SaveChanges();
                 }
+            }
+
+            if (seed.Chapter is not int chapterValue)
+            {
+                chapterSame++; // Legacy packs intentionally leave the target classification alone.
+                continue;
+            }
+            var incomingChapter = (ManualChapter)chapterValue;
+            if (isNew)
+            {
+                chapterAdded++;
+                if (apply)
+                {
+                    ManualChapterCatalogService.SetChapter(db, target!.Id, incomingChapter);
+                    explicitChapters[target.Id] = incomingChapter;
+                    effectiveChapters[target.Id] = incomingChapter;
+                }
+                continue;
+            }
+            if (explicitChapters.TryGetValue(target!.Id, out var explicitChapter) && explicitChapter == incomingChapter)
+            {
+                chapterSame++;
+                continue;
+            }
+
+            var beforeChapter = effectiveChapters.GetValueOrDefault(target.Id);
+            try
+            {
+                ManualChapterCatalogService.SetChapter(db, target.Id, incomingChapter);
+                chapterUpdated++;
+                explicitChapters[target.Id] = incomingChapter;
+                effectiveChapters[target.Id] = incomingChapter;
+                notes.Add(beforeChapter == incomingChapter
+                    ? $"模块「{target.Title}」{(apply ? "已" : "将")}明确记录为{ChapterLabel(incomingChapter)}。"
+                    : $"模块「{target.Title}」归类{(apply ? "已" : "将")}由{ChapterLabel(beforeChapter)}改为{ChapterLabel(incomingChapter)}。");
+            }
+            catch (InvalidOperationException ex)
+            {
+                chapterConflicts++;
+                notes.Add($"模块「{target.Title}」的包内归类{ChapterLabel(incomingChapter)}与本机绑定冲突，保留本机{ChapterLabel(beforeChapter)}。{ex.Message}");
             }
         }
 
@@ -451,6 +499,7 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
             return new PackReport(manifest,
             [
                 new PackCategory("模块", moduleAdded, moduleUpdated, moduleSame, 0),
+                new PackCategory("模块归类", chapterAdded, chapterUpdated, chapterSame, chapterConflicts),
                 new PackCategory("骨架", templateAdded, 0, templateSame, templateConflicts),
                 new PackCategory("画面文字释义", labelAdded, labelUpdated, labelSame, 0),
                 new PackCategory("句式模板", patternAdded, patternUpdated, patternSame, 0),
@@ -494,6 +543,17 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
         return $"{title}\n{type}\n{sortOrder}\n{notes}\n{ManualJson.Serialize(copies)}\n{ManualJson.Serialize(condition)}";
     }
 
+    private static Dictionary<int, ManualChapter> ReadExplicitChapters(ManualStudioDbContext db) =>
+        db.Settings.AsNoTracking()
+            .Where(setting => setting.Key.StartsWith(ManualChapterCatalogService.SettingPrefix))
+            .ToList()
+            .ToDictionary(
+                setting => int.Parse(setting.Key[ManualChapterCatalogService.SettingPrefix.Length..], System.Globalization.CultureInfo.InvariantCulture),
+                setting => (ManualChapter)int.Parse(setting.Value, System.Globalization.CultureInfo.InvariantCulture));
+
+    private static string ChapterLabel(ManualChapter chapter) =>
+        chapter == ManualChapter.Unclassified ? "「未分类」" : $"「第 {(int)chapter} 章」";
+
     private static void RemapPictures(IEnumerable<SeedImporter.SeedModule> modules, IReadOnlyDictionary<string, string> names)
     {
         foreach (var block in modules.SelectMany(m => m.Blocks))
@@ -515,6 +575,8 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
             throw new InvalidDataException("模块库包的清单数量与实际内容不一致，已拒绝导入。");
         if (modules.Any(m => m.Scope == ModuleScope.Machine))
             throw new InvalidDataException("模块库包不能包含机型专用模块。");
+        if (modules.Any(m => m.Chapter is int chapter && !Enum.IsDefined(typeof(ManualChapter), chapter)))
+            throw new InvalidDataException("模块库包含有无效的章节分类，已拒绝导入。");
         var knownSeries = library.Series.ToHashSet(StringComparer.Ordinal);
         if (modules.Any(m => m.Scope == ModuleScope.Series && (m.Series is null || !knownSeries.Contains(m.Series))))
             throw new InvalidDataException("模块库包有系列模块引用了清单中不存在的产品系列。");
