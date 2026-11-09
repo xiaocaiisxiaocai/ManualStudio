@@ -18,31 +18,22 @@ public sealed partial class WorkbenchViewModel
         Status = message;
     }
 
-    [RelayCommand] private Task UploadMechanical() => UploadParts(ManualPartsKind.Mechanical);
-    [RelayCommand] private Task UploadElectrical() => UploadParts(ManualPartsKind.Electrical);
-
-    private async Task UploadParts(ManualPartsKind kind)
+    [RelayCommand]
+    private async Task UploadParts()
     {
         if (IsImportBusy || !await EnsureEditorSavedAsync("上传清单前保存当前修改？")) return;
-        var label = kind == ManualPartsKind.Mechanical ? "机构件清单" : "电料清单";
-        var path = await _services.Dialogs.PickFileAsync("上传" + label, "Excel", ["*.xlsx", "*.xlsm"]);
+        var path = await _services.Dialogs.PickFileAsync("上传 Excel 清单", "Excel", ["*.xlsx", "*.xlsm"]);
         if (path is null) return;
         IsImportBusy = true;
         try
         {
-            var sheets = BomImporter.Sheets(path);
-            string? sheet = sheets.FirstOrDefault();
-            if (sheets.Count > 1)
-            {
-                var chosen = await _services.Dialogs.AskAsync("选择工作表", null, "", label,
-                    sheets.Select(s => new Choice(s, s)).ToList());
-                if (chosen is null) return;
-                sheet = chosen.Choice as string;
-            }
-            var table = BomImporter.Read(path, sheet);
-            if (table.Warnings.Count > 0 && !await _services.Dialogs.ConfirmAsync("清单需要核对", string.Join("\n", table.Warnings.Take(15)), "保留并导入")) return;
-            _services.ChapterImports.ImportParts(_manual.Id, kind, table, _services.Author);
-            ReloadAfterImport($"{label}已排入第6章，共{table.Rows.Count}行，来源 {Path.GetFileName(path)} / {table.Sheet}。");
+            var tables = BomImporter.ReadWorkbook(path);
+            var warnings = tables.SelectMany(t => t.Warnings).ToList();
+            var skipped = BomImporter.Sheets(path).Except(tables.Select(t => t.Sheet)).ToList();
+            warnings.AddRange(skipped.Select(sheet => $"工作表「{sheet}」未识别到清单表头，请核对是否需要补入。"));
+            if (warnings.Count > 0 && !await _services.Dialogs.ConfirmAsync("清单需要核对", string.Join("\n", warnings.Take(15)), "保留并导入")) return;
+            _services.ChapterImports.ImportWorkbook(_manual.Id, tables, _services.Author);
+            ReloadAfterImport($"Excel 清单已排入第6章，共{tables.Sum(t => t.Rows.Count)}行，来源 {Path.GetFileName(path)}。");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or ArgumentException)
         {

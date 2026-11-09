@@ -9,6 +9,23 @@ public enum ManualPartsKind { Mechanical, Electrical }
 
 public sealed class ManualChapterImportService(DataContextFactory factory)
 {
+    public void ImportWorkbook(int manualId, IReadOnlyList<ManualStudio.Import.BomTable> tables, string? author = null)
+    {
+        if (tables.Count == 0) throw new InvalidOperationException("Excel没有可导入的清单表。");
+        var blocks = new List<Block>();
+        foreach (var table in tables)
+        {
+            if (tables.Count > 1) blocks.Add(new SubheadingBlock { Text = table.Sheet });
+            blocks.Add(new TableBlock { Header = table.Header.ToList(), Rows = table.Rows.Select(r => r.ToList()).ToList() });
+        }
+        using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
+        Replace(db, manualId, 5, "耗材清单", ModuleType.Bom, blocks, "parts", author, replaceParts: true);
+        var current = db.Modules.Where(m => m.Key == $"manual.{manualId}.import.parts").OrderByDescending(m => m.Id).First();
+        current.Notes = string.Join("\n", tables.Select(t => $"来源 {t.SourceName} / {t.Sheet}，{t.Rows.Count}行。"));
+        db.SaveChanges();
+        transaction.Commit();
+    }
     public void ImportParts(int manualId, ManualPartsKind kind, ManualStudio.Import.BomTable table, string? author = null)
     {
         using var db = factory.Create();
@@ -34,7 +51,7 @@ public sealed class ManualChapterImportService(DataContextFactory factory)
         transaction.Commit();
     }
 
-    private static void Replace(ManualStudioDbContext db, int manualId, int chapterIndex, string title, ModuleType type, List<Block> blocks, string slot, string? author)
+    private static void Replace(ManualStudioDbContext db, int manualId, int chapterIndex, string title, ModuleType type, List<Block> blocks, string slot, string? author, bool replaceParts = false)
     {
         var manual = db.Manuals.Include(m => m.Nodes).Single(m => m.Id == manualId);
         var roots = manual.Nodes.Where(n => n.ParentId == null).OrderBy(n => n.SortOrder).ToList();
@@ -45,7 +62,8 @@ public sealed class ManualChapterImportService(DataContextFactory factory)
             : roots.SingleOrDefault(n => aliases.Any(a => n.Title?.Contains(a, StringComparison.Ordinal) == true));
         if (parent is null) throw new InvalidOperationException("无法定位目标章节，请检查手册结构中的人机接口或耗材清单章节。");
         var key = $"manual.{manualId}.import.{slot}";
-        var previousIds = db.Modules.Where(m => m.Key == key || m.Title == title && m.Type == type).Select(m => m.Id).ToList();
+        var previousIds = db.Modules.Where(m => m.Key == key || m.Title == title && m.Type == type
+            || replaceParts && m.Type == ModuleType.Bom).Select(m => m.Id).ToList();
         var previousNodes = manual.Nodes.Where(n => n.ParentId == parent.Id && n.ModuleId != null && previousIds.Contains(n.ModuleId.Value)).ToList();
         var position = previousNodes.Count == 0 ? manual.Nodes.Where(n => n.ParentId == parent.Id).Select(n => n.SortOrder).DefaultIfEmpty(-1).Max() + 1 : previousNodes.Min(n => n.SortOrder);
         foreach (var old in previousNodes) { manual.Nodes.Remove(old); db.ManualNodes.Remove(old); }

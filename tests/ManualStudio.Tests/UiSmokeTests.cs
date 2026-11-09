@@ -580,7 +580,7 @@ public sealed class UiSmokeTests : IDisposable
                 book.SaveAs(excel);
             }
             dialogs.NextFile = excel;
-            await workbench.UploadMechanicalCommand.ExecuteAsync(null);
+            await workbench.UploadPartsCommand.ExecuteAsync(null);
             Assert.Contains("共1行", workbench.Status);
             await workbench.CheckCommand.ExecuteAsync(null);
             var docx = Path.Combine(_data, "中文样册.docx");

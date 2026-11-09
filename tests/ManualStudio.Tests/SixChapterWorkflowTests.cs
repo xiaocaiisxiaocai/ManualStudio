@@ -130,6 +130,31 @@ public sealed class SixChapterWorkflowTests
             var roots = manual.Roots.ToList();
             Assert.Equal(17, manual.Nodes.Count(n => n.ParentId == roots[2].Id));
             Assert.Equal(2, manual.Nodes.Count(n => n.ParentId == roots[5].Id));
+            // A single workbook replaces the prior two upload slots as one chapter content source.
+            var workbookPath = Path.Combine(output, "parts-workbook.xlsx");
+            using (var book = new XLWorkbook())
+            {
+                for (var sheetIndex = 0; sheetIndex < sourceTables.Count; sheetIndex++)
+                {
+                    var sheet = book.AddWorksheet($"原表{sheetIndex + 1}");
+                    var rows = sourceTables[sheetIndex].Rows;
+                    for (var row = 0; row < rows.Count; row++)
+                        for (var column = 0; column < rows[row].Count; column++)
+                            sheet.Cell(row + 1, column + 1).Value = rows[row][column];
+                }
+                book.SaveAs(workbookPath);
+            }
+            var workbookTables = BomImporter.ReadWorkbook(workbookPath);
+            Assert.Equal(2, workbookTables.Count);
+            importer.ImportWorkbook(manual.Id, workbookTables);
+            importer.ImportWorkbook(manual.Id, workbookTables); // Reupload replaces, it does not append duplicates.
+            manual = manuals.Load(manual.Id)!;
+            roots = manual.Roots.ToList();
+            var partsNode = Assert.Single(manual.Nodes, n => n.ParentId == roots[5].Id);
+            var partsContent = manuals.LoadNodeContent(partsNode)!;
+            Assert.Equal(2, partsContent.Blocks.OfType<TableBlock>().Count());
+            Assert.Equal(477, partsContent.Blocks.OfType<TableBlock>().Sum(t => t.Rows.Count));
+            Assert.Equal(17, manual.Nodes.Count(n => n.ParentId == roots[2].Id));
             roots[2].Title = "人机接口操作说明";
             roots[5].Title = "耗材与清单";
             manuals.SaveStructure(manual);

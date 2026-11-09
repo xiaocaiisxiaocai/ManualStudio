@@ -31,8 +31,7 @@
      <Button Content="上传资料 ▾" Classes="tool">
       <Button.Flyout><Flyout><StackPanel Spacing="6">
        <Button Content="人机画面图片" Command="{Binding UploadScreensCommand}" HorizontalAlignment="Stretch"/>
-       <Button Content="机构件 Excel" Command="{Binding UploadMechanicalCommand}" HorizontalAlignment="Stretch"/>
-       <Button Content="电料 Excel" Command="{Binding UploadElectricalCommand}" HorizontalAlignment="Stretch"/>
+       <Button Content="Excel 清单" Command="{Binding UploadPartsCommand}" HorizontalAlignment="Stretch"/>
       </StackPanel></Flyout></Button.Flyout>
      </Button>
      <Button Content="AI 检查冲突" Command="{Binding ReviewWithAiCommand}" IsEnabled="{Binding !IsAiBusy}" Classes="tool"/>

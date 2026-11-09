@@ -23,12 +23,17 @@ public static class BomImporter
         return book.Worksheets.Where(s => s.RangeUsed() != null).Select(s => s.Name).ToList();
     }
 
-    public static BomTable Read(string path, string? sheetName = null)
+    public static BomTable Read(string path, string? sheetName = null) => ReadTables(path, sheetName, false)[0];
+
+    public static IReadOnlyList<BomTable> ReadWorkbook(string path) => ReadTables(path, null, true);
+
+    private static IReadOnlyList<BomTable> ReadTables(string path, string? sheetName, bool readAll)
     {
         var info = new FileInfo(path);
         if (info.Length > 100L * 1024 * 1024)
             throw new InvalidDataException($"BOM 文件超过 100 MB（{info.Length / 1024 / 1024:N0} MB），请先拆分或导出为 CSV 后再导入。");
         using var workbook = new XLWorkbook(path);
+        var tables = new List<BomTable>();
         foreach (var sheet in workbook.Worksheets)
         {
             if (sheetName is not null && sheet.Name != sheetName) continue;
@@ -64,10 +69,14 @@ public static class BomImporter
                     }
                 }
                 if (used.LastRow().RowNumber() > lastRow) throw new InvalidDataException("清单超过20000行，请拆分后导入，尚未写入手册。");
-                return new BomTable(sheet.Name, columns.Select(c => c.Name).ToList(), rows) { Warnings = warnings, SourceName = Path.GetFileName(path) };
+                tables.Add(new BomTable(sheet.Name, columns.Select(c => c.Name).ToList(), rows) { Warnings = warnings, SourceName = Path.GetFileName(path) });
+                if (!readAll) return tables;
+                break;
             }
         }
-        throw new InvalidDataException($"找不到 BOM 表头。需要有料号列（{string.Join("、", CodeHeaders.Take(6))}…）和说明列（{string.Join("、", DescriptionHeaders.Take(6))}…）。");
+        if (tables.Count == 0)
+            throw new InvalidDataException($"找不到 BOM 表头。需要有料号列（{string.Join("、", CodeHeaders.Take(6))}…）和说明列（{string.Join("、", DescriptionHeaders.Take(6))}…）。");
+        return tables;
     }
 
     private static int? Find(IEnumerable<(int Column, string Text)> cells, string[] names) =>
