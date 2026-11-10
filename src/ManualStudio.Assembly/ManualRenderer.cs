@@ -22,6 +22,8 @@ public sealed class ManualRenderer(IModuleSource source)
         var variables = BuildVariables(manual, lineage, options);
         var translator = new Translator(options.Translations);
         var shown = TranslateVariables(variables, translator, issues);
+        shown[VariableCatalog.ManualTitle] = InlineText.Resolve(shown[VariableCatalog.ManualTitle],
+            key => key == VariableCatalog.ManualTitle ? null : shown.GetValueOrDefault(key));
 
         if (string.IsNullOrWhiteSpace(manual.ManualNo))
             issues.Add(new Issue(IssueSeverity.Warning, "manual.no-number", "手冊尚未填寫手冊編號。"));
@@ -211,7 +213,7 @@ public sealed class ManualRenderer(IModuleSource source)
     private static void CheckHeading(string source, string shown, List<string> missing, int? nodeId, List<Issue> issues)
     {
         if (missing.Count > 0)
-            issues.Add(new Issue(IssueSeverity.Warning, "variable.missing", $"標題「{source}」使用了未填寫的變數：{string.Join("、", missing)}。", nodeId));
+            issues.Add(new Issue(IssueSeverity.Warning, "variable.missing", $"標題「{shown}」尚未填寫資料：{string.Join("、", missing)}。", nodeId));
         if (InlineText.HasPendingMarker(source) || InlineText.HasPendingMarker(shown))
             issues.Add(new Issue(IssueSeverity.Warning, "content.pending", $"標題「{source}」含有【待確認】內容，正式發行前需要確認。", nodeId));
     }
@@ -304,12 +306,12 @@ public sealed class ManualRenderer(IModuleSource source)
         void Add(IssueSeverity severity, string code, string message) =>
             context.Issues.Add(new Issue(severity, code, message, node.Id, content.Module.Id));
 
-        var title = content.Title;
+        var title = shownTitle;
         if (blocks.Count == 0)
             Add(IssueSeverity.Warning, "module.empty", $"「{title}」沒有任何內容。");
         if (missing.Count > 0)
-            Add(IssueSeverity.Warning, "variable.missing", $"「{title}」使用了未填寫的變數：{string.Join("、", missing)}。");
-        if (InlineText.HasPendingMarker(title) || InlineText.HasPendingMarker(shownTitle)
+            Add(IssueSeverity.Warning, "variable.missing", $"「{title}」尚未填寫資料：{string.Join("、", missing)}。");
+        if (InlineText.HasPendingMarker(content.Title) || InlineText.HasPendingMarker(shownTitle)
             || blocks.SelectMany(b => b.Texts()).Any(InlineText.HasPendingMarker))
             Add(IssueSeverity.Warning, "content.pending", $"「{title}」含有【待確認】內容，正式發行前需要確認。");
 

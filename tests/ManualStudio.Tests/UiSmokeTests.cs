@@ -351,7 +351,7 @@ public sealed class UiSmokeTests : IDisposable
             Assert.True(import.HasDocument, import.Status);
             Assert.True(import.CanCreate);
             var modelMapping = Assert.Single(import.ModelMappings);
-            Assert.Equal("{型號}", modelMapping.Replacement);
+            Assert.Equal(import.TargetMachine!.Code, modelMapping.Replacement);
             Assert.Equal(assetsBeforeImportRead, Directory.EnumerateFiles(services.Paths.AssetsDir).Count());
             import.SelectedRow = import.Rows.First(r => r.Section.Title == "手動畫面二");
             var previewAsset = Assert.IsType<ScreenBlock>(Assert.Single(import.PreviewBlocks!.OfType<ScreenBlock>())).Asset;
@@ -363,7 +363,7 @@ public sealed class UiSmokeTests : IDisposable
             import.SelectedRow = modelRow;
             modelMapping.Replacement = "";
             Assert.Contains("待映射原型号", modelRow.Title + string.Join("", import.PreviewBlocks!.SelectMany(b => b.Texts())));
-            modelMapping.Replacement = "{型號}";
+            modelMapping.Replacement = import.TargetMachine!.Code;
             Assert.DoesNotContain("{型號}", modelRow.Title + string.Join("", import.PreviewBlocks!.SelectMany(b => b.Texts())));
             Assert.Contains(import.Findings, finding => finding.Contains("保留原文待核对", StringComparison.Ordinal));
             import.SelectedRow = import.Rows.First(r => r.Section.Title == "手動畫面二");

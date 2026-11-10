@@ -25,7 +25,7 @@
                         <DataTemplate x:DataType="data:ManualSummary">
                             <Grid ColumnDefinitions="*,Auto" Margin="2,4">
                                 <StackPanel Spacing="2">
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Classes="muted" FontSize="12">
                                         <Run Text="{Binding MachineCode}" />
                                         <Run Text="  ·  编号 " />
@@ -47,9 +47,7 @@
 
         <Border Grid.Column="1" Classes="panel" VerticalAlignment="Top" Padding="16">
             <StackPanel Spacing="8">
-                <TextBlock Classes="h2" Text="组装新手册" />
-                <TextBlock Classes="muted" TextWrapping="Wrap"
-                           Text="选择机型后带入六章内容，在同一工作台上传画面、清单并核对生成 Word。" />
+                <TextBlock Classes="h2" Text="新建手册" />
                 <TextBlock Text="机型" Margin="0,6,0,0" />
                 <ComboBox ItemsSource="{Binding Machines}" SelectedItem="{Binding NewMachine}" HorizontalAlignment="Stretch">
                     <ComboBox.ItemTemplate>
@@ -62,25 +60,23 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBlock Text="手册名称（可用变量，如 {型號}）" />
-                <Expander Header="使用其他章节模板">
+                <TextBlock Text="手册名称" />
+                <TextBox Text="{Binding NewTitle}" />
+                <TextBlock Text="手册编号（选填）" />
+                <TextBox Text="{Binding NewManualNo}" PlaceholderText="例如 SAA-103C-OM-001" />
+                <Button Content="创建手册" Command="{Binding CreateCommand}" Classes="accent" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" Margin="0,8,0,0" />
+                <Expander Header="更多选项">
                     <StackPanel Spacing="6">
                         <CheckBox Content="改用已保存的模板" IsChecked="{Binding UseCustomTemplate}"/>
                         <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding NewTemplate}" IsEnabled="{Binding UseCustomTemplate}">
                             <ComboBox.ItemTemplate><DataTemplate x:DataType="model:ManualTemplate"><TextBlock Text="{Binding Name}"/></DataTemplate></ComboBox.ItemTemplate>
                         </ComboBox>
+                        <Separator Margin="0,6" />
+                        <Button Content="参照旧手册创建…" Command="{Binding ReferenceImportCommand}" HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center" />
                     </StackPanel>
                 </Expander>
-                <TextBox Text="{Binding NewTitle}" />
-                <TextBlock Text="手册编号" />
-                <TextBox Text="{Binding NewManualNo}" PlaceholderText="例如 SAA-103C-OM-001" />
-                <Button Content="组装手册" Command="{Binding CreateCommand}" Classes="accent" HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Center" Margin="0,8,0,0" />
-                <Separator Margin="0,10" />
-                <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                           Text="想模仿某本旧手册？上传那一本，按节决定沿用模块库还是导入旧内容。" />
-                <Button Content="参照旧手册导入…" Command="{Binding ReferenceImportCommand}" HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Center" />
             </StackPanel>
         </Border>
     </Grid>

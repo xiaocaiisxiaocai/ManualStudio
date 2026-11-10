@@ -66,15 +66,16 @@ public sealed class IssueViewModel(Issue issue)
 }
 
 /// <summary>Editor for a chapter node: only its title and whether it is numbered.</summary>
-public sealed partial class ChapterEditorViewModel(ManualNode node) : ViewModelBase
+public sealed partial class ChapterEditorViewModel(ManualNode node, string? displayTitle = null) : ViewModelBase
 {
+    private readonly string _originalTitle = displayTitle ?? node.Title ?? "";
     public ManualNode Node { get; } = node;
 
     [ObservableProperty]
-    public partial string Title { get; set; } = node.Title ?? "";
+    public partial string Title { get; set; } = displayTitle ?? node.Title ?? "";
 
     [ObservableProperty]
     public partial bool Numbered { get; set; } = node.Numbered;
 
-    public bool IsDirty => Title != (Node.Title ?? "") || Numbered != Node.Numbered;
+    public bool IsDirty => Title != _originalTitle || Numbered != Node.Numbered;
 }

@@ -49,6 +49,8 @@ public abstract partial class BlockViewModel : ViewModelBase
         base.OnPropertyChanged(e);
         if (e.PropertyName is null || !ViewOnlyProperties.Contains(e.PropertyName))
             Owner.MarkDirty();
+        if (e.PropertyName == nameof(ConditionText))
+            Owner.RefreshDisplayBlocks();
     }
 
     [RelayCommand]

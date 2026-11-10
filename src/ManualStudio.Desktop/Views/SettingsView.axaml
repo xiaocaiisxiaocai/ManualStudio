@@ -52,31 +52,33 @@
                 </StackPanel>
             </Border>
 
-            <!-- ============ 公司变量 ============ -->
+            <!-- ============ 公司资料 ============ -->
             <Border Classes="panel">
                 <StackPanel Spacing="8">
-                    <TextBlock Classes="h2" Text="公司变量" />
+                    <TextBlock Classes="h2" Text="公司资料" />
                     <ItemsControl ItemsSource="{Binding GlobalVariables}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:VariableRowViewModel">
-                                <Grid ColumnDefinitions="160,*,220,Auto" Margin="0,0,0,4">
-                                    <TextBox Text="{Binding Key}" />
-                                    <TextBox Grid.Column="1" Text="{Binding Value}" Margin="0,0,6,0" />
-                                    <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="muted" FontSize="11"
-                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                               ToolTip.Tip="{Binding Hint}" />
-                                    <Button Grid.Column="3" Content="✕" Command="{Binding RemoveCommand}"
+                                <Grid ColumnDefinitions="160,*,Auto" Margin="0,0,0,4">
+                                    <Grid>
+                                        <TextBlock Text="{Binding Key}" IsVisible="{Binding !CanRemove}"
+                                                   VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBox Text="{Binding Key}" IsVisible="{Binding CanRemove}"
+                                                 PlaceholderText="资料名称" />
+                                    </Grid>
+                                    <TextBox Grid.Column="1" Text="{Binding Value}" ToolTip.Tip="{Binding Hint}" Margin="0,0,6,0" />
+                                    <Button Grid.Column="2" Content="✕" Command="{Binding RemoveCommand}"
                                             IsVisible="{Binding CanRemove}" Classes="small" Margin="6,0,0,0"
-                                            ToolTip.Tip="删除这个公司变量" />
+                                            ToolTip.Tip="删除这项自定义公司资料" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Content="＋ 自定义变量" Command="{Binding AddVariableCommand}" Classes="small"
+                    <Button Content="＋ 新增公司资料" Command="{Binding AddVariableCommand}" Classes="small"
                             HorizontalAlignment="Left" />
                     <TextBlock Classes="sechint"
-                               ToolTip.Tip="所有机型共用，如 {公司電話}。机型资料中同名变量优先。"
-                               Text="所有机型共用，如 {公司電話}；机型资料中同名变量优先。" />
+                               ToolTip.Tip="这里填写的资料供所有机型共用；如果某台机型填写了同名资料，以该机型的内容为准。"
+                               Text="填写后系统会自动用于手册；机型资料中的同名内容优先。" />
                 </StackPanel>
             </Border>
 

@@ -85,7 +85,7 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
         GlobalVariables.Clear();
         foreach (var key in VariableCatalog.OfSource(VariableSource.Global).Select(v => v.Key).Concat(values.Keys).Distinct())
         {
-            var hint = VariableCatalog.All.FirstOrDefault(v => v.Key == key)?.Description ?? "自定义变量";
+            var hint = VariableCatalog.All.FirstOrDefault(v => v.Key == key)?.Description ?? "自定义资料";
             var remove = BuiltinVariableKeys.Contains(key)
                 ? null
                 : new Action<VariableRowViewModel>(row => GlobalVariables.Remove(row));
@@ -144,7 +144,7 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
 
     [RelayCommand]
     private void AddVariable() =>
-        GlobalVariables.Add(new VariableRowViewModel("", "", "自定义变量，在内容中以 {名称} 引用",
+        GlobalVariables.Add(new VariableRowViewModel("", "", "填写资料名称和内容",
             row => GlobalVariables.Remove(row)));
 
     [RelayCommand]
@@ -344,19 +344,19 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
             .FirstOrDefault();
         if (missingValue is not null)
         {
-            Status = $"公司变量「{missingValue}」还没有值；请填写，或删除这一行。";
+            Status = $"公司资料「{missingValue}」还没有内容；请填写，或删除这一行。";
             return false;
         }
         var missingKey = rows.Where(r => r.Key.Length == 0 && r.Value.Length > 0).Select(r => r.Value).FirstOrDefault();
         if (missingKey is not null)
         {
-            Status = $"有一行公司变量只填了值「{missingKey}」，但没有名称；请补上名称或删除这一行。";
+            Status = $"有一行公司资料只填了内容「{missingKey}」，但没有名称；请补上名称或删除这一行。";
             return false;
         }
         var duplicate = rows.Where(r => r.Key.Length > 0).GroupBy(r => r.Key).FirstOrDefault(g => g.Count() > 1)?.Key;
         if (duplicate is not null)
         {
-            Status = $"公司变量「{duplicate}」重复了；请合并成一行后再保存。";
+            Status = $"公司资料「{duplicate}」重复了；请合并成一行后再保存。";
             return false;
         }
         var variables = rows.Where(r => r.Key.Length > 0).ToDictionary(r => r.Key, r => r.Value);

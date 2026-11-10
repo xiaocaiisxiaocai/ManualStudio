@@ -48,7 +48,7 @@
                 <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="4" Orientation="Horizontal" Spacing="16">
                     <CheckBox Content="简体转台湾繁体" IsChecked="{Binding ConvertToTaiwan}" IsEnabled="{Binding !IsBusy}" />
                     <CheckBox Content="检测型号／电源／气压" IsChecked="{Binding DetectVariables}" IsEnabled="{Binding !IsBusy}" />
-                    <CheckBox Content="用旧手册的值补齐机型空白变量" IsChecked="{Binding FillVariables}" />
+                    <CheckBox Content="用旧手册补齐空白设备参数" IsChecked="{Binding FillVariables}" />
                     <Button Content="读取" Command="{Binding ReadCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}" />
                 </StackPanel>
             </Grid>
@@ -58,7 +58,7 @@
                 <StackPanel Spacing="5">
                     <TextBlock Text="旧型号映射" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                               Text="填写 {型號} 表示使用目标机型代码，也可以直接填写具体型号。检测到多个旧型号时不会自动合并，请逐项确认。" />
+                               Text="填写对应的新型号。检测到多个旧型号时请逐项核对，系统不会将它们合并为一个型号。" />
                     <Grid ColumnDefinitions="220,24,*">
                         <TextBlock Text="旧型号" Classes="muted" FontSize="11" />
                         <TextBlock Grid.Column="2" Text="新型号" Classes="muted" FontSize="11" />

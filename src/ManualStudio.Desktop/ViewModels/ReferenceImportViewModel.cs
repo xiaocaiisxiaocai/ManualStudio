@@ -22,7 +22,7 @@ public sealed partial class ModelMappingRowViewModel : ViewModelBase
         Original = model.Original;
         Variable = model.Variable;
         Replacement = replacement;
-        Hint = $"输入 {{型號}} 或 {targetCode}";
+        Hint = $"例如 {targetCode}";
     }
 
     public string Original { get; }
@@ -37,7 +37,7 @@ public sealed partial class ModelMappingRowViewModel : ViewModelBase
             var replacement = Replacement.Trim();
             if (replacement.Length == 0)
                 return "尚未填写；只有未导入或改用模块库的内容可以留空。";
-            return IsValidTarget(replacement) ? "" : "只能填写完整目标型号或精确的 {型號}，不能包含其他变量或换行。";
+            return IsValidTarget(replacement) ? "" : "请填写完整设备型号，不要换行。";
         }
     }
 
@@ -144,7 +144,7 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
 
     [ObservableProperty] public partial string FilePath { get; set; } = "";
     [ObservableProperty] public partial Machine? TargetMachine { get; set; }
-    [ObservableProperty] public partial string ManualTitle { get; set; } = "{機型名稱} {型號} 操作說明書";
+    [ObservableProperty] public partial string ManualTitle { get; set; } = "";
     [ObservableProperty] public partial string ManualNo { get; set; } = "";
     [ObservableProperty] public partial bool ConvertToTaiwan { get; set; } = true;
     [ObservableProperty] public partial bool DetectVariables { get; set; } = true;
@@ -168,7 +168,13 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
     public bool CanCreate => HasDocument && !IsBusy && !_configurationStale && _readConfiguration?.Inputs == CurrentInputs();
 
     partial void OnFilePathChanged(string value) => ConfigurationChanged();
-    partial void OnTargetMachineChanged(Machine? value) => ConfigurationChanged();
+    partial void OnTargetMachineChanged(Machine? oldValue, Machine? newValue)
+    {
+        if (newValue is not null && (string.IsNullOrWhiteSpace(ManualTitle)
+            || oldValue is not null && ManualTitle == ManualTitles.Default(oldValue)))
+            ManualTitle = ManualTitles.Default(newValue);
+        ConfigurationChanged();
+    }
     partial void OnConvertToTaiwanChanged(bool value) => ConfigurationChanged();
     partial void OnDetectVariablesChanged(bool value) => ConfigurationChanged();
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanCreate));
@@ -350,7 +356,7 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
             ModelMappings.Clear();
             var singleModel = document.Models.Count == 1;
             foreach (var model in document.Models)
-                ModelMappings.Add(new ModelMappingRowViewModel(model, singleModel ? "{型號}" : "", targetCode, RefreshMappedContent));
+                ModelMappings.Add(new ModelMappingRowViewModel(model, singleModel ? targetCode : "", targetCode, RefreshMappedContent));
             HasModelMappings = ModelMappings.Count > 0;
             HasDocument = true;
             SelectedRow = Rows.FirstOrDefault(r => r.Section.HasContent);

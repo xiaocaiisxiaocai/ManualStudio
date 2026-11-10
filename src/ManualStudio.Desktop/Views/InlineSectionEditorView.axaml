@@ -54,7 +54,7 @@
                     </Border>
 
 
-                        <ItemsControl ItemsSource="{Binding Blocks}">
+                        <ItemsControl ItemsSource="{Binding DisplayBlocks}">
                             <ItemsControl.DataTemplates>
                                 <DataTemplate DataType="vm:ParagraphBlockViewModel" x:DataType="vm:ParagraphBlockViewModel">
                                     <Border Padding="0,2" Margin="0,0,0,4">

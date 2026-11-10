@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using ManualStudio.AI;
 using ManualStudio.Assembly;
 using ManualStudio.Core.Model;
+using ManualStudio.Core.Text;
 using ManualStudio.Data.Services;
 using ManualStudio.Desktop.Services;
 using ManualStudio.Export;
@@ -58,6 +59,9 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     private string? _checkedFingerprint;
     private bool _suppressSelection;
     private ManualNode? _inlineEditingNode;
+    private string _savedManualTitle;
+    private string? _sourceChapterTitle;
+    private string? _displayChapterTitle;
 
     /// <summary>Incremented for every editor switch, so an older switch that finishes late cannot win.</summary>
     private int _switchVersion;
@@ -69,7 +73,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         _manual = services.Manuals.Load(manualId) ?? throw new InvalidOperationException("手册已被删除。");
         _lineage = services.Machines.Lineage(_manual.MachineId);
         MachineLabel = $"{_lineage.Machine.Code}  {_lineage.Machine.Name}";
-        ManualTitle = _manual.Title;
+        _savedManualTitle = ManualTitles.Resolve(_manual, _lineage, services.Settings.GlobalVariables());
+        ManualTitle = _savedManualTitle;
         ManualNo = _manual.ManualNo;
         ManualVersion = _manual.Version;
         LibraryType = Labels.AllModuleTypes[0];
@@ -144,12 +149,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         _ => false,
     };
 
-    public bool HasUnsavedChanges => HasPendingEdits || ManualTitle != _manual.Title
+    public bool HasUnsavedChanges => HasPendingEdits || ManualTitle != _savedManualTitle
         || ManualNo != _manual.ManualNo || ManualVersion != _manual.Version;
 
     public void DiscardPending()
     {
-        ManualTitle = _manual.Title;
+        ManualTitle = _savedManualTitle;
         ManualNo = _manual.ManualNo;
         ManualVersion = _manual.Version;
         LoadEditor(SelectedNode);
@@ -185,7 +190,10 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         var collapsed = Roots.SelectMany(r => r.SelfAndDescendants()).Where(n => !n.IsExpanded).Select(n => n.Node).ToHashSet();
         select ??= SelectedNode?.Node;
 
+        var titleUnchanged = ManualTitle == _savedManualTitle;
         var render = _services.Manuals.Render(_manual);
+        _savedManualTitle = render.Manual.Title;
+        if (titleUnchanged) ManualTitle = _savedManualTitle;
         RenderedTitle = render.Manual.Title;
         _inlineEditingNode = null;
         if (_checkedFingerprint != SixChapterConflictChecks.Fingerprint(render.Manual)) _aiFindings = [];
@@ -471,7 +479,9 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         }
         if (target.IsChapter)
         {
-            Editor = new ChapterEditorViewModel(target.Node);
+            _sourceChapterTitle = target.Node.Title;
+            _displayChapterTitle = PreviewSection?.Title ?? target.Node.Title;
+            Editor = new ChapterEditorViewModel(target.Node, _displayChapterTitle);
             return;
         }
         if (_services.Manuals.LoadNodeContent(target.Node) is not { } content)
@@ -494,32 +504,38 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 ? "本机型模块，保存后直接更新。"
                 : $"本机型覆盖版本（来自模块库 v{module.BaseVersion}），保存后直接更新。";
         }
-        Editor = new ModuleEditorViewModel(_services, module.Type, content.Title, content.Blocks.Select(b => b.Clone()), content.Condition, info, _lineage, module.Key);
+        var values = ManualRenderer.BuildVariables(_manual, _lineage,
+            new RenderOptions { GlobalVariables = _services.Settings.GlobalVariables() });
+        values[VariableCatalog.ManualTitle] = _savedManualTitle;
+        Editor = new ModuleEditorViewModel(_services, module.Type, content.Title, content.Blocks.Select(b => b.Clone()),
+            content.Condition, info, _lineage, module.Key, values);
     }
 
     /// <summary>Writes the open editor to the database without rebuilding. Returns true when something was saved.</summary>
     private bool PersistEditor()
     {
-        var metadataChanged = ManualTitle != _manual.Title || ManualNo != _manual.ManualNo || ManualVersion != _manual.Version;
+        var metadataChanged = ManualTitle != _savedManualTitle || ManualNo != _manual.ManualNo || ManualVersion != _manual.Version;
         if (metadataChanged)
         {
             if (string.IsNullOrWhiteSpace(ManualTitle)) throw new InvalidOperationException("手册名称不能为空。");
-            _manual.Title = ManualTitle.Trim();
+            if (ManualTitle != _savedManualTitle) _manual.Title = ManualTitle.Trim();
             _manual.ManualNo = ManualNo.Trim();
             _manual.Version = ManualVersion.Trim();
             _services.Manuals.SaveStructure(_manual);
+            _savedManualTitle = ManualTitles.Resolve(_manual, _lineage, _services.Settings.GlobalVariables());
+            ManualTitle = _savedManualTitle;
         }
         switch (Editor)
         {
             case ChapterEditorViewModel chapter when chapter.IsDirty:
                 _aiFindings = [];
-                chapter.Node.Title = chapter.Title.Trim();
+                chapter.Node.Title = chapter.Title == _displayChapterTitle ? _sourceChapterTitle : chapter.Title.Trim();
                 chapter.Node.Numbered = chapter.Numbered;
                 _services.Manuals.SaveStructure(_manual);
                 return true;
             case ModuleEditorViewModel module when module.IsDirty && _editorNode is not null:
                 _aiFindings = [];
-                _services.Manuals.SaveNodeContent(_manual, _editorNode, module.Title.Trim(), module.BuildBlocks(), module.BuildCondition(), _services.Author);
+                _services.Manuals.SaveNodeContent(_manual, _editorNode, module.BuildTitle(), module.BuildBlocks(), module.BuildCondition(), _services.Author);
                 module.IsDirty = false;
                 return true;
             default:
@@ -786,7 +802,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     {
         if (!await EnsureEditorSavedAsync("保存手册信息前，要保存编辑区中未保存的修改吗？"))
             return;
-        _manual.Title = ManualTitle.Trim();
+        if (ManualTitle != _savedManualTitle) _manual.Title = ManualTitle.Trim();
         _manual.ManualNo = ManualNo.Trim();
         _manual.Version = ManualVersion.Trim();
         if (await TryAsync(() => _services.Manuals.SaveStructure(_manual)))

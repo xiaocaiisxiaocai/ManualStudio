@@ -3,7 +3,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ManualStudio.AI;
 using ManualStudio.Core.Content;
+using ManualStudio.Core.Json;
 using ManualStudio.Core.Model;
+using ManualStudio.Core.Text;
 using ManualStudio.Data.Services;
 using ManualStudio.Desktop.Services;
 using ManualStudio.Language;
@@ -14,20 +16,38 @@ namespace ManualStudio.Desktop.ViewModels;
 public sealed partial class ModuleEditorViewModel : ViewModelBase
 {
     private bool _loading = true;
+    private readonly Dictionary<Guid, (Block Source, Block Display, string Snapshot)> _displaySources = [];
+    private readonly string _sourceTitle;
+    private readonly string _displayTitle;
 
     public ModuleEditorViewModel(AppServices services, ModuleType type, string title, IEnumerable<Block> blocks, Condition? condition,
-        string sourceInfo, MachineLineage? lineage = null, string? moduleKey = null)
+        string sourceInfo, MachineLineage? lineage = null, string? moduleKey = null,
+        IReadOnlyDictionary<string, string>? displayValues = null)
     {
         Services = services;
         ModuleKey = moduleKey;
         Lineage = lineage;
         Type = type;
-        Title = title;
+        string Show(string text) => displayValues is null ? text : InlineText.Resolve(text, key => displayValues.GetValueOrDefault(key));
+        _sourceTitle = title;
+        _displayTitle = Show(title);
+        Title = _displayTitle;
         ConditionText = condition?.ToString() ?? "";
         SourceInfo = sourceInfo;
         foreach (var block in blocks)
-            Blocks.Add(BlockViewModel.From(this, block));
+        {
+            var shown = block.Clone();
+            shown.MapTexts(Show);
+            var editor = BlockViewModel.From(this, shown);
+            Blocks.Add(editor);
+            if (displayValues is not null)
+            {
+                var display = editor.ToBlock();
+                _displaySources[editor.Id] = (block.Clone(), display, ManualJson.Serialize(display));
+            }
+        }
         _loading = false;
+        Blocks.CollectionChanged += (_, _) => RefreshDisplayBlocks();
     }
 
     public AppServices Services { get; }
@@ -44,6 +64,9 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     public string TypeLabel => Labels.Of(Type);
     public string SourceInfo { get; }
     public ObservableCollection<BlockViewModel> Blocks { get; } = [];
+    public IEnumerable<BlockViewModel> DisplayBlocks => Blocks.Where(block => Lineage is null
+        || Condition.Allows(Condition.Parse(block.ConditionText), Lineage.Features));
+    internal void RefreshDisplayBlocks() => OnPropertyChanged(nameof(DisplayBlocks));
 
     [ObservableProperty]
     public partial string Title { get; set; }
@@ -76,7 +99,37 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
             IsDirty = true;
     }
 
-    public List<Block> BuildBlocks() => Blocks.Select(b => b.ToBlock()).ToList();
+    public string BuildTitle() => Title == _displayTitle ? _sourceTitle : Title.Trim();
+
+    public List<Block> BuildBlocks() => Blocks.Select(editor =>
+    {
+        var block = editor.ToBlock();
+        if (!_displaySources.TryGetValue(editor.Id, out var original)) return block;
+        if (ManualJson.Serialize(block) == original.Snapshot) return original.Source.Clone();
+        if (block is TableBlock edited && original.Source is TableBlock source && original.Display is TableBlock display)
+            RestoreUnchangedCells(source, display, edited);
+        return block;
+    }).ToList();
+
+    private static void RestoreUnchangedCells(TableBlock source, TableBlock display, TableBlock edited)
+    {
+        for (var column = 0; column < Math.Min(edited.Header.Count, display.Header.Count); column++)
+            if (column < source.Header.Count && edited.Header[column] == display.Header[column])
+                edited.Header[column] = source.Header[column];
+        // A unique, literal first-column label anchors a row even after rows are inserted or reordered.
+        var anchors = display.Rows.Select((row, index) => (row, index))
+            .Where(item => item.row.Count > 0 && item.index < source.Rows.Count && source.Rows[item.index].Count > 0
+                && source.Rows[item.index][0] == item.row[0] && !InlineText.FindVariables(item.row[0]).Any())
+            .GroupBy(item => item.row[0]).Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().index);
+        foreach (var row in edited.Rows)
+        {
+            if (row.Count == 0 || !anchors.TryGetValue(row[0], out var index)) continue;
+            for (var column = 1; column < Math.Min(row.Count, display.Rows[index].Count); column++)
+                if (column < source.Rows[index].Count && row[column] == display.Rows[index][column])
+                    row[column] = source.Rows[index][column];
+        }
+    }
 
     public Condition? BuildCondition() => Condition.Parse(ConditionText);
 

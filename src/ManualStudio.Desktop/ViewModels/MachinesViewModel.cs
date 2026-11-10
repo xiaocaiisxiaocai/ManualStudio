@@ -343,7 +343,7 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
     private void AddVariable()
     {
         VariableRowViewModel? row = null;
-        row = new VariableRowViewModel("", "", "自定义变量，在内容中以 {名称} 引用", r => Variables.Remove(r));
+        row = new VariableRowViewModel("", "", "填写参数名称和内容", r => Variables.Remove(r));
         Variables.Add(row);
     }
 
@@ -375,15 +375,15 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
         var orphan = rows.Where(r => r.Key.Length == 0 && r.Value.Length > 0).Select(r => r.Value).FirstOrDefault();
         if (orphan is not null)
         {
-            await services.Dialogs.ShowMessageAsync("变量缺少名称",
-                $"有一行变量只填了值「{orphan}」，但没有名称；请补上名称或删除这一行。");
+            await services.Dialogs.ShowMessageAsync("设备参数缺少名称",
+                $"有一行设备参数只填了内容「{orphan}」，但没有名称；请补上名称或删除这一行。");
             return false;
         }
         var duplicate = rows.Where(r => r.Key.Length > 0).GroupBy(r => r.Key).FirstOrDefault(g => g.Count() > 1)?.Key;
         if (duplicate is not null)
         {
-            await services.Dialogs.ShowMessageAsync("变量名称重复",
-                $"变量「{duplicate}」重复了；请合并成一行后再保存。");
+            await services.Dialogs.ShowMessageAsync("设备参数名称重复",
+                $"设备参数「{duplicate}」重复了；请合并成一行后再保存。");
             return false;
         }
         var machine = new Machine

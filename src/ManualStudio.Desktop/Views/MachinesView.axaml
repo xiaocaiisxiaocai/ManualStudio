@@ -5,11 +5,11 @@
              x:Class="ManualStudio.Desktop.Views.MachinesView"
              x:DataType="vm:MachinesViewModel">
 
-    <Grid ColumnDefinitions="300,*" Margin="20">
+    <Grid ColumnDefinitions="220,*" Margin="20">
         <DockPanel Margin="0,0,20,0">
             <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,10">
                 <TextBlock Classes="h1" Text="机型" />
-                <TextBlock Classes="muted" TextWrapping="Wrap" Text="机型资料决定手册内容：变量会代入文字，功能选项决定带哪些模块。" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="填写机型资料后，系统会自动用于手册；功能选项决定适用的内容。" />
             </StackPanel>
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Classes="toolbar" Margin="0,8,0,0">
                 <Button Content="新建" Command="{Binding NewCommand}" />
@@ -28,9 +28,9 @@
             </ListBox>
         </DockPanel>
 
-        <ScrollViewer Grid.Column="1" IsVisible="{Binding HasEditor}">
-            <StackPanel Spacing="8" MaxWidth="820" HorizontalAlignment="Left">
-                <Grid ColumnDefinitions="Auto,200,Auto,*" RowDefinitions="Auto,Auto,Auto">
+        <ScrollViewer Grid.Column="1" IsVisible="{Binding HasEditor}" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8" MaxWidth="820" HorizontalAlignment="Stretch">
+                <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto">
                     <Grid.Styles>
                         <Style Selector="TextBlock">
                             <Setter Property="VerticalAlignment" Value="Center" />
@@ -45,38 +45,41 @@
                     <TextBlock Grid.Column="2" Text="机型名称" />
                     <TextBox Grid.Column="3" Text="{Binding Name}" />
                     <TextBlock Grid.Row="1" Text="产品系列" />
-                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
-                        <ComboBox ItemsSource="{Binding SeriesChoices}" SelectedItem="{Binding SelectedSeries}" Width="150" Margin="0,0,4,8" />
-                        <Button Content="＋" Command="{Binding AddSeriesCommand}" Classes="small" Margin="0,0,0,8" ToolTip.Tip="新增系列" />
-                    </StackPanel>
+                    <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
+                        <ComboBox ItemsSource="{Binding SeriesChoices}" SelectedItem="{Binding SelectedSeries}" Margin="0,0,4,8" />
+                        <Button Grid.Column="1" Content="＋" Command="{Binding AddSeriesCommand}" Classes="small" Margin="0,0,8,8" ToolTip.Tip="新增系列" />
+                    </Grid>
                     <TextBlock Grid.Row="1" Grid.Column="2" Text="基础机型" />
                     <ComboBox Grid.Row="1" Grid.Column="3" ItemsSource="{Binding BaseChoices}" SelectedItem="{Binding SelectedBase}"
                               HorizontalAlignment="Stretch" />
                 </Grid>
 
-                <TextBlock Classes="h2" Text="变量" />
+                <TextBlock Classes="h2" Text="设备参数" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                           Text="在模块文字中写 {電源} 等占位符，导出时自动代入。没填的会继承基础机型，仍没有则在完整性检查中提示。" />
+                           Text="请填写这台设备的规格与名称。留空时会沿用基础机型资料；仍未填写的项目会在生成手册前提醒。" />
                 <ItemsControl ItemsSource="{Binding Variables}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:VariableRowViewModel">
-                            <Grid ColumnDefinitions="140,300,*,Auto" Margin="0,0,0,4">
-                                <TextBox Text="{Binding Key}" Margin="0,0,6,0" />
-                                <TextBox Grid.Column="1" Text="{Binding Value}" PlaceholderText="{Binding Hint}" Margin="0,0,6,0" />
-                                <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="muted" FontSize="11" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" />
-                                <Button Grid.Column="3" Content="✕" Command="{Binding RemoveCommand}"
+                            <Grid ColumnDefinitions="120,*,Auto" Margin="0,0,0,4">
+                                <Grid Margin="0,0,6,0">
+                                    <TextBlock Text="{Binding Key}" IsVisible="{Binding !CanRemove}"
+                                               VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBox Text="{Binding Key}" IsVisible="{Binding CanRemove}"
+                                             PlaceholderText="参数名称" />
+                                </Grid>
+                                <TextBox Grid.Column="1" Text="{Binding Value}" PlaceholderText="{Binding Hint}" ToolTip.Tip="{Binding Hint}" Margin="0,0,6,0" />
+                                <Button Grid.Column="2" Content="✕" Command="{Binding RemoveCommand}"
                                         IsVisible="{Binding CanRemove}" Classes="small" Margin="6,0,0,0"
-                                        ToolTip.Tip="删除这个自定义变量" />
+                                        ToolTip.Tip="删除这个自定义设备参数" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Button Content="＋ 自定义变量" Command="{Binding AddVariableCommand}" Classes="small" HorizontalAlignment="Left" />
+                <Button Content="＋ 新增设备参数" Command="{Binding AddVariableCommand}" Classes="small" HorizontalAlignment="Left" />
 
                 <TextBlock Classes="h2" Text="功能选项" Margin="0,8,0,0" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                           Text="用空格分隔，如：Robot 讀碼 匯川伺服。模块的「条件」据此判断是否带入（例如台达伺服异警只在有「台達伺服」时出现）。" />
+                           Text="请用空格分隔，如：Robot 讀碼 匯川伺服。系统会根据这些选项自动加入相应的手册内容。" />
                 <TextBox Text="{Binding FeaturesText}" />
                 <TextBlock Classes="muted" FontSize="11" Text="{Binding KnownFeatures}" TextWrapping="Wrap" />
 

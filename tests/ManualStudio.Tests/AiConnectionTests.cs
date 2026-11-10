@@ -50,7 +50,7 @@ public sealed class AiConnectionUiTests
                 settings.AiModel = "unsaved-new-model";
                 settings.GlobalVariables.Add(new VariableRowViewModel("未填写", "", "test"));
                 await settings.TestAiCommand.ExecuteAsync(null);
-                Assert.Contains("还没有值", settings.Status);
+                Assert.Contains("还没有内容", settings.Status);
                 Assert.StartsWith("未执行连接测试", settings.AiStatus);
                 Assert.Equal(2, client.Requests.Count);
                 Assert.Equal("deepseek-flash", services.Ai.Options().Model);

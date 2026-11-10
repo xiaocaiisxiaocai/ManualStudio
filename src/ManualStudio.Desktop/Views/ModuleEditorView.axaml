@@ -60,7 +60,7 @@
             <TextBlock Text="{Binding AiStatus}" Foreground="#7C3AED" FontSize="12" TextWrapping="Wrap"
                        IsVisible="{Binding AiStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <TextBlock FontSize="11" Classes="muted" TextWrapping="Wrap"
-                       Text="文字中可用 {變數} 引用机型参数（如 {型號}、{電源}），**粗体**；需要人工确认的地方写【待確認】，导出前会被检查出来。" />
+                       Text="直接填写正文；需要核对的内容保留【待確認】，生成正式手册前会提醒检查。" />
         </StackPanel>
 
         <ScrollViewer>

@@ -38,11 +38,18 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     public IReadOnlyList<ManualSummary> List()
     {
         using var db = factory.Create();
+        var machines = db.Machines.AsNoTracking().Include(machine => machine.Series).ToDictionary(machine => machine.Id);
+        var globals = settings.GlobalVariables();
         return db.Manuals.AsNoTracking()
-            .Include(m => m.Machine)
             .OrderByDescending(m => m.UpdatedAt)
-            .Select(m => new ManualSummary(m.Id, m.Title, m.ManualNo, m.Version, m.Machine!.Code, m.Machine.Name, m.UpdatedAt))
-            .ToList();
+            .ToList()
+            .Select(manual =>
+            {
+                var machine = machines[manual.MachineId];
+                var lineage = MachineLineage.Build(machine, id => machines.GetValueOrDefault(id));
+                return new ManualSummary(manual.Id, ManualTitles.Resolve(manual, lineage, globals), manual.ManualNo,
+                    manual.Version, machine.Code, machine.Name, manual.UpdatedAt);
+            }).ToList();
     }
 
     public IReadOnlyList<ManualTemplate> Templates()

@@ -17,12 +17,19 @@ public sealed partial class ManualListViewModel(AppServices services, MainViewMo
     [ObservableProperty] public partial ManualSummary? SelectedManual { get; set; }
     [ObservableProperty] public partial Machine? NewMachine { get; set; }
     [ObservableProperty] public partial ManualTemplate? NewTemplate { get; set; }
-    [ObservableProperty] public partial string NewTitle { get; set; } = "{機型名稱} {型號} 操作說明書";
+    [ObservableProperty] public partial string NewTitle { get; set; } = "";
     [ObservableProperty] public partial string NewManualNo { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
     [ObservableProperty] public partial bool UseCustomTemplate { get; set; }
 
     public bool IsEmpty => Manuals.Count == 0;
+
+    partial void OnNewMachineChanged(Machine? oldValue, Machine? newValue)
+    {
+        if (newValue is not null && (string.IsNullOrWhiteSpace(NewTitle)
+            || oldValue is not null && NewTitle == ManualTitles.Default(oldValue)))
+            NewTitle = ManualTitles.Default(newValue);
+    }
 
     public void Activate()
     {
@@ -55,6 +62,8 @@ public sealed partial class ManualListViewModel(AppServices services, MainViewMo
             Status = "请选择机型。";
             return;
         }
+        if (string.IsNullOrWhiteSpace(NewTitle))
+            NewTitle = ManualTitles.Default(NewMachine);
         try
         {
             int manualId;
