@@ -95,6 +95,28 @@ public class TranslationUnitTests
         Assert.Empty(provider.Calls);
     }
 
+    private sealed class PartlyFailingProvider : ITranslationProvider
+    {
+        public string Name => "Fake";
+
+        public Task<IReadOnlyList<string>> TranslateAsync(IReadOnlyList<string> html, string sourceLanguage, string targetLanguage,
+            CancellationToken cancellationToken = default) =>
+            throw new PartialTranslationException("1 / 3 句翻译失败", html.Select((h, i) => i == 1 ? null : $"[{targetLanguage}] {h}").ToList(), null);
+    }
+
+    [Fact]
+    public async Task A_partial_failure_keeps_the_sentences_that_came_back_and_still_reports_the_failure()
+    {
+        var memory = new MemoryTm();
+
+        await Assert.ThrowsAsync<PartialTranslationException>(() => new BatchTranslator(new PartlyFailingProvider(), memory, [])
+            .TranslateMissingAsync(["第一句", "第二句", "第三句"], ["en"], TranslationRoute.Direct));
+
+        Assert.Equal(("[en] 第一句", TranslationStatus.Draft), (memory.Get("第一句", "en")!.Text, memory.Get("第一句", "en")!.Status));
+        Assert.Null(memory.Get("第二句", "en"));
+        Assert.Equal("[en] 第三句", memory.Get("第三句", "en")!.Text);
+    }
+
     private sealed class DictionaryLookup(string language, Dictionary<string, TranslationHit> hits) : ITranslationLookup
     {
         public string Language => language;

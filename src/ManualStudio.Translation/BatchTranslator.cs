@@ -13,6 +13,17 @@ public interface ITranslationProvider
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Some texts of one <see cref="ITranslationProvider.TranslateAsync"/> call failed. <see cref="Results"/> follows the
+/// input order, with null for every text that has no usable translation, so a caller that can keep partial work (the
+/// translation memory) does, while a caller that needs all of it (a whole Word document) simply fails.
+/// </summary>
+public sealed class PartialTranslationException(string message, IReadOnlyList<string?> results, Exception? inner)
+    : InvalidOperationException(message, inner)
+{
+    public IReadOnlyList<string?> Results { get; } = results;
+}
+
 /// <summary>Read and write access to the translation memory.</summary>
 public interface ITranslationMemory
 {
@@ -75,18 +86,25 @@ public sealed class BatchTranslator(ITranslationProvider provider, ITranslationM
 
             foreach (var chunk in Chunks(pending.Select(p => (p.Source, Html: HtmlProtection.ToHtml(p.Input!, protectedTerms))).ToList()))
             {
-                var results = await provider.TranslateAsync(chunk.Select(c => c.Html).ToList(),
-                    viaEnglish ? ManualLanguages.English : ManualLanguages.Source, language, cancellationToken);
+                var origin = viaEnglish ? $"{provider.Name}（經英文）" : provider.Name;
+                IReadOnlyList<string> results;
+                try
+                {
+                    results = await provider.TranslateAsync(chunk.Select(c => c.Html).ToList(),
+                        viaEnglish ? ManualLanguages.English : ManualLanguages.Source, language, cancellationToken);
+                }
+                catch (PartialTranslationException partial) when (partial.Results.Count == chunk.Count)
+                {
+                    // Keep what did come back: those sentences are not sent again on the next run, and the failed ones
+                    // stay missing, so the job still reports them. The caller still sees the failure.
+                    var kept = Write(chunk, partial.Results, language, origin);
+                    AppLog.For("Translation").LogWarning("机器翻译部分失败（{Language}）：本批保存 {Kept}/{Total} 句", language,
+                        kept, chunk.Count);
+                    throw;
+                }
                 if (results.Count != chunk.Count)
                     throw new InvalidOperationException($"{provider.Name} 返回了 {results.Count} 条译文，应为 {chunk.Count} 条。");
-                var origin = viaEnglish ? $"{provider.Name}（經英文）" : provider.Name;
-                var writes = chunk.Select((item, i) => (item.Source, Language: language,
-                    Text: HtmlProtection.FromHtml(results[i]), Status: TranslationStatus.Draft, Origin: origin)).ToList();
-                if (memory is IBatchTranslationMemory batch)
-                    batch.PutMany(writes);
-                else
-                    foreach (var write in writes)
-                        memory.Put(write.Source, write.Language, write.Text, write.Status, write.Origin);
+                Write(chunk, results, language, origin);
                 characters += chunk.Sum(c => c.Html.Length);
                 done += chunk.Count;
                 progress?.Report(new TranslationProgress(language, done, pending.Count));
@@ -97,6 +115,24 @@ public sealed class BatchTranslator(ITranslationProvider provider, ITranslationM
         AppLog.For("Translation").LogInformation("机器翻译完成（{Provider}，{Route}）：{Counts}，共 {Characters} 字符", provider.Name, route,
             string.Join("，", translated.Select(t => $"{t.Key} {t.Value} 句")), characters);
         return new BatchResult(translated, characters);
+    }
+
+    /// <summary>Stores the chunk's translations as drafts, skipping null (failed) and blank answers; returns how many were stored.</summary>
+    private int Write(List<(string Source, string Html)> chunk, IReadOnlyList<string?> results, string language, string origin)
+    {
+        var writes = chunk.Select((item, i) => (item.Source, Text: results[i]))
+            .Where(w => !string.IsNullOrWhiteSpace(w.Text))
+            .Select(w => (w.Source, Language: language, Text: HtmlProtection.FromHtml(w.Text!), Status: TranslationStatus.Draft,
+                Origin: origin))
+            .ToList();
+        if (writes.Count == 0)
+            return 0;
+        if (memory is IBatchTranslationMemory batch)
+            batch.PutMany(writes);
+        else
+            foreach (var write in writes)
+                memory.Put(write.Source, write.Language, write.Text, write.Status, write.Origin);
+        return writes.Count;
     }
 
     private static IEnumerable<List<(string Source, string Html)>> Chunks(List<(string Source, string Html)> items)

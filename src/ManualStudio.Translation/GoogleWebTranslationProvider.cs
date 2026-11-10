@@ -34,6 +34,25 @@ public sealed class GoogleWebOptions
 
     public string Endpoint { get; init; } = DefaultEndpoint;
 
+    /// <summary>
+    /// The batch route: the same host with the sentence route's last segment <c>single</c> replaced by <c>t</c>. That
+    /// route takes many <c>q</c> fields in one form POST and answers one string per field, in order, so a manual costs
+    /// a handful of requests instead of one per sentence. Measured 2026-11-06: 300 sentences in one request (34 KB
+    /// form, 0.9 s), and it answered 200 while the sentence route was being redirected to the CAPTCHA page for the same
+    /// exit IP. Null when the configured endpoint is not the standard sentence route (a gateway or mirror that only
+    /// implements it), in which case every sentence is asked for on its own.
+    /// </summary>
+    public string? BatchEndpoint => BatchEndpointOf(Endpoint);
+
+    /// <summary>Batch route for <paramref name="endpoint"/>, or null when it is not the standard sentence route.</summary>
+    public static string? BatchEndpointOf(string endpoint)
+    {
+        const string sentenceRoute = "/single";
+        return endpoint.EndsWith(sentenceRoute, StringComparison.OrdinalIgnoreCase)
+            ? endpoint[..^sentenceRoute.Length] + "/t"
+            : null;
+    }
+
     /// <summary>Overall request timeout. A proxy that accepts the connection but never answers must not hang a batch.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
 
@@ -66,14 +85,35 @@ public sealed class GoogleWebOptions
 /// with checked ASCII tokens before sending. Every result is stored as a draft and
 /// goes through the usual term check on render, so an inconsistent term still shows up as a <c>translation.term</c> issue.
 ///
-/// One request carries one sentence: a sentence may come back as several segments when protected spans split it, and
-/// segment boundaries do not line up with line breaks, so batching several sentences into one request cannot be
-/// re-split reliably. Requests run in parallel instead.
+/// Requests are batched: up to <see cref="MaxBatchSentences"/> sentences travel as repeated <c>q</c> fields in one
+/// form POST to <c>translate_a/t</c>, which answers one string per field in order. This replaced one GET per sentence
+/// for three reasons: a manual then costs a couple of dozen requests instead of several hundred (the 429 window is per
+/// IP and per route), the whole route survives when Google starts redirecting the sentence route to its CAPTCHA page,
+/// and a hundred sentences at once still comes back in about a second. A paragraph too long for a GET URL still fits a
+/// form field, so it travels as a field of its own; only a text beyond that budget keeps the sentence route, where it is
+/// split until every piece fits.
 /// </summary>
 public sealed partial class GoogleWebTranslationProvider : ITranslationProvider, IDisposable
 {
     /// <summary>Beyond this the GET URL gets close to what Google accepts; the text is split at tag boundaries instead.</summary>
     private const int MaxQueryLength = 6000;
+
+    /// <summary>
+    /// Sentences per batch request. Measured: 300 fields in one request still answered 200 in under a second, but a
+    /// smaller batch keeps a single failure from discarding a whole manual's worth of translation and matches what
+    /// <c>BatchTranslator</c> already sends per request.
+    /// </summary>
+    private const int MaxBatchSentences = 100;
+
+    /// <summary>Escaped form body budget per batch request; the measured 34 KB request was far from any limit.</summary>
+    private const int MaxBatchBodyCharacters = 24_000;
+
+    /// <summary>
+    /// A paragraph too long for a GET URL still fits a form field: measured 2026-11-06 with a 4800-character Chinese
+    /// paragraph (a 39 KB form body) answered in under a second. Up to this escaped length it travels as a batch field
+    /// of its own, so nothing depends on the sentence route that Google was intercepting.
+    /// </summary>
+    private const int MaxBatchFieldCharacters = 45_000;
 
     /// <summary>
     /// A 429 from this endpoint is a rate window rather than a per-request fault: the same request that answers 429
@@ -84,9 +124,9 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
     private const int MaxAttempts = 6;
 
     /// <summary>
-    /// Minimum spacing between requests, so a batch of a few hundred sentences stays under the endpoint's rate window.
-    /// Measured: bursts pass, but several hundred requests in a row from one IP start returning 429. At 250 ms a
-    /// 300-sentence manual takes about 75 seconds, which is the right trade for a batch job.
+    /// Minimum spacing between requests. Batches already cut a manual down to a couple of dozen requests, so this mostly
+    /// protects a list of long paragraphs that fall back to the sentence route: several hundred requests in a row from
+    /// one IP start returning 429.
     /// </summary>
     private const int MinRequestGapMs = 250;
 
@@ -159,30 +199,115 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
         var results = new string[html.Count];
         var failures = new List<(int Index, Exception Error)>();
         var lockObj = new object();
+        var pending = new List<Prepared>();
 
-        var tasks = Enumerable.Range(0, html.Count).Select(async index =>
+        // Texts that need no request are answered here: blank text stays as it is, and text without a letter (digits,
+        // punctuation, protected tokens only) would only come back reshaped.
+        for (var index = 0; index < html.Count; index++)
+        {
+            var text = html[index];
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                results[index] = text;
+                continue;
+            }
+            var (tokenized, keep) = Tokenize(text);
+            if (!NeedsTranslation(tokenized))
+            {
+                results[index] = text;
+                continue;
+            }
+            pending.Add(new Prepared(index, tokenized, keep));
+        }
+
+        void RecordFailure(int index, Exception error)
+        {
+            lock (lockObj)
+                failures.Add((index, error));
+        }
+
+        // Only a caller cancellation may escape; a request timeout is a failure of what it carried, so it is reported
+        // with the others instead of surfacing as TaskCanceledException (which the UI does not expect).
+        async Task RunSingleAsync(Prepared item)
         {
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                results[index] = await TranslateOneAsync(html[index], sourceLanguage, targetLanguage, cancellationToken);
+                results[item.Index] = await TranslateOneAsync(html[item.Index], sourceLanguage, targetLanguage, cancellationToken);
             }
-            // Only a caller cancellation may escape; a request timeout is a failure of this sentence, so it is reported
-            // with the others instead of surfacing as TaskCanceledException (which the UI does not expect).
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                lock (lockObj)
-                    failures.Add((index, ex));
+                RecordFailure(item.Index, ex);
             }
             finally
             {
                 _gate.Release();
             }
-        }).ToList();
+        }
+
+        async Task RunBatchAsync(List<Prepared> batch)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                var translated = await RequestBatchAsync(batch, sourceLanguage, targetLanguage, cancellationToken);
+                for (var i = 0; i < batch.Count; i++)
+                {
+                    // A lost protection token or an empty answer is a fault of that one sentence; the rest of the batch
+                    // stays usable. Every sentence sent needed translation, so an empty answer (ParseBatch keeps a JSON
+                    // null as "" only to preserve the order) must not be stored as its translation.
+                    try
+                    {
+                        if (string.IsNullOrWhiteSpace(translated[i]))
+                            throw new InvalidOperationException("Google 没有返回这一句的译文。");
+                        results[batch[i].Index] = Detokenize(translated[i], batch[i].Keep);
+                    }
+                    catch (Exception ex)
+                    {
+                        RecordFailure(batch[i].Index, ex);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                foreach (var item in batch)
+                    RecordFailure(item.Index, ex);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        var tasks = new List<Task>();
+        if (_options.BatchEndpoint is null)
+        {
+            // A mirror or gateway that only implements the sentence route: one request per sentence, as before.
+            foreach (var item in pending)
+                tasks.Add(RunSingleAsync(item));
+        }
+        else
+        {
+            var batched = new List<Prepared>();
+            var singles = new List<Prepared>();
+            foreach (var item in pending)
+                (FitsOneRequest(item.Text, sourceLanguage, targetLanguage) || FitsOneField(item.Text)
+                    ? batched
+                    : singles).Add(item);
+
+            foreach (var batch in PlanBatches(batched))
+                tasks.Add(RunBatchAsync(batch));
+            foreach (var item in singles)
+                tasks.Add(RunSingleAsync(item));
+        }
         await Task.WhenAll(tasks);
 
         if (failures.Count > 0)
@@ -194,15 +319,84 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
             var reason = first is OperationCanceledException
                 ? $"请求超时（{_options.Timeout.TotalSeconds:0} 秒内没有完成），请检查代理是否可用"
                 : first.Message;
-            throw new InvalidOperationException(
+            // The sentences that did come back travel with the error, so a translation memory can keep them; a failed
+            // sentence stays null there.
+            var partial = results.Select((text, index) => failures.Any(f => f.Index == index) ? null : text).ToList();
+            throw new PartialTranslationException(
                 $"{failures.Count} / {html.Count} 句翻译失败：{reason}"
-                + (sample.Length > 0 ? $"\n失败的句子：{sample}" : ""), first);
+                + (sample.Length > 0 ? $"\n失败的句子：{sample}" : ""), partial, first);
         }
 
-        Log.LogInformation("网页通道翻译：{From}→{To}，{Count} 句 {Characters} 字符，{Ms} ms",
-            sourceLanguage, targetLanguage, html.Count, html.Sum(h => h.Length), AppLog.Since(started));
+        Log.LogInformation("网页通道翻译：{From}→{To}，{Count} 句 {Characters} 字符，{Requests} 个请求，{Ms} ms",
+            sourceLanguage, targetLanguage, html.Count, html.Sum(h => h.Length), pending.Count == 0 ? 0 : tasks.Count,
+            AppLog.Since(started));
         return results;
     }
+
+    /// <summary>One text prepared for sending: its index in the caller's list, the tokenized form, and the kept spans.</summary>
+    private sealed record Prepared(int Index, string Text, List<string> Keep);
+
+    /// <summary>True when this text still fits the sentence route's GET budget, so it can ride in a batch request.</summary>
+    private bool FitsOneRequest(string text, string sourceLanguage, string targetLanguage) =>
+        UrlFor(text, sourceLanguage, targetLanguage).Length <= MaxQueryLength;
+
+    /// <summary>True when the text fits a single form field, so a long paragraph can be posted instead of GET-split.</summary>
+    private static bool FitsOneField(string text) =>
+        Uri.EscapeDataString(text).Length <= MaxBatchFieldCharacters;
+
+    /// <summary>
+    /// Greedy batches by sentence count and escaped body size. Nothing here maps a result back to a sentence: the batch
+    /// route answers one string per <c>q</c> field, in the order they were posted.
+    /// </summary>
+    private static List<List<Prepared>> PlanBatches(List<Prepared> items)
+    {
+        var batches = new List<List<Prepared>>();
+        var current = new List<Prepared>();
+        var size = 0;
+        foreach (var item in items)
+        {
+            var cost = Uri.EscapeDataString(item.Text).Length + 3;
+            if (current.Count > 0 && (current.Count >= MaxBatchSentences || size + cost > MaxBatchBodyCharacters))
+            {
+                batches.Add(current);
+                current = [];
+                size = 0;
+            }
+            current.Add(item);
+            size += cost;
+        }
+        if (current.Count > 0)
+            batches.Add(current);
+        return batches;
+    }
+
+    /// <summary>Posts one batch and returns its translations in the order the sentences were sent.</summary>
+    private async Task<List<string>> RequestBatchAsync(List<Prepared> batch, string sourceLanguage, string targetLanguage,
+        CancellationToken cancellationToken)
+    {
+        var form = new StringBuilder();
+        foreach (var item in batch)
+        {
+            if (form.Length > 0)
+                form.Append('&');
+            form.Append("q=").Append(Uri.EscapeDataString(item.Text));
+        }
+        var body = form.ToString();
+        var url = BatchUrlFor(sourceLanguage, targetLanguage);
+        var json = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/x-www-form-urlencoded"),
+        }, cancellationToken);
+
+        var translated = ParseBatch(json);
+        if (translated.Count != batch.Count)
+            throw new InvalidOperationException(
+                $"批量请求送出 {batch.Count} 句，Google 返回 {translated.Count} 条译文，本批没有采用。");
+        return translated;
+    }
+
+    private string BatchUrlFor(string sourceLanguage, string targetLanguage) =>
+        $"{_options.BatchEndpoint}?client=gtx&sl={Uri.EscapeDataString(sourceLanguage)}&tl={Uri.EscapeDataString(targetLanguage)}";
 
     /// <summary>Translates one text, splitting only when the GET URL would get too long.</summary>
     private async Task<string> TranslateOneAsync(string text, string sourceLanguage, string targetLanguage,
@@ -223,7 +417,7 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
         string translated;
         if (UrlFor(tokenized, sourceLanguage, targetLanguage).Length <= MaxQueryLength)
         {
-            translated = await RequestAsync(tokenized, sourceLanguage, targetLanguage, cancellationToken);
+            translated = Parse(await RequestAsync(tokenized, sourceLanguage, targetLanguage, cancellationToken));
         }
         else
         {
@@ -232,7 +426,7 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
             var parts = FitParts(tokenized, sourceLanguage, targetLanguage);
             var built = new StringBuilder();
             foreach (var part in parts)
-                built.Append(await RequestAsync(part, sourceLanguage, targetLanguage, cancellationToken));
+                built.Append(Parse(await RequestAsync(part, sourceLanguage, targetLanguage, cancellationToken)));
             Log.LogDebug("段落超过 GET 长度上限，已拆成 {Parts} 段分别翻译", parts.Count);
             translated = built.ToString();
         }
@@ -367,20 +561,36 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
         CancellationToken cancellationToken)
     {
         var url = UrlFor(text, sourceLanguage, targetLanguage);
+        return await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), cancellationToken);
+    }
+
+    /// <summary>
+    /// Sends one request, retrying what is worth retrying: a 429 rate window and transient 5xx/network faults. The
+    /// request is built per attempt, because an <see cref="HttpRequestMessage"/> cannot be sent twice.
+    /// </summary>
+    private async Task<string> SendAsync(Func<HttpRequestMessage> build, CancellationToken cancellationToken)
+    {
         for (var attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             await WaitForTurnAsync(cancellationToken);
             try
             {
-                using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken);
+                using var request = build();
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
                 if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 {
+                    // A redirect to the CAPTCHA page ends in 429 too, but it is an IP verdict, not a rate window:
+                    // backing off for eighty seconds and trying again only delays an inevitable failure.
+                    if (IsVerificationIntercept(response))
+                        throw new InvalidOperationException(
+                            "Google 把这次请求判成异常流量：先跳转到验证码页面（www.google.com/sorry），再返回 429。"
+                            + "这是出口 IP 被拦截，重试不会恢复。请换一个代理出口，或在浏览器打开 translate.google.com 通过验证后再试。");
                     if (attempt >= MaxAttempts)
                         throw new InvalidOperationException(
                             $"Google 返回 429（请求过于频繁），已按 {MaxAttempts} 次退避重试仍未恢复。"
                             + "这是该出口 IP 的短时限额，请稍等几分钟再翻，或换一个代理出口。");
-                    // The window belongs to the IP, so every concurrent sentence pauses, not just this one.
+                    // The window belongs to the IP, so every concurrent request pauses, not just this one.
                     var wait = _options.RateLimitDelay * Math.Pow(2, attempt - 1);
                     Pause(wait);
                     Log.LogWarning("网页通道被限流（429），全局暂停 {Wait} 秒后第 {Next} 次重试", wait.TotalSeconds, attempt + 1);
@@ -402,8 +612,7 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
                     var body = await response.Content.ReadAsStringAsync(cancellationToken);
                     throw new InvalidOperationException($"Google 返回 HTTP {(int)response.StatusCode}：{Trunc(body)}");
                 }
-                var json = await response.Content.ReadAsStringAsync(cancellationToken);
-                return Parse(json);
+                return await response.Content.ReadAsStringAsync(cancellationToken);
             }
             catch (Exception ex) when (attempt < MaxAttempts && IsTransient(ex))
             {
@@ -414,6 +623,15 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
             }
         }
     }
+
+    /// <summary>
+    /// True when the final URL is Google's "unusual traffic" page rather than the translation route. Measured
+    /// 2026-11-06 on a proxy exit: the sentence route answered 302 to <c>www.google.com/sorry/index</c>, then 429.
+    /// </summary>
+    private static bool IsVerificationIntercept(HttpResponseMessage response) =>
+        response.RequestMessage?.RequestUri is { } uri
+        && uri.Host.EndsWith("google.com", StringComparison.OrdinalIgnoreCase)
+        && uri.AbsolutePath.StartsWith("/sorry", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Timestamps of the next free send slot; each request reserves its own, so requests overlap instead of queueing.</summary>
     private long _nextSlotAt;
@@ -501,6 +719,51 @@ public sealed partial class GoogleWebTranslationProvider : ITranslationProvider,
             if (built.Length == 0)
                 throw new InvalidOperationException("Google 没有返回译文：" + Trunc(json));
             return built.ToString();
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException("Google 返回的内容不是有效 JSON：" + Trunc(json), ex);
+        }
+    }
+
+    /// <summary>
+    /// Reads the batch route's reply — <c>["one translation per q, in order"]</c>. Some mirrors answer with one
+    /// two-element array per sentence (<c>[["text","language"]]</c>) or with objects; both are accepted, because the
+    /// answer's order is the only thing the caller relies on. A JSON null (empty input) becomes an empty string.
+    /// </summary>
+    public static List<string> ParseBatch(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            throw new InvalidOperationException("Google 返回了空响应。");
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException("批量翻译的响应不是数组：" + Trunc(json));
+
+            var translated = new List<string>(doc.RootElement.GetArrayLength());
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                switch (item.ValueKind)
+                {
+                    case JsonValueKind.String:
+                        translated.Add(item.GetString() ?? "");
+                        break;
+                    case JsonValueKind.Array when item.GetArrayLength() > 0 && item[0].ValueKind == JsonValueKind.String:
+                        translated.Add(item[0].GetString() ?? "");
+                        break;
+                    case JsonValueKind.Object when item.TryGetProperty("trans", out var trans)
+                                                  && trans.ValueKind == JsonValueKind.String:
+                        translated.Add(trans.GetString() ?? "");
+                        break;
+                    default:
+                        translated.Add("");
+                        break;
+                }
+            }
+            if (translated.Count == 0)
+                throw new InvalidOperationException("Google 没有返回译文：" + Trunc(json));
+            return translated;
         }
         catch (JsonException ex)
         {

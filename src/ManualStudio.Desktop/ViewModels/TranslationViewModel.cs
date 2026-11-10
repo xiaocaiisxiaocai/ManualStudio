@@ -435,7 +435,7 @@ public sealed partial class TranslationViewModel(AppServices services) : ViewMod
 
         var prompt = $"把选中的 {files.Count} 份 Word 整份翻译成哪种语言？\n"
             + "按段落替换文字：样式、表格、图片、页眉页脚都保留。"
-            + "\n注意：网页通道无法套用术语表；几百句的手册要跑几分钟到十几分钟。";
+            + "\n注意：网页通道无法套用术语表；每批最多 100 句并行发送，几百句的手册一般一两分钟。";
         if (await services.Dialogs.AskAsync("整份 Word 翻译", null, "", prompt, LanguageChoices(false)) is not { } answer)
             return;
         var language = (string)answer.Choice!;

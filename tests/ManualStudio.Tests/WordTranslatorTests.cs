@@ -326,4 +326,37 @@ public class WordTranslatorTests
         Assert.Contains(".docx", error.Message);
         File.Delete(path);
     }
+
+    /// <summary>
+    /// The whole-document path against the live batch route: paragraphs, a placeholder and a do-not-translate term, with
+    /// the real provider. Skipped without MANUALSTUDIO_GT_PROXY, like the other live Google tests.
+    /// </summary>
+    [GoogleIntegrationFact]
+    [Trait("Category", "Slow")]
+    [Trait("Category", "External")]
+    public async Task Live_whole_word_translation_keeps_placeholders_and_terms()
+    {
+        var proxy = Environment.GetEnvironmentVariable("MANUALSTUDIO_GT_PROXY");
+        if (string.IsNullOrWhiteSpace(proxy))
+            throw new InvalidOperationException("测试发现后 MANUALSTUDIO_GT_PROXY 已被清除，无法执行真实整份翻译测试。");
+
+        var dir = Path.Combine(Path.GetTempPath(), "ms-wordtl-live-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        var input = MakeDocx(Path.Combine(dir, "live.docx"), false,
+            "按 JOG 鍵可使輸送馬達反轉。", "機型：{型號}", "確認電源指示燈已亮起。");
+
+        using var provider = new GoogleWebTranslationProvider(new GoogleWebOptions { Proxy = proxy });
+        var result = await new WordTranslator(provider, [new Term { Source = "JOG", DoNotTranslate = true }])
+            .TranslateAsync(input, ManualLanguages.English);
+
+        Assert.Equal(3, result.Sentences);
+        var paragraphs = BodyTexts(result.OutputPath);
+        Assert.Equal(3, result.Paragraphs);
+        Assert.Contains(paragraphs, text => text.Contains("{型號}", StringComparison.Ordinal));
+        Assert.Contains(paragraphs, text => text.Contains("JOG", StringComparison.Ordinal));
+        Assert.All(paragraphs, text => Assert.DoesNotContain("ZQX", text, StringComparison.Ordinal));
+        // Real translation happened: the source sentence no longer appears verbatim.
+        Assert.DoesNotContain(paragraphs, text => text == "按 JOG 鍵可使輸送馬達反轉。");
+        Directory.Delete(dir, true);
+    }
 }
