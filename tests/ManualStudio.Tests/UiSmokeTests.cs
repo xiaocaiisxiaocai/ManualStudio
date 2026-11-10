@@ -236,12 +236,16 @@ public sealed class UiSmokeTests : IDisposable
             Assert.NotNull(main.Manuals.NewTemplate);
 
             main.Manuals.NewManualNo = "SAA-103C-OM-001";
-            main.Manuals.UseCustomTemplate = true; // Existing saved templates remain editable through the advanced selector.
+            main.Manuals.UseCustomTemplate = true; // The seed sample uses the classic template; the form itself always creates six chapters.
             await main.Manuals.CreateCommand.ExecuteAsync(null);
             var workbench = Assert.IsType<WorkbenchViewModel>(main.CurrentPage);
             Assert.Equal(7, workbench.Roots.Count);
             Assert.Contains("警告", workbench.IssueSummary);
             Snap("02-workbench");
+            Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+            Dispatcher.UIThread.RunJobs();
+            Snap("02-workbench-dark");
+            Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
 
             var hmi = workbench.Roots.Single(r => r.Title == "人機介面操作說明");
             workbench.SelectedNode = hmi.Children.Single(c => c.Title == "自動畫面");
@@ -304,7 +308,8 @@ public sealed class UiSmokeTests : IDisposable
             // The sample still has 【待確認】 content, so a formal release is refused (a draft would be allowed).
             await workbench.ExportFormalCommand.ExecuteAsync(null);
             var refusal = Assert.Single(dialogs.Messages);
-            Assert.StartsWith("不能导出正式版", refusal);
+            Assert.StartsWith("还不能生成 Word", refusal);
+            Assert.True(workbench.IsIssuesExpanded); // the list that names every blocking item is opened
             Assert.Contains("【待確認】", refusal);
             dialogs.Messages.Clear();
             await workbench.ShowReleasesCommand.ExecuteAsync(null);
@@ -405,6 +410,15 @@ public sealed class UiSmokeTests : IDisposable
                     library.SelectedItem = library.Items.First(i => i.Module.Key == "fault.signal-light");
                 }
                 Snap(name);
+                if (index is 0 or 4)
+                {
+                    // Danger, status and save-bar colours come from theme resources; check them on the dark theme too.
+                    Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+                    Dispatcher.UIThread.RunJobs();
+                    Snap(name + "-dark");
+                    Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
+                    Dispatcher.UIThread.RunJobs();
+                }
                 if (main.CurrentPage is MachinesViewModel machines)
                 {
                     Assert.Single(machines.Documents);

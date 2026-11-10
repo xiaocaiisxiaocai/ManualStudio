@@ -150,9 +150,9 @@ public sealed class SixChapterManualService(DataContextFactory factory)
         AddBindings(db, built.Manual, roots[1], lineage, bindings.ActionModuleIds, SixChapterSection.Action, warnings);
         AddBindings(db, built.Manual, roots[3], lineage, bindings.FaultModuleIds, SixChapterSection.Fault, warnings);
         if (bindings.ActionModuleIds.Count == 0)
-            warnings.Add("第 2 章尚未绑定动作模块，请在工作台选择库模块并保存为该机型默认。 ");
+            warnings.Add("第 2 章还没有默认内容，可在「维护与配置 → 机型常用章节」勾选。");
         if (bindings.FaultModuleIds.Count == 0)
-            warnings.Add("第 4 章尚未绑定故障模块，请在工作台选择库模块并保存为该机型默认。 ");
+            warnings.Add("第 4 章还没有默认内容，可在「维护与配置 → 机型常用章节」勾选。");
 
         db.Manuals.Add(built.Manual);
         db.SaveChanges();
@@ -163,18 +163,25 @@ public sealed class SixChapterManualService(DataContextFactory factory)
         return new SixChapterCreateResult(built.Manual, warnings, bindings);
     }
 
+    /// <summary>
+    /// Chapter titles as printed in the manual. They are manual content, so they are Traditional Chinese like the rest of
+    /// the zh-TW text; the Simplified UI labels for the same chapters live in the desktop project.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ChapterTitles =
+        ["安全與預防", "動作概述", "人機介面操作說明", "故障訊息及排除方法", "維護與保養", "耗材與清單"];
+
     private static ManualTemplate DefaultTemplate(IReadOnlyList<string> safetyKeys, IReadOnlyList<string> maintenanceKeys) => new()
     {
         Name = "六章操作说明书",
         Description = $"内建六章结构 v{CurrentTemplateVersion}",
         Nodes =
         [
-            Chapter("安全与预防", safetyKeys.Select(ModuleNode).ToList()),
-            Chapter("动作概述", []),
-            Chapter("人机接口操作说明", []),
-            Chapter("故障讯息及排除方法", []),
-            Chapter("维护与保养", maintenanceKeys.Select(ModuleNode).ToList()),
-            Chapter("耗材与清单", []),
+            Chapter(ChapterTitles[0], safetyKeys.Select(ModuleNode).ToList()),
+            Chapter(ChapterTitles[1], []),
+            Chapter(ChapterTitles[2], []),
+            Chapter(ChapterTitles[3], []),
+            Chapter(ChapterTitles[4], maintenanceKeys.Select(ModuleNode).ToList()),
+            Chapter(ChapterTitles[5], []),
         ],
     };
 

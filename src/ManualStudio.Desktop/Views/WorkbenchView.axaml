@@ -9,64 +9,60 @@
   <Style Selector="TreeViewItem" x:DataType="vm:NodeViewModel">
    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
   </Style>
-  <Style Selector="Button.tool"><Setter Property="Margin" Value="0,0,6,0"/></Style>
-  <Style Selector="WrapPanel.workbench-tools > Button"><Setter Property="Margin" Value="0,0,6,6"/></Style>
+  <Style Selector="WrapPanel.workbench-tools > Button"><Setter Property="Margin" Value="8,0,0,0"/></Style>
+  <!-- 「调整」 stays visible but quiet, and becomes full strength on the section under the pointer. -->
+  <Style Selector="Border.section Button.adjust"><Setter Property="Opacity" Value="0.45"/></Style>
+  <Style Selector="Border.section:pointerover Button.adjust"><Setter Property="Opacity" Value="1"/></Style>
+  <Style Selector="Border.section Button.adjust:focus-within"><Setter Property="Opacity" Value="1"/></Style>
  </UserControl.Styles>
  <Grid RowDefinitions="Auto,*,Auto" IsEnabled="{Binding !IsImportBusy}">
-  <Border Padding="12,8" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,0,1">
-   <Grid RowDefinitions="Auto,Auto,Auto">
-    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-     <Button Content="← 返回" Command="{Binding BackCommand}" Classes="tool"/>
+  <!-- One row: where am I (back + title) on the left, the four daily steps on the right; saving happens inside each section. -->
+  <Border Padding="16,12" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,0,1">
+   <Grid RowDefinitions="Auto,Auto">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+     <Button Content="← 返回" Command="{Binding BackCommand}" Margin="0,0,12,0"/>
      <TextBlock Grid.Column="1" Text="{Binding RenderedTitle}" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-     <Button Grid.Column="2" Content="手册信息" Classes="tool">
-      <Button.Flyout><Flyout><StackPanel Spacing="6" Width="300">
-       <TextBlock Text="手册名称"/><TextBox Text="{Binding ManualTitle}"/>
-       <TextBlock Text="手册编号"/><TextBox Text="{Binding ManualNo}"/>
-       <TextBlock Text="版本"/><TextBox Text="{Binding ManualVersion}"/>
-       <Button Content="保存信息" Command="{Binding SaveEditorCommand}" HorizontalAlignment="Right"/>
-      </StackPanel></Flyout></Button.Flyout>
-     </Button>
-     <Button Grid.Column="3" Content="保存" Command="{Binding SaveEditorCommand}"/>
+     <WrapPanel Grid.Column="2" Classes="workbench-tools" Margin="12,0,0,0" HorizontalAlignment="Right">
+      <Button Content="上传画面" Command="{Binding UploadScreensCommand}"/>
+      <Button Content="上传清单" Command="{Binding UploadPartsCommand}"/>
+      <Button Content="检查手册" Command="{Binding CheckManualCommand}" IsEnabled="{Binding !IsAiBusy}"/>
+      <Button Content="生成 Word" Command="{Binding ExportFormalCommand}" Classes="accent"/>
+      <!-- Draft export is offered when a formal one is refused; chapter defaults live on the maintenance page. -->
+      <Button Content="手册信息 ▾"><Button.Flyout><Flyout><StackPanel Spacing="8" Width="240">
+       <TextBlock Text="手册名称" Classes="form-label"/><TextBox Text="{Binding ManualTitle}"/>
+       <TextBlock Text="手册编号" Classes="form-label"/><TextBox Text="{Binding ManualNo}"/>
+       <TextBlock Text="版本" Classes="form-label"/><TextBox Text="{Binding ManualVersion}"/>
+       <Button Content="保存" Command="{Binding SaveEditorCommand}" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+       <Button Content="发行记录" Command="{Binding ShowReleasesCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+      </StackPanel></Flyout></Button.Flyout></Button>
+     </WrapPanel>
     </Grid>
-    <WrapPanel Grid.Row="1" Classes="workbench-tools" Margin="0,8,0,0">
-     <Button Content="上传画面" Command="{Binding UploadScreensCommand}" Classes="tool"/>
-     <Button Content="上传清单" Command="{Binding UploadPartsCommand}" Classes="tool"/>
-     <Button Content="检查手册" Command="{Binding CheckManualCommand}" IsEnabled="{Binding !IsAiBusy}" Classes="tool"/>
-     <Button Content="生成 Word" Command="{Binding ExportFormalCommand}" Classes="accent tool"/>
-     <Button Content="更多 ▾"><Button.Flyout><Flyout><StackPanel Spacing="6">
-      <Button Content="导出草稿 Word" Command="{Binding ExportDraftCommand}"/>
-      <Button Content="发行记录" Command="{Binding ShowReleasesCommand}"/>
-      <Button Content="保存章节模板" Command="{Binding SaveAsTemplateCommand}"/>
-      <Button Content="记为此机型默认" Command="{Binding SaveChapterDefaultsCommand}"/>
-     </StackPanel></Flyout></Button.Flyout></Button>
-    </WrapPanel>
-    <TextBlock Grid.Row="2" Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0"/>
+    <TextBlock Grid.Row="1" Text="{Binding Status}" Classes="status" TextWrapping="Wrap" Margin="0,8,0,0"
+               IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
    </Grid>
   </Border>
-  <Grid Grid.Row="1" ColumnDefinitions="220,4,*">
-   <DockPanel Margin="8">
-    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-     <Grid ColumnDefinitions="*,Auto">
-      <TextBlock Text="目录" FontWeight="SemiBold" VerticalAlignment="Center"/>
-      <Button Grid.Column="1" Content="调整结构 ▾" Classes="small">
-       <Button.Flyout><Flyout><StackPanel Spacing="6">
-        <Button Content="增加章节" Command="{Binding AddChapterCommand}"/>
-        <Button Content="增加本册内容" Command="{Binding NewModuleCommand}"/>
-        <WrapPanel><Button Content="上移" Command="{Binding MoveUpCommand}"/><Button Content="下移" Command="{Binding MoveDownCommand}"/></WrapPanel>
-        <WrapPanel><Button Content="缩进" Command="{Binding IndentCommand}"/><Button Content="移出" Command="{Binding OutdentCommand}"/></WrapPanel>
-        <Button Content="移除所选" Command="{Binding RemoveNodeCommand}"/>
-        <Separator/>
-        <Button Content="更新到库最新版" Command="{Binding UpdateToLatestCommand}"/>
-        <Button Content="还原为库版本" Command="{Binding RevertToLibraryCommand}"/>
-        <Button Content="与库版本对比" Command="{Binding CompareWithLibraryCommand}"/>
-        <Button Content="转为本地内容" Command="{Binding ConvertToLocalCommand}"/>
-       </StackPanel></Flyout></Button.Flyout>
-      </Button>
-     </Grid>
-    </StackPanel>
-    <Expander DockPanel.Dock="Bottom" Header="插入已有内容" Margin="0,8,0,0" IsExpanded="False">
+  <Grid Grid.Row="1" ColumnDefinitions="260,4,*">
+   <DockPanel Margin="12,12,8,8">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+     <TextBlock Text="目录" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <Button Grid.Column="1" Content="调整 ▾" Classes="small">
+      <Button.Flyout><Flyout><StackPanel Spacing="8" Width="200">
+       <Button Content="新增一章" Command="{Binding AddChapterCommand}" HorizontalAlignment="Stretch"/>
+       <Button Content="新增一节" Command="{Binding NewModuleCommand}" HorizontalAlignment="Stretch"/>
+       <UniformGrid Columns="2">
+        <Button Content="上移" Command="{Binding MoveUpCommand}" HorizontalAlignment="Stretch" Margin="0,0,4,0"/>
+        <Button Content="下移" Command="{Binding MoveDownCommand}" HorizontalAlignment="Stretch" Margin="4,0,0,0"/>
+       </UniformGrid>
+       <Button Content="删除所选" Command="{Binding RemoveNodeCommand}" Classes="danger" HorizontalAlignment="Stretch"/>
+       <Separator/>
+       <Button Content="更新为共用最新版" Command="{Binding UpdateToLatestCommand}" HorizontalAlignment="Stretch"/>
+       <Button Content="恢复共用内容" Command="{Binding RevertToLibraryCommand}" HorizontalAlignment="Stretch"/>
+      </StackPanel></Flyout></Button.Flyout>
+     </Button>
+    </Grid>
+    <Expander DockPanel.Dock="Bottom" Header="插入已有内容" Margin="0,8,0,0" IsExpanded="False" HorizontalAlignment="Stretch">
      <DockPanel MaxHeight="320">
-      <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,6">
+      <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,8">
        <TextBox Text="{Binding LibrarySearch}" PlaceholderText="搜索内容"/>
        <ComboBox ItemsSource="{Binding LibraryTypes}" SelectedItem="{Binding LibraryType}" HorizontalAlignment="Stretch"/>
       </StackPanel>
@@ -78,12 +74,14 @@
       </ListBox>
      </DockPanel>
     </Expander>
-    <TreeView x:Name="StructureTree" ItemsSource="{Binding Roots}" SelectedItem="{Binding SelectedNode}">
+    <!-- No horizontal scrolling: long titles wrap inside the column instead of being cut off. -->
+    <TreeView x:Name="StructureTree" ItemsSource="{Binding Roots}" SelectedItem="{Binding SelectedNode}"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
      <TreeView.ItemTemplate><TreeDataTemplate x:DataType="vm:NodeViewModel" ItemsSource="{Binding Children}">
       <Grid Classes="nodeRow" ColumnDefinitions="Auto,*,Auto" Background="Transparent" MinHeight="26">
-       <TextBlock Text="{Binding Number}" Foreground="#64748B" Margin="0,0,6,0"/>
-       <TextBlock Grid.Column="1" Text="{Binding Title}" TextWrapping="Wrap"/>
-       <TextBlock Grid.Column="2" Text="{Binding Marker}" Foreground="#B45309" Margin="4,0"/>
+       <TextBlock Text="{Binding Number}" Foreground="{DynamicResource MutedText}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+       <TextBlock Grid.Column="1" Text="{Binding Title}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+       <TextBlock Grid.Column="2" Text="{Binding Marker}" Foreground="{DynamicResource DangerText}" Margin="4,0" VerticalAlignment="Center"/>
       </Grid>
      </TreeDataTemplate></TreeView.ItemTemplate>
     </TreeView>
@@ -91,22 +89,23 @@
    <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{DynamicResource CardBorder}"/>
    <ScrollViewer Grid.Column="2" x:Name="DocumentScroll" HorizontalScrollBarVisibility="Disabled">
     <ThemeVariantScope RequestedThemeVariant="Light">
-    <Border x:Name="DocumentPaper" Background="White" HorizontalAlignment="Stretch" Margin="16,12" Padding="24,20">
+    <Border x:Name="DocumentPaper" Background="White" HorizontalAlignment="Stretch" Margin="16,12" Padding="24,24">
      <ItemsControl x:Name="DocumentSections" ItemsSource="{Binding ManualPreview}">
       <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewSectionViewModel">
-       <Border Tag="{Binding}" Padding="8,8,8,16" Margin="0,0,0,8" BorderThickness="0,0,0,1" BorderBrush="#F1F5F9">
+       <Border Tag="{Binding}" Classes="section" Background="Transparent" Padding="8,8,8,16" Margin="0,0,0,8" BorderThickness="0,0,0,1" BorderBrush="#F1F5F9">
         <StackPanel Spacing="8">
          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsAdjusting}">
           <TextBlock Text="{Binding Section.Heading}" FontWeight="SemiBold" FontSize="{Binding HeadingSize}" TextWrapping="Wrap"/>
-          <Button Grid.Column="1" Content="调整" Command="{Binding AdjustCommand}" IsVisible="{Binding !IsAdjusting}" Classes="small" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" Content="调整" Command="{Binding AdjustCommand}" IsVisible="{Binding !IsAdjusting}" Classes="small adjust" Margin="8,0,0,0" VerticalAlignment="Center"/>
          </Grid>
          <StackPanel IsVisible="{Binding !IsAdjusting}">
           <views:BlocksPreview DataContext="{Binding Section.Blocks}"/>
-          <TextBlock Text="上传资料或插入已有内容来补充本节。" Classes="muted" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap"/>
+          <TextBlock Text="暂无内容" Classes="muted" IsVisible="{Binding IsEmptySection}"/>
+          <Button Content="＋ 写正文" Command="{Binding WriteCommand}" IsVisible="{Binding IsEmptyChapter}" HorizontalAlignment="Left"/>
          </StackPanel>
-         <StackPanel IsVisible="{Binding IsAdjusting}" Spacing="10">
+         <StackPanel IsVisible="{Binding IsAdjusting}" Spacing="12">
           <StackPanel Orientation="Horizontal" Spacing="8">
-           <Button Content="保存调整" Command="{Binding SaveCommand}" Classes="accent"/>
+           <Button Content="完成" Command="{Binding SaveCommand}" Classes="accent"/>
            <Button Content="取消" Command="{Binding CancelCommand}"/>
           </StackPanel>
           <views:InlineSectionEditorView DataContext="{Binding Editor}"/>
@@ -119,7 +118,7 @@
     </ThemeVariantScope>
    </ScrollViewer>
   </Grid>
-  <Expander Grid.Row="2" Header="{Binding IssueSummary}" Margin="12,0,12,8" IsExpanded="False">
+  <Expander Grid.Row="2" Header="{Binding IssueSummary}" Margin="12,0,12,8" IsExpanded="{Binding IsIssuesExpanded, Mode=TwoWay}">
    <DockPanel MaxHeight="220">
     <Button DockPanel.Dock="Top" Content="清除 AI 意见" Command="{Binding ClearAiFindingsCommand}" HorizontalAlignment="Right" Classes="small"/>
     <ListBox ItemsSource="{Binding Issues}" SelectedItem="{Binding SelectedIssue}">

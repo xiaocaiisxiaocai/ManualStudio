@@ -5,12 +5,17 @@
  xmlns:views="using:ManualStudio.Desktop.Views"
  x:Class="ManualStudio.Desktop.Views.ChapterDefaultsView"
  x:DataType="vm:ChapterDefaultsViewModel">
+ <UserControl.Styles>
+  <!-- 「预览」 stays visible but quiet, full strength on the row under the pointer. -->
+  <Style Selector="Grid.choice Button.preview"><Setter Property="Opacity" Value="0.45"/></Style>
+  <Style Selector="Grid.choice:pointerover Button.preview"><Setter Property="Opacity" Value="1"/></Style>
+ </UserControl.Styles>
  <Grid RowDefinitions="Auto,Auto,*" Margin="16,12,16,16">
-  <Grid ColumnSpacing="10">
+  <Grid ColumnSpacing="12">
    <Grid.ColumnDefinitions>
     <ColumnDefinition Width="Auto" />
     <ColumnDefinition Width="2*" MinWidth="260" MaxWidth="480" />
-    <ColumnDefinition Width="3*" />
+    <ColumnDefinition Width="*" />
     <ColumnDefinition Width="Auto" />
    </Grid.ColumnDefinitions>
    <TextBlock Text="机型" Classes="form-label" VerticalAlignment="Center"/>
@@ -20,49 +25,51 @@
      <Run Text="{Binding Code}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Name}"/>
     </TextBlock></DataTemplate></ComboBox.ItemTemplate>
    </ComboBox>
-   <TextBlock Grid.Column="2" Text="勾选此机型新手册默认带入的内容" Classes="muted"
-              VerticalAlignment="Center" TextWrapping="Wrap"/>
    <Button Grid.Column="3" Content="保存常用章节" Command="{Binding SaveCommand}" Classes="accent"
            IsEnabled="{Binding CanSave}" VerticalAlignment="Center"/>
   </Grid>
-  <TextBlock Grid.Row="1" Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" Margin="0,6"/>
-  <Grid Grid.Row="2">
+  <TextBlock Grid.Row="1" Text="{Binding Status}" Classes="status" TextWrapping="Wrap" Margin="0,8,0,0"
+             IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+  <Grid Grid.Row="2" Margin="0,12,0,0">
    <Grid.ColumnDefinitions>
     <ColumnDefinition Width="2*" MinWidth="280" MaxWidth="480" />
     <ColumnDefinition Width="12" />
     <ColumnDefinition Width="5*" />
    </Grid.ColumnDefinitions>
-   <Grid RowDefinitions="*,12,*">
-    <Border Classes="panel" Padding="12">
+   <!-- Cards take the height of their content instead of stretching over empty space. -->
+   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Spacing="12">
+    <Border Classes="panel">
      <DockPanel>
-      <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,10"><Run Text="第2章 动作概述"/><Run Text=" · 已选 "/><Run Text="{Binding SelectedActions.Count}"/></TextBlock>
-      <TextBlock DockPanel.Dock="Top" Text="尚无可选内容，请在章节内容中添加动作概述。" IsVisible="{Binding !HasActions}" Classes="muted" TextWrapping="Wrap"/>
-      <ScrollViewer><ItemsControl ItemsSource="{Binding Actions}">
+      <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,12"><Run Text="第2章 动作概述"/><Run Text=" · 已选 "/><Run Text="{Binding SelectedActions.Count}"/></TextBlock>
+      <TextBlock DockPanel.Dock="Top" Text="暂无可选内容" IsVisible="{Binding !HasActions}" Classes="muted" TextWrapping="Wrap"/>
+      <ItemsControl ItemsSource="{Binding Actions}">
        <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ChapterContentChoice">
-        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+        <Grid Classes="choice" Background="Transparent" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
          <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/></CheckBox>
-         <Button Grid.Column="1" Content="预览" Command="{Binding PreviewCommand}" Classes="small" Margin="8,0,0,0" VerticalAlignment="Center"/>
+         <Button Grid.Column="1" Content="预览" Command="{Binding PreviewCommand}" Classes="small preview" Margin="8,0,0,0" VerticalAlignment="Center"/>
         </Grid>
        </DataTemplate></ItemsControl.ItemTemplate>
-      </ItemsControl></ScrollViewer>
+      </ItemsControl>
      </DockPanel>
     </Border>
-    <Border Grid.Row="2" Classes="panel" Padding="12">
+    <Border Classes="panel">
      <DockPanel>
-      <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,10"><Run Text="第4章 故障讯息及排除方法"/><Run Text=" · 已选 "/><Run Text="{Binding SelectedFaults.Count}"/></TextBlock>
-      <TextBlock DockPanel.Dock="Top" Text="尚无可选内容，请在章节内容中添加故障排除。" IsVisible="{Binding !HasFaults}" Classes="muted" TextWrapping="Wrap"/>
-      <ScrollViewer><ItemsControl ItemsSource="{Binding Faults}">
+      <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,12"><Run Text="第4章 故障讯息及排除方法"/><Run Text=" · 已选 "/><Run Text="{Binding SelectedFaults.Count}"/></TextBlock>
+      <TextBlock DockPanel.Dock="Top" Text="暂无可选内容" IsVisible="{Binding !HasFaults}" Classes="muted" TextWrapping="Wrap"/>
+      <ItemsControl ItemsSource="{Binding Faults}">
        <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ChapterContentChoice">
-        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+        <Grid Classes="choice" Background="Transparent" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
          <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/></CheckBox>
-         <Button Grid.Column="1" Content="预览" Command="{Binding PreviewCommand}" Classes="small" Margin="8,0,0,0" VerticalAlignment="Center"/>
+         <Button Grid.Column="1" Content="预览" Command="{Binding PreviewCommand}" Classes="small preview" Margin="8,0,0,0" VerticalAlignment="Center"/>
         </Grid>
        </DataTemplate></ItemsControl.ItemTemplate>
-      </ItemsControl></ScrollViewer>
+      </ItemsControl>
      </DockPanel>
     </Border>
-   </Grid>
-   <Border Grid.Column="2" Classes="panel" Padding="16">
+   </StackPanel>
+   </ScrollViewer>
+   <Border Grid.Column="2" Classes="panel" VerticalAlignment="Stretch">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
       <TextBlock Text="{Binding PreviewTitle}" Classes="h2" TextWrapping="Wrap"/>

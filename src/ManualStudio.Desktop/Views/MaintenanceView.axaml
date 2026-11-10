@@ -3,10 +3,8 @@
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
              x:Class="ManualStudio.Desktop.Views.MaintenanceView"
              x:DataType="vm:MaintenanceViewModel">
-    <Grid RowDefinitions="Auto,*" Margin="16,14,16,16">
-        <StackPanel Spacing="3" Margin="4,0,4,10">
-            <TextBlock Classes="h1" Text="维护与配置" />
-        </StackPanel>
+    <Grid RowDefinitions="Auto,*" Margin="16,12,0,0">
+        <TextBlock Classes="h1" Text="维护与配置" Margin="4,0,4,8" />
 
         <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedIndex}">
             <TabItem Header="机型资料">

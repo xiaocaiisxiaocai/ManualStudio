@@ -12,14 +12,13 @@
     <Grid ColumnDefinitions="188,*">
         <Border Background="{DynamicResource NavBg}">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Margin="18,20,18,14" Spacing="3"
+                <StackPanel DockPanel.Dock="Top" Margin="16,24,16,16" Spacing="4"
                             ToolTip.Tip="{Binding DataFolder}" ToolTip.ShowDelay="600">
-                    <TextBlock Text="ManualStudio" Foreground="White" FontWeight="SemiBold" FontSize="17" />
-                    <TextBlock Text="手册制作与基础维护" Foreground="#9CA3AF" FontSize="11" />
+                    <TextBlock Text="ManualStudio" Foreground="White" FontWeight="SemiBold" FontSize="16" />
                 </StackPanel>
                 <Border DockPanel.Dock="Top" Height="1" Background="#14FFFFFF" Margin="16,0,16,8" />
                 <ListBox x:Name="Nav" ItemsSource="{Binding Pages}" SelectedIndex="{Binding PageIndex}" Classes="nav"
-                         Background="Transparent" Padding="10,0,10,10">
+                         Background="Transparent" Padding="12,0,12,12">
                     <!-- 导航项的样式定义在 App.axaml（ListBox.nav 选择器），确保作用到生成的容器 -->
                 </ListBox>
             </DockPanel>

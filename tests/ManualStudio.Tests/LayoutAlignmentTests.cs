@@ -51,10 +51,6 @@ public sealed class LayoutAlignmentTests
                     main.PageIndex = 0;
                     await main.ReopenCurrentPageAsync();
                     Capture("manual-list");
-                    var more = window.GetVisualDescendants().OfType<Expander>().Single(expander => expander.Header as string == "更多选项");
-                    more.IsExpanded = true;
-                    Capture("manual-list-expanded");
-                    more.IsExpanded = false;
                     main.OpenWorkbench(manual.Id);
                     Capture("workbench");
                     Assert.True(window.GetVisualDescendants().OfType<WorkbenchView>().Single().FindControl<Border>("DocumentPaper")!.Bounds.Width > (width - 188 - 224) * .85,
@@ -81,6 +77,9 @@ public sealed class LayoutAlignmentTests
                             main.Settings.GoogleStatus = "连接失败：用于检查较长状态信息能否换行，保留此测试文字以观察对齐效果。";
                             Dispatcher.UIThread.RunJobs();
                             var settingsView = window.GetVisualDescendants().OfType<SettingsView>().Single();
+                            // Translation and AI are collapsed by default; open them so their fields are laid out and checked too.
+                            settingsView.FindControl<Avalonia.Controls.Primitives.ToggleButton>("AdvancedToggle")!.IsChecked = true;
+                            Dispatcher.UIThread.RunJobs();
                             window.Width = width == 980 ? 1920 : 980;
                             Dispatcher.UIThread.RunJobs();
                             Assert.Equal("https://ai.example.test/v1", main.Settings.AiEndpoint);

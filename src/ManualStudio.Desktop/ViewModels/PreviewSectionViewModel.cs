@@ -10,6 +10,10 @@ public sealed partial class PreviewSectionViewModel(WorkbenchViewModel owner, Re
     public RenderedSection Section { get; } = section;
     public double HeadingSize => Section.Level == 1 ? 22 : 17;
     public bool IsEmpty => Section.Blocks.Count == 0 && Section.Children.Count == 0;
+    /// <summary>An empty chapter offers 写正文 in place of a dead 「暂无内容」.</summary>
+    public bool IsEmptyChapter => IsEmpty && Section.ModuleId is null;
+    public bool IsEmptySection => IsEmpty && Section.ModuleId is not null;
+    [RelayCommand] private Task WriteAsync() => owner.AddSectionToChapterAsync(Section.NodeId);
     [ObservableProperty] public partial bool IsAdjusting { get; set; }
     [ObservableProperty] public partial ViewModelBase? Editor { get; set; }
     [RelayCommand] private Task AdjustAsync() => owner.BeginPreviewEditAsync(Section.NodeId);

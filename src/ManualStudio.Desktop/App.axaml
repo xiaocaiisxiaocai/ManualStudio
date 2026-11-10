@@ -20,6 +20,10 @@
                     <SolidColorBrush x:Key="MutedText">#6B7280</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeBg">#E5E7EB</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeText">#374151</SolidColorBrush>
+                    <SolidColorBrush x:Key="StatusText">#1D4ED8</SolidColorBrush>
+                    <SolidColorBrush x:Key="DangerText">#C2410C</SolidColorBrush>
+                    <SolidColorBrush x:Key="DangerBg">#FDECEA</SolidColorBrush>
+                    <SolidColorBrush x:Key="InputBorder">#D9DDE3</SolidColorBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="PageCanvas">#17191C</SolidColorBrush>
@@ -28,10 +32,17 @@
                     <SolidColorBrush x:Key="MutedText">#9BA0A8</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeBg">#2C3036</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeText">#C9CDD4</SolidColorBrush>
+                    <SolidColorBrush x:Key="StatusText">#7EB0FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="DangerText">#FF9C7A</SolidColorBrush>
+                    <SolidColorBrush x:Key="DangerBg">#3A2420</SolidColorBrush>
+                    <SolidColorBrush x:Key="InputBorder">#3A3F46</SolidColorBrush>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <!-- 导航在两套主题里都是深色，固定不变 -->
             <SolidColorBrush x:Key="NavBg">#1F2937</SolidColorBrush>
+            <!-- 统一尺寸：字级只用 12/13/14/16/20，间距只用 4/8/12/16/24；页面边距 PagePadding，卡片内边距 16 -->
+            <Thickness x:Key="PagePadding">24,16,24,16</Thickness>
+            <x:Double x:Key="FormLabelWidth">112</x:Double>
         </ResourceDictionary>
     </Application.Resources>
 
@@ -40,20 +51,49 @@
         <semi:DataGridSemiTheme />
 
         <Style Selector="TextBlock.h1">
-            <Setter Property="FontSize" Value="22" />
+            <Setter Property="FontSize" Value="20" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="TextBlock.h2">
-            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <!-- 表单标签统一：常规字重、居中对齐；自定义项与固定项同一外观 -->
         <Style Selector="TextBlock.form-label">
             <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontWeight" Value="Normal" />
             <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+        <!-- 多行输入框文字从顶部开始，不在框中间漂着 -->
+        <Style Selector="TextBox[AcceptsReturn=True]">
+            <Setter Property="VerticalContentAlignment" Value="Top" />
         </Style>
         <Style Selector="TextBlock.muted">
             <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
             <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="TextBlock.status">
+            <Setter Property="Foreground" Value="{DynamicResource StatusText}" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <!-- 已填写的值与占位提示要分得清：提示更淡 -->
+        <Style Selector="TextBox /template/ TextBlock#PART_PlaceholderText">
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <!-- 删除类操作：红字，和普通按钮区分 -->
+        <Style Selector="Button.danger">
+            <Setter Property="Foreground" Value="{DynamicResource DangerText}" />
+        </Style>
+        <Style Selector="Button.danger:pointerover">
+            <Setter Property="Background" Value="{DynamicResource DangerBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource DangerText}" />
+        </Style>
+        <!-- 维护页底部固定的保存栏 -->
+        <Style Selector="Border.save-bar">
+            <Setter Property="Background" Value="{DynamicResource Card}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="16,10" />
         </Style>
 
         <!-- 主操作按钮：Semi 主色（#0064FA），其余按钮沿用 Semi 默认外观 -->
@@ -79,7 +119,7 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <Style Selector="Border.badge > TextBlock">
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{DynamicResource BadgeText}" />
         </Style>
         <Style Selector="Border.panel">
@@ -87,7 +127,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="14" />
+            <Setter Property="Padding" Value="16" />
             <Setter Property="BoxShadow" Value="0 1 2 0 #0F000000" />
         </Style>
         <Style Selector="Border.block">

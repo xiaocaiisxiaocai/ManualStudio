@@ -25,6 +25,7 @@ public static class DataBootstrap
                 log.LogInformation("升级数据库：{Migrations}", string.Join("、", pending));
             db.Database.Migrate();
             RemoveObsoleteSettings(db, log);
+            LegacyTitleUpgrade.Run(db, log);
             needsLibrary = !db.Modules.Any();
             partialLibrary = needsLibrary && (db.Series.Any() || db.Machines.Any() || db.Templates.Any()
                 || db.Manuals.Any() || db.ManualNodes.Any() || db.Snapshots.Any());

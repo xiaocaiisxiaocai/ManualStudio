@@ -14,7 +14,7 @@
                 </Border>
                 <TextBox Grid.Column="2" Text="{Binding ConditionText}" PlaceholderText="显示条件（可选）" FontSize="12"
                          MinHeight="24" Padding="4,2" />
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" Margin="6,0,0,0">
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" Margin="8,0,0,0">
                     <Button Classes="small" Content="↑" Command="{Binding MoveUpCommand}" ToolTip.Tip="上移" />
                     <Button Classes="small" Content="↓" Command="{Binding MoveDownCommand}" ToolTip.Tip="下移" />
                     <Button Classes="small" Content="✕" Command="{Binding RemoveCommand}" ToolTip.Tip="删除此块" />
@@ -24,8 +24,8 @@
     </UserControl.Resources>
 
     <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
-            <Border Classes="panel" Padding="8,6">
+        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+            <Border Classes="panel" Padding="8,8">
                 <TextBlock Text="{Binding SourceInfo}" TextWrapping="Wrap" FontSize="12" Foreground="#4B5563" />
             </Border>
             <Grid ColumnDefinitions="Auto,*,Auto,180" RowDefinitions="Auto">
@@ -55,12 +55,10 @@
                 <Button Content="AI 起草…" Command="{Binding DraftWithAiCommand}" Margin="12,0,4,4"
                         IsVisible="{Binding CanDraftWithAi}" IsEnabled="{Binding !IsDrafting}" ToolTip.Tip="{Binding DraftHint}" />
             </WrapPanel>
-            <TextBlock Text="安全章节不能由 AI 起草或改写；需要时可在工作台用「AI 校对」取得修改建议，由人工修改。" Classes="muted" FontSize="11"
+            <TextBlock Text="安全章节不使用 AI 起草" Classes="muted" FontSize="12"
                        TextWrapping="Wrap" IsVisible="{Binding IsSafetyModule}" />
-            <TextBlock Text="{Binding AiStatus}" Foreground="#7C3AED" FontSize="12" TextWrapping="Wrap"
+            <TextBlock Text="{Binding AiStatus}" Classes="status" FontSize="12" TextWrapping="Wrap"
                        IsVisible="{Binding AiStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            <TextBlock FontSize="11" Classes="muted" TextWrapping="Wrap"
-                       Text="直接填写正文；需要核对的内容保留【待確認】，生成正式手册前会提醒检查。" />
         </StackPanel>
 
         <ScrollViewer>
@@ -96,17 +94,17 @@
                         <Border Classes="block">
                             <StackPanel Spacing="4">
                                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
-                                <TextBlock FontSize="11" Classes="muted"
-                                           Text="每行一列，用 | 分隔单元格（也可直接从 Excel 粘贴）；单元格内换行写 ↵。" />
+                                <TextBlock FontSize="12" Classes="muted"
+                                           Text="可直接从 Excel 粘贴" />
                                 <Grid ColumnDefinitions="Auto,*,Auto,120">
-                                    <TextBlock Text="表头" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="表头" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBox Grid.Column="1" Classes="mono" Text="{Binding HeaderText}" />
-                                    <TextBlock Grid.Column="2" Text="列宽比例" VerticalAlignment="Center" Margin="8,0,6,0" />
+                                    <TextBlock Grid.Column="2" Text="列宽比例" VerticalAlignment="Center" Margin="8,0,8,0" />
                                     <TextBox Grid.Column="3" Classes="mono" Text="{Binding WeightsText}" PlaceholderText="如 30 70" />
                                 </Grid>
                                 <TextBox Classes="mono" Text="{Binding RowsText}" AcceptsReturn="True" TextWrapping="NoWrap"
                                          MinHeight="80" MaxHeight="360" />
-                                <TextBlock FontSize="11" Classes="muted" Text="{Binding Summary}" />
+                                <TextBlock FontSize="12" Classes="muted" Text="{Binding Summary}" />
                             </StackPanel>
                         </Border>
                     </DataTemplate>
@@ -125,9 +123,9 @@
                                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
                                 <Image Source="{Binding Preview}" MaxHeight="220" HorizontalAlignment="Left" Stretch="Uniform" />
                                 <Grid ColumnDefinitions="Auto,*,Auto,70,Auto">
-                                    <TextBlock Text="图说" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="图说" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBox Grid.Column="1" Text="{Binding Caption}" />
-                                    <TextBlock Grid.Column="2" Text="宽度%" VerticalAlignment="Center" Margin="8,0,6,0" />
+                                    <TextBlock Grid.Column="2" Text="宽度%" VerticalAlignment="Center" Margin="8,0,8,0" />
                                     <TextBox Grid.Column="3" Text="{Binding WidthPercent}" />
                                     <Button Grid.Column="4" Content="更换图片" Margin="8,0,0,0" Command="{Binding ChangeImageCommand}" />
                                 </Grid>
@@ -136,7 +134,7 @@
                     </DataTemplate>
                     <DataTemplate DataType="vm:ScreenBlockViewModel">
                         <Border Classes="block">
-                            <StackPanel Spacing="6">
+                            <StackPanel Spacing="8">
                                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource BlockHeaderTemplate}" />
                                 <Grid ColumnDefinitions="Auto,*">
                                     <StackPanel Spacing="4">
@@ -161,7 +159,7 @@
                                                             <DataTemplate x:DataType="vm:CalloutViewModel">
                                                                 <Border Width="22" Height="22" CornerRadius="11" Background="#D32F2F"
                                                                         BorderBrush="White" BorderThickness="2">
-                                                                    <TextBlock Text="{Binding Number}" Foreground="White" FontSize="11" FontWeight="Bold"
+                                                                    <TextBlock Text="{Binding Number}" Foreground="White" FontSize="12" FontWeight="Bold"
                                                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                                 </Border>
                                                             </DataTemplate>
@@ -177,21 +175,21 @@
                                                     ToolTip.Tip="识别截图上的文字：已有元件会定位并编号，新文字列为候选" />
                                         </StackPanel>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="4">
+                                    <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="4">
                                         <TextBlock Text="图说（可选）" FontSize="12" />
                                         <TextBox Text="{Binding Caption}" />
-                                        <TextBlock FontSize="12" Classes="muted" Text="{Binding Summary}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                                        <TextBlock FontSize="12" Foreground="#2563EB" Text="{Binding OcrStatus}" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="12" Classes="muted" Text="{Binding Summary}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="12" Classes="status" Text="{Binding OcrStatus}" TextWrapping="Wrap" />
                                         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsRecognizing}" Height="4" />
-                                        <TextBlock FontSize="11" Classes="muted" TextWrapping="Wrap"
-                                                   Text="「画面文字」请照抄屏幕上的文字（含错字），外语手册会以它对照屏幕；说明写在「说明」栏。导出时，已定位的元件会在截图上标出编号。" />
+                                        <TextBlock FontSize="12" Classes="muted" TextWrapping="Wrap"
+                                                   Text="画面文字照抄屏幕（含错字）" />
                                     </StackPanel>
                                 </Grid>
 
                                 <!-- OCR candidates: texts on the screenshot that are not elements yet -->
                                 <Border Classes="panel" IsVisible="{Binding HasCandidates}">
                                     <StackPanel Spacing="4">
-                                        <TextBlock Text="识别到的新文字（勾选要加入的；说明来自释义库或句式模板，可加入后再修改）" FontWeight="SemiBold" FontSize="12" />
+                                        <TextBlock Text="识别到的新文字" FontWeight="SemiBold" FontSize="12" />
                                         <ItemsControl ItemsSource="{Binding Candidates}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="vm:OcrCandidateViewModel">
@@ -200,7 +198,7 @@
                                                         <TextBox Grid.Column="1" Text="{Binding Label}" FontSize="12" MinHeight="24" Padding="4,1" />
                                                         <TextBlock Grid.Column="2" Text="{Binding Description}" FontSize="12" Margin="8,0"
                                                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                        <TextBlock Grid.Column="3" Text="{Binding Source}" FontSize="11" Classes="muted"
+                                                        <TextBlock Grid.Column="3" Text="{Binding Source}" FontSize="12" Classes="muted"
                                                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                     </Grid>
                                                 </DataTemplate>
@@ -250,7 +248,7 @@
                                         <DataGridTemplateColumn Header="状态" Width="64">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate x:DataType="vm:ScreenElementViewModel">
-                                                    <TextBlock Text="{Binding ReviewBadge}" FontSize="11" Foreground="#B45309"
+                                                    <TextBlock Text="{Binding ReviewBadge}" FontSize="12" Foreground="#B45309"
                                                                VerticalAlignment="Center" Margin="4,0"
                                                                ToolTip.Tip="{Binding OcrScore, StringFormat='OCR 置信度：{0}'}" />
                                                 </DataTemplate>
@@ -262,7 +260,7 @@
                                         <DataGridTemplateColumn Header="类型" Width="96">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate x:DataType="vm:ScreenElementViewModel">
-                                                    <TextBlock Text="{Binding Kind.Label}" VerticalAlignment="Center" Margin="6,0" />
+                                                    <TextBlock Text="{Binding Kind.Label}" VerticalAlignment="Center" Margin="8,0" />
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                             <DataGridTemplateColumn.CellEditingTemplate>

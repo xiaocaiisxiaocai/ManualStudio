@@ -5,18 +5,16 @@
              x:Class="ManualStudio.Desktop.Views.MachinesView"
              x:DataType="vm:MachinesViewModel">
 
-    <Grid ColumnDefinitions="220,*" Margin="16,12,16,16">
-        <DockPanel Margin="0,0,16,0">
-            <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,10">
-                <TextBlock Classes="h1" Text="机型" />
-                <TextBlock Classes="muted" TextWrapping="Wrap" Text="填写机型资料后，系统会自动用于手册；适用功能决定带入的内容。" />
-            </StackPanel>
-            <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
-                  ColumnSpacing="4" RowSpacing="4" Margin="0,8,0,0">
-                <Button Content="新建" Command="{Binding NewCommand}" HorizontalContentAlignment="Center" />
-                <Button Grid.Column="1" Content="删除" Command="{Binding DeleteCommand}" HorizontalContentAlignment="Center" />
+    <Grid ColumnDefinitions="240,*" Margin="16,12,0,0">
+        <DockPanel Margin="0,0,16,16">
+            <!-- Buttons stretch to the list's edges so the group lines up with it. -->
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                  ColumnSpacing="8" RowSpacing="8" Margin="0,0,0,12">
+                <Button Content="新建机型" Command="{Binding NewCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1" Content="删除" Command="{Binding DeleteCommand}" Classes="danger"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
                 <Button Grid.Row="1" Grid.ColumnSpan="2" Content="基于此机型新建" Command="{Binding DeriveCommand}"
-                        HorizontalContentAlignment="Center" />
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             </Grid>
             <ListBox ItemsSource="{Binding Machines}" SelectedItem="{Binding SelectedMachine}">
                 <ListBox.ItemTemplate>
@@ -30,8 +28,16 @@
             </ListBox>
         </DockPanel>
 
-        <ScrollViewer Grid.Column="1" IsVisible="{Binding HasEditor}" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="8" HorizontalAlignment="Stretch">
+        <DockPanel Grid.Column="1" IsVisible="{Binding HasEditor}">
+        <!-- The save bar stays in view however long the form is. -->
+        <Border DockPanel.Dock="Bottom" Classes="save-bar" Padding="0,12">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Button Content="保存" Command="{Binding SaveCommand}" Classes="accent" MinWidth="88" HorizontalContentAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding Status}" Classes="status" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </Grid>
+        </Border>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8" HorizontalAlignment="Stretch" Margin="0,0,24,16">
                 <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto" RowSpacing="8">
                     <Grid.Styles>
                         <Style Selector="TextBlock.form-label">
@@ -60,32 +66,28 @@
                     </Grid>
                 </Expander>
 
-                <TextBlock Classes="h2" Text="设备参数" />
-                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                           Text="请填写这台设备的规格与名称。留空时会沿用基础机型资料；仍未填写的项目会在生成手册前提醒。" />
+                <TextBlock Classes="h2" Text="设备参数" Margin="0,8,0,0" />
                 <ItemsControl ItemsSource="{Binding Variables}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:VariableRowViewModel">
                             <Grid ColumnDefinitions="120,*,Auto" Margin="0,0,0,4">
                                 <Grid>
                                     <TextBlock Text="{Binding Key}" IsVisible="{Binding !CanRemove}"
-                                               VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                               Classes="form-label" TextWrapping="Wrap" />
                                     <TextBox Text="{Binding Key}" IsVisible="{Binding CanRemove}"
-                                             PlaceholderText="参数名称" />
+                                             PlaceholderText="参数名称" Margin="0,0,12,0" />
                                 </Grid>
                                 <TextBox Grid.Column="1" Text="{Binding Value}" PlaceholderText="{Binding Hint}" ToolTip.Tip="{Binding Hint}" />
                                 <Button Grid.Column="2" Content="✕" Command="{Binding RemoveCommand}"
-                                        IsVisible="{Binding CanRemove}" Classes="small" VerticalAlignment="Center"
+                                        IsVisible="{Binding CanRemove}" Classes="small danger" VerticalAlignment="Center" Margin="8,0,0,0"
                                         ToolTip.Tip="删除这个自定义设备参数" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Button Content="＋ 新增设备参数" Command="{Binding AddVariableCommand}" Classes="small" HorizontalAlignment="Left" />
+                <Button Content="＋ 新增参数" Command="{Binding AddVariableCommand}" Classes="small" HorizontalAlignment="Left" />
 
-                <TextBlock Classes="h2" Text="适用功能" Margin="0,8,0,0" />
-                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                           Text="勾选这台设备具备的功能，系统会自动加入相应的手册内容。" />
+                <TextBlock Classes="h2" Text="适用功能" Margin="0,16,0,0" />
                 <ItemsControl ItemsSource="{Binding FeatureOptions}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -94,55 +96,49 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:FeatureOptionViewModel">
-                            <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,18,6" MaxWidth="260">
+                            <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,16,8" MaxWidth="260">
                                 <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" />
                             </CheckBox>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <Button Content="添加其他功能" Command="{Binding AddFeatureCommand}" Classes="small" HorizontalAlignment="Left" />
+                <Button Content="＋ 新增功能" Command="{Binding AddFeatureCommand}" Classes="small" HorizontalAlignment="Left" />
 
-                <TextBlock Classes="h2" Text="机构清单" Margin="0,8,0,0" />
+                <TextBlock Classes="h2" Text="机构清单" Margin="0,16,0,0" />
                 <TextBox Text="{Binding MechanismsText}" AcceptsReturn="True" MinHeight="120" PlaceholderText="每行一个机构" />
 
-                <TextBlock Classes="h2" Text="参考资料（AI 起草的依据）" Margin="0,8,0,0" />
-                <TextBlock Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"
-                           ToolTip.Tip="技术规格书、时序图用于起草动作说明；HMI 报警列表、PLC 注释用于起草故障表。支持 docx / doc / pdf / xlsx / csv / txt，图片（如时序图）会先做 OCR。AI 只能使用这里的文字和上面的机型资料。"
-                           Text="规格书与时序图用于起草动作说明，报警表与 PLC 注释用于故障表；AI 只使用这里的资料。" />
+                <TextBlock Classes="h2" Text="参考资料" Margin="0,16,0,0"
+                           ToolTip.Tip="技术规格书、时序图用于起草动作说明；HMI 报警列表、PLC 注释用于起草故障表。支持 docx / doc / pdf / xlsx / csv / txt，图片（如时序图）会先做 OCR。AI 只能使用这里的文字和上面的机型资料。" />
                 <ItemsControl x:Name="DocumentList" ItemsSource="{Binding Documents}" IsVisible="{Binding HasDocuments}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:DocumentRowViewModel">
-                            <Grid ColumnDefinitions="140,*,Auto,Auto" ColumnSpacing="6" Margin="0,0,0,4">
+                            <Grid ColumnDefinitions="140,*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,4">
                                 <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="11"
+                                    <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="12"
                                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Summary}" />
                                 </StackPanel>
                                 <Button Grid.Column="2" Content="查看 / 编辑" Classes="small"
                                         Command="{Binding #DocumentList.((vm:MachinesViewModel)DataContext).OpenDocumentCommand}"
                                         CommandParameter="{Binding}" />
-                                <Button Grid.Column="3" Content="删除" Classes="small"
+                                <Button Grid.Column="3" Content="删除" Classes="small danger"
                                         Command="{Binding #DocumentList.((vm:MachinesViewModel)DataContext).DeleteDocumentCommand}"
                                         CommandParameter="{Binding}" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
-                    <Button Content="＋ 添加文件…" Command="{Binding AddDocumentsCommand}" Classes="small" IsEnabled="{Binding !IsReading}" />
+                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                    <Button Content="＋ 新增文件…" Command="{Binding AddDocumentsCommand}" Classes="small" IsEnabled="{Binding !IsReading}" />
                     <Button Grid.Column="1" Content="＋ 粘贴文字" Command="{Binding PasteDocumentCommand}" Classes="small" />
                     <TextBlock Grid.Column="2" Text="{Binding DocumentStatus}" Classes="muted" FontSize="12"
                                VerticalAlignment="Center" TextWrapping="Wrap" />
                 </Grid>
 
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8,0,0">
-                    <Button Content="保存" Command="{Binding SaveCommand}" Classes="accent" />
-                    <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="#2563EB"
-                               VerticalAlignment="Center" TextWrapping="Wrap" />
-                </Grid>
             </StackPanel>
         </ScrollViewer>
+        </DockPanel>
     </Grid>
 </UserControl>

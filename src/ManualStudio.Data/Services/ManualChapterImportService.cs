@@ -20,7 +20,7 @@ public sealed class ManualChapterImportService(DataContextFactory factory)
         }
         using var db = factory.Create();
         using var transaction = db.Database.BeginTransaction();
-        Replace(db, manualId, 5, "耗材清单", ModuleType.Bom, blocks, "parts", author, replaceParts: true);
+        Replace(db, manualId, 5, "耗材清單", ModuleType.Bom, blocks, "parts", author, replaceParts: true);
         var current = db.Modules.Where(m => m.Key == $"manual.{manualId}.import.parts").OrderByDescending(m => m.Id).First();
         current.Notes = string.Join("\n", tables.Select(t => $"来源 {t.SourceName} / {t.Sheet}，{t.Rows.Count}行。"));
         db.SaveChanges();

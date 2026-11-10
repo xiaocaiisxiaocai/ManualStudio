@@ -8,8 +8,8 @@
 
     <DockPanel Margin="16">
         <!-- Source, target and options -->
-        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,10">
-            <StackPanel Orientation="Horizontal" Spacing="10">
+        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Content="← 返回" Command="{Binding BackCommand}" />
                 <TextBlock Classes="h1" Text="参照旧手册导入" VerticalAlignment="Center" />
             </StackPanel>
@@ -51,15 +51,15 @@
                 </WrapPanel>
             </Grid>
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
-            <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Status}" Classes="status" TextWrapping="Wrap" />
             <Border Classes="panel" IsVisible="{Binding HasModelMappings}" IsEnabled="{Binding !IsBusy}">
-                <StackPanel Spacing="5">
+                <StackPanel Spacing="4">
                     <TextBlock Text="旧型号映射" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                                Text="填写对应的新型号。检测到多个旧型号时请逐项核对，系统不会将它们合并为一个型号。" />
                     <Grid ColumnDefinitions="220,24,*">
-                        <TextBlock Text="旧型号" Classes="muted" FontSize="11" />
-                        <TextBlock Grid.Column="2" Text="新型号" Classes="muted" FontSize="11" />
+                        <TextBlock Text="旧型号" Classes="muted" FontSize="12" />
+                        <TextBlock Grid.Column="2" Text="新型号" Classes="muted" FontSize="12" />
                     </Grid>
                     <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding ModelMappings}">
@@ -70,7 +70,7 @@
                                                    ToolTip.Tip="{Binding Original}" />
                                         <TextBlock Grid.Column="1" Text="→" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="2" Text="{Binding Replacement}" PlaceholderText="{Binding Hint}" />
-                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Validation}" Foreground="#B45309" FontSize="11"
+                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Validation}" Foreground="#B45309" FontSize="12"
                                                    IsVisible="{Binding HasValidation}" TextWrapping="Wrap" />
                                     </Grid>
                                 </DataTemplate>
@@ -81,7 +81,7 @@
             </Border>
         </StackPanel>
 
-        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0" IsVisible="{Binding HasDocument}">
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0" IsVisible="{Binding HasDocument}">
             <Button Content="生成手册" Command="{Binding CreateCommand}" Classes="accent" IsEnabled="{Binding CanCreate}" />
             <Button Content="能改用模块库的都改用" Command="{Binding UseLibraryEverywhereCommand}" />
         </StackPanel>
@@ -96,7 +96,7 @@
                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <StackPanel Orientation="Horizontal" Spacing="4">
                                     <Border Classes="badge" Background="#DBEAFE"><TextBlock Text="{Binding TypeLabel}" /></Border>
-                                    <TextBlock Text="{Binding Summary}" FontSize="11" Classes="muted" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Summary}" FontSize="12" Classes="muted" VerticalAlignment="Center" />
                                 </StackPanel>
                             </StackPanel>
                             <ComboBox Grid.Column="1" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction}"
@@ -107,7 +107,7 @@
             </ListBox>
             <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="#E5E7EB" />
             <!-- Preview of the selected section and findings -->
-            <DockPanel Grid.Column="2" Margin="10,0,0,0">
+            <DockPanel Grid.Column="2" Margin="12,0,0,0">
                 <Border DockPanel.Dock="Bottom" Classes="panel" Margin="0,8,0,0" MaxHeight="160">
                     <ScrollViewer>
                         <StackPanel Spacing="2">
@@ -122,7 +122,7 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Border>
-                <TextBlock DockPanel.Dock="Top" Classes="h2" Text="内容预览（转换后）" Margin="0,0,0,6" />
+                <TextBlock DockPanel.Dock="Top" Classes="h2" Text="内容预览（转换后）" Margin="0,0,0,8" />
                 <ScrollViewer>
                     <views:BlocksPreview DataContext="{Binding PreviewBlocks}" />
                 </ScrollViewer>

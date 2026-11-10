@@ -23,7 +23,7 @@
                 </ComboBox>
             </Grid>
             <Border Classes="panel">
-                <StackPanel Spacing="10">
+                <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                         <TextBlock Text="模拟器窗口" VerticalAlignment="Center" />
                         <DockPanel Grid.Column="1">
@@ -55,17 +55,17 @@
                                 ToolTip.Tip="一次选择多张截图（png / jpg / webp / bmp），按文件名顺序导入" />
                         <Button Content="截取当前画面" Command="{Binding CaptureCurrentCommand}" IsEnabled="{Binding !IsBusy}" />
                         <Button Content="自动遍历画面…" Command="{Binding CrawlCommand}" IsEnabled="{Binding !IsBusy}" />
-                        <Button Content="停止" Command="{Binding StopCommand}" IsEnabled="{Binding IsBusy}" Margin="0,0,18,0" />
+                        <Button Content="停止" Command="{Binding StopCommand}" IsEnabled="{Binding IsBusy}" Margin="0,0,16,0" />
                         <Button Content="从文件夹导入…" Command="{Binding ImportFolderCommand}" IsEnabled="{Binding !IsBusy}"
                                 ToolTip.Tip="人机截图功能存到 USB / SD 卡的图片，或手动保存的截图" />
-                        <Button Content="导入多语言文字表…" Command="{Binding ImportTextTableCommand}" IsEnabled="{Binding !IsBusy}" Margin="0,0,18,0"
+                        <Button Content="导入多语言文字表…" Command="{Binding ImportTextTableCommand}" IsEnabled="{Binding !IsBusy}" Margin="0,0,16,0"
                                 ToolTip.Tip="GP-Pro EX 文字表导出的 CSV / Excel（每种语言一列）：为画面元件和释义库补上英文、简中文字" />
                         <Button Content="清空截图" Command="{Binding ClearCommand}" IsEnabled="{Binding !IsBusy}" />
                     </WrapPanel>
                     <CheckBox IsChecked="{Binding ClassifyWithAi}" FontSize="12"
                               Content="应用时用 AI 补全空说明（只补空白，写入后标记待确认；模型不可用会提示）" />
                     <TextBlock Text="{Binding TextTablePreview}" IsVisible="{Binding HasTextTablePreview}"
-                               Classes="muted" FontSize="11" TextWrapping="Wrap" />
+                               Classes="muted" FontSize="12" TextWrapping="Wrap" />
                     <Expander Header="遍历设置" Padding="8">
                         <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
                             <Grid.Styles>
@@ -94,10 +94,10 @@
                 </StackPanel>
             </Border>
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
-            <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Status}" Classes="status" TextWrapping="Wrap" />
         </StackPanel>
 
-        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,8,0,0" IsVisible="{Binding HasRows}">
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,8,0,0" IsVisible="{Binding HasRows}">
             <TextBlock Text="{Binding NotCapturedText}" Classes="muted" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Classes="toolbar">
                 <Button Content="应用所选画面" Command="{Binding ApplySelectedCommand}" IsEnabled="{Binding !IsBusy}" />
@@ -112,13 +112,13 @@
             <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" IsVisible="{Binding HasRows}" Margin="0,0,12,0">
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:CaptureRowViewModel">
-                        <StackPanel Spacing="3" Margin="0,4">
+                        <StackPanel Spacing="4" Margin="0,4">
                             <Image Source="{Binding Thumbnail}" Width="200" HorizontalAlignment="Left" Stretch="Uniform" />
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding ReviewBadge}" FontSize="11" Foreground="#B45309" TextTrimming="CharacterEllipsis" />
-                            <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding ReviewBadge}" FontSize="12" Foreground="#B45309" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
                                 <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusColor}" FontSize="12" />
-                                <TextBlock Text="{Binding Match.Label}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Match.Label}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </StackPanel>
                     </DataTemplate>
@@ -134,7 +134,7 @@
                         <TextBlock Grid.Column="2" Text="对应手册画面" VerticalAlignment="Center" Margin="16,0,8,0" />
                         <ComboBox Grid.Column="3" ItemsSource="{Binding Matches}" SelectedItem="{Binding Match}" HorizontalAlignment="Stretch" />
                     </Grid>
-                    <StackPanel Orientation="Horizontal" Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
                         <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusColor}" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding Size}" Classes="muted" />
                     </StackPanel>

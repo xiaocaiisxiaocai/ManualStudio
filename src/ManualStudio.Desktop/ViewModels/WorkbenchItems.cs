@@ -78,4 +78,10 @@ public sealed partial class ChapterEditorViewModel(ManualNode node, string? disp
     public partial bool Numbered { get; set; } = node.Numbered;
 
     public bool IsDirty => Title != _originalTitle || Numbered != Node.Numbered;
+
+    /// <summary>
+    /// A chapter has no body of its own: its text lives in the sections under it. This adds one and opens it for writing,
+    /// so adjusting an empty chapter does not end at a title box.
+    /// </summary>
+    public CommunityToolkit.Mvvm.Input.IAsyncRelayCommand? AddSectionCommand { get; init; }
 }

@@ -276,11 +276,12 @@ public sealed class CaptureTests : IDisposable
             using var ocr = new PaddleOcrEngine();
             var source = new WindowScreenSource(window.Handle, null, mode);
             initial = await ObserveWindowAsync(source, ocr, "initial");
-            var machines = initial.Texts
-                .Where(t => TextMatching.Normalize(t.Text) is "机型" or "機型")
+            // The sidebar has two entries; 维护与配置 opens on its first tab, the machine editor.
+            var maintenance = initial.Texts
+                .Where(t => TextMatching.Normalize(t.Text) is "维护与配置" or "維護與配置")
                 .MinBy(t => t.Box.X);
-            Assert.NotNull(machines);
-            await source.ClickAsync(machines.Box.X + machines.Box.Width / 2, machines.Box.Y + machines.Box.Height / 2);
+            Assert.NotNull(maintenance);
+            await source.ClickAsync(maintenance.Box.X + maintenance.Box.Width / 2, maintenance.Box.Y + maintenance.Box.Height / 2);
 
             var stableMatches = 0;
             for (var attempt = 1; attempt <= 8 && stableMatches < 2; attempt++)
@@ -292,7 +293,7 @@ public sealed class CaptureTests : IDisposable
                 stableMatches = isMachinesPage ? stableMatches + 1 : 0;
             }
             Assert.True(stableMatches >= 2,
-                "点击一次「机型」后，未连续两次观察到稳定的机型编辑页。" + Environment.NewLine + string.Join(Environment.NewLine, observations));
+                "点击一次「维护与配置」后，未连续两次观察到稳定的机型编辑页。" + Environment.NewLine + string.Join(Environment.NewLine, observations));
 
             // The app writes its own log from the first moment.
             var logFile = Assert.Single(Directory.GetFiles(Path.Combine(data, "logs"), "manualstudio-*.log"));
@@ -363,15 +364,15 @@ public sealed class CaptureTests : IDisposable
         {
             Has("机型代码", "機型代碼"),
             Has("机型名称", "機型名稱"),
-            Has("产品系列", "產品系列"),
-            Has("基础机型", "基礎機型"),
+            Has("设备参数", "設備參數"),
+            Has("适用功能", "適用功能"),
         };
         var sections = new[]
         {
-            Has("变量", "變量"),
-            Has("功能选项", "功能選項"),
+            Has("新建机型", "新建機型"),
+            Has("基于此机型新建", "基於此機型新建"),
             Has("机构清单", "機構清單"),
-            Has("参考资料", "參考資料"),
+            Has("机型资料", "機型資料"),
         };
         var editorCount = editorFields.Count(hit => hit);
         var sectionCount = sections.Count(hit => hit);

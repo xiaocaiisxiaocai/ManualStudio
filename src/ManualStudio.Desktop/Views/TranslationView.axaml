@@ -9,19 +9,19 @@
     <UserControl.Resources>
         <!-- One language cell: editable translation, reviewed flag, term warning; background shows the status. -->
         <DataTemplate x:Key="CellTemplate" x:DataType="vm:TranslationCellViewModel">
-            <Border Background="{Binding Background}" Padding="4,3">
+            <Border Background="{Binding Background}" Padding="4,4">
                 <StackPanel Spacing="2">
                     <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="28" FontSize="12"
                              Background="Transparent" BorderThickness="0,0,0,1" />
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <CheckBox IsChecked="{Binding Reviewed}" Content="已审核" FontSize="11" MinHeight="0" Padding="2,0" />
-                        <TextBlock Text="{Binding TermWarning}" FontSize="11" Foreground="#B45309" VerticalAlignment="Center"
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <CheckBox IsChecked="{Binding Reviewed}" Content="已审核" FontSize="12" MinHeight="0" Padding="2,0" />
+                        <TextBlock Text="{Binding TermWarning}" FontSize="12" Foreground="#B45309" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TermWarning}" />
                     </StackPanel>
-                    <SelectableTextBlock Text="{Binding AiNote}" FontSize="11" Foreground="#7C3AED" TextWrapping="Wrap"
+                    <SelectableTextBlock Text="{Binding AiNote}" FontSize="12" Classes="status" TextWrapping="Wrap"
                                          IsVisible="{Binding HasAiNote}" />
                     <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasSuggestion}">
-                        <TextBlock Text="{Binding SuggestionText}" FontSize="11" Foreground="#6B7280" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding SuggestionText}" FontSize="12" Foreground="#6B7280" TextWrapping="Wrap"
                                    ToolTip.Tip="{Binding SuggestionSource}" VerticalAlignment="Center" />
                         <Button Grid.Column="1" Content="采用" Command="{Binding UseSuggestionCommand}" Classes="small" Margin="4,0,0,0"
                                 ToolTip.Tip="填入这个译文作为草稿，再按原文的差别修改" />
@@ -47,7 +47,7 @@
                 </ComboBox>
             </Grid>
 
-            <Border Classes="panel" Padding="14" BorderBrush="#2563EB" BorderThickness="1">
+            <Border Classes="panel" Padding="16" BorderBrush="#2563EB" BorderThickness="1">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="整册翻译作业" />
                     <WrapPanel>
@@ -78,7 +78,7 @@
             </Border>
 
             <CheckBox Content="展开逐句明细（高级：仅处理报告指出的个别句子）" IsChecked="{Binding ShowSentenceDetails}" />
-            <StackPanel Spacing="6" IsVisible="{Binding ShowSentenceDetails}">
+            <StackPanel Spacing="8" IsVisible="{Binding ShowSentenceDetails}">
                 <Grid ColumnDefinitions="Auto,160,*">
                     <TextBlock Text="显示" VerticalAlignment="Center" Margin="0,0,8,0" />
                     <ComboBox Grid.Column="1" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" HorizontalAlignment="Stretch" />
@@ -104,7 +104,7 @@
             <ItemsControl ItemsSource="{Binding Jobs}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="translation:TranslationJobSummary">
-                        <TextBlock Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis"
+                        <TextBlock Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"
                                    ToolTip.Tip="{Binding ReasonText}">
                             <Run Text="整份翻译" /><Run Text=" · " />
                             <Run Text="{Binding Status}" /><Run Text=" · " />
@@ -117,7 +117,7 @@
             </ItemsControl>
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
             <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Status}" Classes="status" TextWrapping="Wrap" />
         </StackPanel>
 
         <Grid>
@@ -132,9 +132,9 @@
                 <DataGridTemplateColumn Header="原文（台灣繁體）" Width="2*">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="vm:SegmentRowViewModel">
-                            <StackPanel Margin="6,4" Spacing="2">
+                            <StackPanel Margin="8,4" Spacing="2">
                                 <SelectableTextBlock Text="{Binding Source}" TextWrapping="Wrap" FontSize="12" />
-                                <TextBlock FontSize="10" Classes="muted" TextTrimming="CharacterEllipsis">
+                                <TextBlock FontSize="12" Classes="muted" TextTrimming="CharacterEllipsis">
                                     <Run Text="{Binding KindLabel}" />
                                     <Run Text=" · " />
                                     <Run Text="{Binding Location}" />

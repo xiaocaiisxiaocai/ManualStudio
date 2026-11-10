@@ -77,7 +77,15 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
     [ObservableProperty] public partial string OcrIgnoreText { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
     [ObservableProperty] public partial string Count { get; set; } = "";
-    [ObservableProperty] public partial int TabIndex { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMainTab))]
+    public partial int TabIndex { get; set; }
+
+    /// <summary>True on the everyday label list; the maintenance tools are reached through one menu instead of tabs.</summary>
+    public bool IsMainTab => TabIndex == 0;
+
+    [RelayCommand]
+    private void ShowTab(string index) => TabIndex = int.Parse(index, System.Globalization.CultureInfo.InvariantCulture);
     [ObservableProperty] public partial bool IsAuditing { get; set; }
     [ObservableProperty] public partial string AuditStatus { get; set; } = "";
     [ObservableProperty] public partial LabelAuditRowViewModel? SelectedFinding { get; set; }

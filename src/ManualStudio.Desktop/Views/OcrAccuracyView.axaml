@@ -15,12 +15,11 @@
 
     <DockPanel Margin="16,12,16,16">
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
-            <StackPanel Orientation="Horizontal" Spacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Content="← 返回设置" Command="{Binding BackToSettingsCommand}" IsVisible="{Binding CanReturnToSettings}" IsEnabled="{Binding !IsBusy}" />
-                <TextBlock Classes="h1" Text="图片识别测试" VerticalAlignment="Center" />
+                <TextBlock Classes="h1" Text="图片识别测试" VerticalAlignment="Center"
+                           ToolTip.Tip="把图片拖到本页（或点「浏览…」）→ 自动识别 → 粘贴肉眼读到的期望文本 → 比对。字符准确率按归一化编辑距离计算，行顺序自动对齐。" />
             </StackPanel>
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="验证当前 OCR 引擎（PaddleOCR PP-OCRv5 中文模型，支持中文与英文）对这张图的识别准确度：把图片拖到本页任意位置（或点「浏览…」）→ 自动识别 → 粘贴你肉眼读到的期望文本 → 比对。字符准确率按归一化后的编辑距离计算，行顺序自动对齐。" />
             <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                 <TextBox Text="{Binding ImagePath}" IsEnabled="{Binding !IsBusy}" PlaceholderText="图片完整路径，或直接拖拽／Ctrl+V 粘贴截图" />
                 <Button Grid.Column="1" Content="浏览…" Command="{Binding PickImageCommand}" IsEnabled="{Binding !IsBusy}" Margin="8,0,0,0" />
@@ -31,7 +30,7 @@
                 <Button Grid.Column="4" Content="比对准确度" Command="{Binding CompareCommand}" Margin="8,0,0,0"
                         ToolTip.Tip="把识别结果与你输入的期望文本逐行对齐比较" />
             </Grid>
-            <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Status}" Classes="status" TextWrapping="Wrap" />
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
         </StackPanel>
 
@@ -39,13 +38,13 @@
             <Grid RowDefinitions="*,Auto">
                 <Border Classes="panel" Padding="12">
                     <DockPanel>
-                        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Classes="h2" Text="长图分块识别" VerticalAlignment="Center" />
                                 <Button Grid.Column="1" Content="导出所有分块 PNG…" Command="{Binding ExportSegmentsCommand}"
                                         IsEnabled="{Binding CanExportSegments}" />
                             </Grid>
-                            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                                        Text="每张卡片显示 OCR 实际使用的原像素裁切图与真实识别文字；未识别出文字的分块也会保留，便于检查裁切范围。" />
                         </StackPanel>
                         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -70,21 +69,21 @@
                                                 </Border>
                                                 <StackPanel Grid.Column="2" Spacing="4">
                                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                                        <Border Background="#2563EB" CornerRadius="10" Padding="7,1" VerticalAlignment="Top">
-                                                            <TextBlock Foreground="White" FontSize="11" FontWeight="SemiBold"
+                                                        <Border Background="#2563EB" CornerRadius="10" Padding="8,1" VerticalAlignment="Top">
+                                                            <TextBlock Foreground="White" FontSize="12" FontWeight="SemiBold"
                                                                        Text="{Binding Index, StringFormat='分块 #{0}'}" />
                                                         </Border>
-                                                        <TextBlock Grid.Column="2" FontSize="11" VerticalAlignment="Top">
+                                                        <TextBlock Grid.Column="2" FontSize="12" VerticalAlignment="Top">
                                                             <Run Text="平均置信度 " /><Run Text="{Binding Score, StringFormat='{}{0:P0}'}" />
                                                         </TextBlock>
                                                     </Grid>
                                                     <SelectableTextBlock Text="{Binding DisplayText}" TextWrapping="Wrap"
                                                                          FontWeight="SemiBold" MinHeight="34" />
-                                                    <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                                                                IsVisible="{Binding HasRefinement}" Text="{Binding RawTextLabel}" />
-                                                    <TextBlock FontSize="11" Foreground="#B45309" TextWrapping="Wrap"
+                                                    <TextBlock FontSize="12" Foreground="#B45309" TextWrapping="Wrap"
                                                                IsVisible="{Binding HasBadge}" Text="{Binding Badge}" />
-                                                    <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap">
+                                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap">
                                                         <Run Text="原图位置 X" /><Run Text="{Binding Box.X}" />
                                                         <Run Text=" Y" /><Run Text="{Binding Box.Y}" />
                                                         <Run Text=" · " /><Run Text="{Binding Box.Width}" /><Run Text="×" /><Run Text="{Binding Box.Height}" />
@@ -102,24 +101,24 @@
 
                 <Expander Grid.Row="1" Header="原始 OCR 合并结果（调试）" Margin="0,8,0,0" IsExpanded="False">
                     <Border Classes="panel" Padding="12">
-                        <StackPanel Spacing="6">
-                            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{Binding EngineDetails}"
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding EngineDetails}"
                                        IsVisible="{Binding EngineDetails, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
-                            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                                        Text="以下为增强识别合并后的原始文字块，按置信度排序，用于排查 OCR；分块卡片按画面位置排序。" />
                             <ScrollViewer MaxHeight="260">
                                 <ItemsControl ItemsSource="{Binding Recognized}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:OcrReading">
-                                            <Border BorderBrush="#EEF0F3" BorderThickness="0,0,0,1" Padding="2,6">
+                                            <Border BorderBrush="#EEF0F3" BorderThickness="0,0,0,1" Padding="2,8">
                                                 <StackPanel Spacing="2">
                                                     <Grid ColumnDefinitions="*,Auto">
                                                         <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontWeight="SemiBold" />
-                                                        <TextBlock Grid.Column="1" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Top">
+                                                        <TextBlock Grid.Column="1" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Top">
                                                             <Run Text="置信度 " /><Run Text="{Binding Score, StringFormat='{}{0:P0}'}" />
                                                         </TextBlock>
                                                     </Grid>
-                                                    <TextBlock FontSize="11" Foreground="#B45309" TextWrapping="Wrap"
+                                                    <TextBlock FontSize="12" Foreground="#B45309" TextWrapping="Wrap"
                                                                IsVisible="{Binding HasBadge}" Text="{Binding Badge}" />
                                                 </StackPanel>
                                             </Border>
@@ -135,7 +134,7 @@
             <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="8">
                 <Border Classes="panel" Padding="12">
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="8">
                         <TextBlock Classes="h2" Text="期望文本（每行一句）" />
                         <TextBox Text="{Binding ExpectedText}" Height="220" AcceptsReturn="True" TextWrapping="Wrap"
                                  PlaceholderText="把你从图上肉眼读到的文字逐行粘贴到这里；行顺序不必与识别结果一致" />
@@ -145,7 +144,7 @@
                 </Border>
 
                 <Border Classes="panel" Padding="12">
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="8">
                         <TextBlock Classes="h2" Text="准确度报告" />
                         <TextBlock Text="{Binding ReportHeadline}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <ScrollViewer MaxHeight="360">

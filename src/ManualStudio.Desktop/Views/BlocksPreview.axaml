@@ -12,7 +12,7 @@
                 <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,2" />
             </DataTemplate>
             <DataTemplate DataType="content:SubheadingBlock">
-                <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Margin="0,6,0,2" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Margin="0,8,0,2" TextWrapping="Wrap" />
             </DataTemplate>
             <DataTemplate DataType="content:ListBlock">
                 <ItemsControl ItemsSource="{Binding Items}" Margin="12,2,0,2">
@@ -24,7 +24,7 @@
                 </ItemsControl>
             </DataTemplate>
             <DataTemplate DataType="content:TableBlock">
-                <Border BorderBrush="#D1D5DB" BorderThickness="1" Padding="6" Margin="0,4" CornerRadius="3">
+                <Border BorderBrush="#D1D5DB" BorderThickness="1" Padding="8" Margin="0,4" CornerRadius="3">
                     <views:TablePreviewView DataContext="{Binding}" />
                 </Border>
             </DataTemplate>

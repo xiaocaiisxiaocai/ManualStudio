@@ -29,7 +29,7 @@ public sealed class TablePreviewView : UserControl
         };
         _status = new TextBlock
         {
-            FontSize = 11,
+            FontSize = 12,
             Foreground = Brushes.DimGray,
             Margin = new Thickness(2, 5, 0, 0),
         };

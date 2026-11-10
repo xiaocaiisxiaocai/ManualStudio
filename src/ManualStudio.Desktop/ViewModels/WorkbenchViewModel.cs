@@ -94,6 +94,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [ObservableProperty] public partial string RenderedTitle { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
     [ObservableProperty] public partial string IssueSummary { get; set; } = "";
+    [ObservableProperty] public partial bool IsIssuesExpanded { get; set; }
     [ObservableProperty] public partial string LibrarySearch { get; set; } = "";
     [ObservableProperty] public partial Choice LibraryType { get; set; }
     [ObservableProperty] public partial LibraryItemViewModel? SelectedLibraryItem { get; set; }
@@ -205,7 +206,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         foreach (var root in render.Manual.AllSections()) ManualPreview.Add(new PreviewSectionViewModel(this, root));
         _sections = render.Manual.AllSections().ToDictionary(s => s.NodeId);
         _modules = _services.Library.GetMany(_manual.Nodes.Where(n => n.ModuleId is not null).Select(n => n.ModuleId!.Value));
-        var flagged = render.Issues.Where(i => i.Severity != IssueSeverity.Info && i.NodeId is not null).Select(i => i.NodeId!.Value).ToHashSet();
+        // Only what stops the Word from being generated is marked in the contents; reminders stay in the issue list.
+        var flagged = render.Issues.Where(i => ReleaseRules.Blocks(i) && i.NodeId is not null).Select(i => i.NodeId!.Value).ToHashSet();
 
         _suppressSelection = true;
         try
@@ -498,7 +500,11 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         {
             _sourceChapterTitle = target.Node.Title;
             _displayChapterTitle = PreviewSection?.Title ?? target.Node.Title;
-            Editor = new ChapterEditorViewModel(target.Node, _displayChapterTitle);
+            var chapter = target.Node;
+            Editor = new ChapterEditorViewModel(chapter, _displayChapterTitle)
+            {
+                AddSectionCommand = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(() => AddSectionAsync(chapter)),
+            };
             return;
         }
         if (_services.Manuals.LoadNodeContent(target.Node) is not { } content)
@@ -651,15 +657,38 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [RelayCommand]
     private async Task NewModule()
     {
-        if (await _services.Dialogs.AskAsync("新建本机型模块", "模块标题", "", "模块类型", Labels.ModuleTypes) is not { } form)
-            return;
-        if (!await EnsureEditorSavedAsync("新建模块前，要保存编辑区中未保存的修改吗？"))
-            return;
         var (parent, index) = InsertionPoint();
-        ManualNode? node = null;
-        if (await TryAsync(() => node = _services.Manuals.AddNewModule(_manual, parent, index, (ModuleType)form.Choice!, form.Text, _services.Author)))
-            Rebuild(node);
+        await AddSectionAsync(parent, index);
     }
+
+    /// <summary>Adds a section at the end of <paramref name="chapter"/> and opens it for writing.</summary>
+    internal Task AddSectionAsync(ManualNode chapter) => AddSectionAsync(chapter, chapter.Children.Count);
+
+    /// <summary>
+    /// Adds a section of body text and opens it in place, ready to type. Only a title is asked for: tables, pictures and
+    /// screens are added inside the section with 添加内容, so the employee never picks a module type.
+    /// </summary>
+    private async Task AddSectionAsync(ManualNode? parent, int index)
+    {
+        if (!await EnsureEditorSavedAsync("新增一节前，要保存当前修改吗？"))
+            return;
+        // Starts empty: prefilling the chapter title would print 「2 動作概述」 followed by 「2.1 動作概述」.
+        if (await _services.Dialogs.AskAsync("新增一节", "节标题（留空则沿用章名）", "") is not { } form)
+            return;
+        var title = string.IsNullOrWhiteSpace(form.Text) ? parent?.Title ?? "新的一节" : form.Text.Trim();
+        ManualNode? node = null;
+        if (!await TryAsync(() => node = _services.Manuals.AddNewModule(_manual, parent, index, ModuleType.Text, title, _services.Author)))
+            return;
+        Rebuild(node);
+        await BeginPreviewEditAsync(node!.Id);
+        Status = $"已新增「{title}」，直接输入正文后按「完成」。";
+    }
+
+    /// <summary>Writing into an empty chapter from the document: the same as 新增一节 under that chapter.</summary>
+    internal Task AddSectionToChapterAsync(int chapterNodeId) =>
+        _manual.Nodes.FirstOrDefault(n => n.Id == chapterNodeId && n.Kind == NodeKind.Chapter) is { } chapter
+            ? AddSectionAsync(chapter)
+            : Task.CompletedTask;
 
     [RelayCommand]
     private async Task RemoveNode()
@@ -949,11 +978,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             var blocking = issues.Where(ReleaseRules.Blocks).Select(i => i.Message).Distinct().ToList();
             if (blocking.Count > 0)
             {
-                await _services.Dialogs.ShowMessageAsync("不能导出正式版",
-                    $"还有 {blocking.Count} 个问题需要先处理（见下方检查结果）：\n"
-                    + string.Join("\n", blocking.Take(12).Select(m => "· " + m)) + (blocking.Count > 12 ? "\n……" : "")
-                    + "\n\n正式版中不能有【待確認】（包括还没核对的 AI 草稿）、未填的变量、缺少的图片、没有说明的画面元件或未翻译的句子。"
-                    + "需要先给别人看的话，请用「导出草稿」。");
+                // Open the issue list so every item can be clicked to its section. No draft is offered: the user
+                // fixes the listed items and generates the Word again.
+                IsIssuesExpanded = true;
+                await _services.Dialogs.ShowMessageAsync("还不能生成 Word",
+                    $"还有 {blocking.Count} 项要处理，已在下方检查结果中列出，点击可定位：\n"
+                    + string.Join("\n", blocking.Take(8).Select(m => "· " + m)) + (blocking.Count > 8 ? "\n……" : ""));
                 return;
             }
             var warnings = issues.Where(ReleaseRules.NeedsConfirmation).Select(i => i.Message).Distinct().ToList();
@@ -967,7 +997,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 .MinBy(s => s.CreatedAt);
             if (earlier is not null && !await _services.Dialogs.ConfirmAsync("版本号",
                     $"版本 {_manual.Version} 已于 {earlier.CreatedAt:yyyy-MM-dd HH:mm} 正式发行过。同一个版本号却内容不同会造成混淆，"
-                    + $"建议先在上方修改版本号并「保存信息」。\n\n仍用版本 {_manual.Version} 发行吗？", "仍然发行"))
+                    + $"建议先在「手册信息」中修改版本号并保存。\n\n仍用版本 {_manual.Version} 发行吗？", "仍然发行"))
                 return;
         }
 

@@ -60,7 +60,7 @@ public sealed class PlainManualWorkflowTests
                 Assert.Contains(machine.Name, list.NewTitle);
                 Assert.DoesNotContain("{", list.NewTitle);
                 list.NewMachine = list.Machines.Single(item => item.Id == second.Id);
-                Assert.Equal("第二设备 PLAIN-2 操作说明书", list.NewTitle);
+                Assert.Equal("第二設備 PLAIN-2 操作說明書", list.NewTitle);
                 list.NewTitle = "客户专用说明书";
                 list.NewMachine = list.Machines.Single(item => item.Id == machine.Id);
                 Assert.Equal("客户专用说明书", list.NewTitle);
@@ -80,8 +80,8 @@ public sealed class PlainManualWorkflowTests
                 Snap(window, output, "manual-list-980.png");
                 window.Width = 1440; window.Height = 900;
                 await list.CreateCommand.ExecuteAsync(null);
-                Assert.Equal("第二设备 PLAIN-2 操作说明书", Assert.IsType<WorkbenchViewModel>(main.CurrentPage).ManualTitle);
-                Assert.Contains(services.Manuals.List(), item => item.Title == "第二设备 PLAIN-2 操作说明书");
+                Assert.Equal("第二設備 PLAIN-2 操作說明書", Assert.IsType<WorkbenchViewModel>(main.CurrentPage).ManualTitle);
+                Assert.Contains(services.Manuals.List(), item => item.Title == "第二設備 PLAIN-2 操作說明書");
 
                 main.OpenWorkbench(legacy.Id);
                 var workbench = Assert.IsType<WorkbenchViewModel>(main.CurrentPage);

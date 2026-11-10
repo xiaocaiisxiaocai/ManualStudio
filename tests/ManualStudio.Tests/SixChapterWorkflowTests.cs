@@ -34,6 +34,16 @@ public sealed class SixChapterWorkflowTests
         Assert.NotEqual(SixChapterConflictChecks.Fingerprint(manual), SixChapterConflictChecks.Fingerprint(new RenderedManual()));
     }
     [Fact]
+    public void Printed_chapter_titles_and_default_manual_title_are_Traditional_Chinese()
+    {
+        // These strings end up in the zh-TW Word as headings and on the cover.
+        var title = ManualTitles.Default(new Machine { Code = "CSZR-103C", Name = "TRAY式雙工位收放板機" });
+        foreach (var text in SixChapterManualService.ChapterTitles.Append(title))
+            Assert.Empty(ManualStudio.Language.ChineseConverter.Shared.SimplifiedCharacters(text));
+        Assert.Equal(6, SixChapterManualService.ChapterTitles.Count);
+    }
+
+    [Fact]
     public void Real_CSU713B_manual_produces_six_chapter_Chinese_word_and_preserves_Excel_rows()
     {
         var path = Path.Combine(Environment.GetEnvironmentVariable("MANUALSTUDIO_REAL_MANUALS")
@@ -155,8 +165,8 @@ public sealed class SixChapterWorkflowTests
             Assert.Equal(2, partsContent.Blocks.OfType<TableBlock>().Count());
             Assert.Equal(477, partsContent.Blocks.OfType<TableBlock>().Sum(t => t.Rows.Count));
             Assert.Equal(17, manual.Nodes.Count(n => n.ParentId == roots[2].Id));
-            roots[2].Title = "人机接口操作说明";
-            roots[5].Title = "耗材与清单";
+            roots[2].Title = "人機介面操作說明";
+            roots[5].Title = "耗材與清單";
             manuals.SaveStructure(manual);
             var actionNode = manual.Nodes.Single(n => n.ModuleId == action.Id);
             var editedModule = manuals.SaveNodeContent(manual, actionNode, "仅本册修改", [new ParagraphBlock { Text = "只修改这一册" }], null, "测试");
@@ -172,7 +182,7 @@ public sealed class SixChapterWorkflowTests
             DocxExporter.Export(render.Manual, target, new ExportOptions { Draft = true, ResolveAsset = assets.GetPath });
             using var doc = WordprocessingDocument.Open(target, false);
             var text = doc.MainDocumentPart!.Document.Body!.InnerText;
-            Assert.Contains("动作概述", text);
+            Assert.Contains("動作概述", text);
             Assert.Contains("缺板架", text);
             Assert.Contains("C-CSL713B1GA2", text);
             Assert.Contains("C-EC017000411", text);

@@ -7,27 +7,29 @@
              x:Class="ManualStudio.Desktop.Views.ManualListView"
              x:DataType="vm:ManualListViewModel">
 
-    <Grid Margin="20">
+    <UserControl.Styles>
+        <!-- Row actions show on the selected row (a tap selects it on a touch screen) and on the row under the pointer. -->
+        <Style Selector="ListBoxItem StackPanel.row-actions"><Setter Property="Opacity" Value="0" /></Style>
+        <Style Selector="ListBoxItem:pointerover StackPanel.row-actions"><Setter Property="Opacity" Value="1" /></Style>
+        <Style Selector="ListBoxItem:selected StackPanel.row-actions"><Setter Property="Opacity" Value="1" /></Style>
+    </UserControl.Styles>
+
+    <Grid Margin="{StaticResource PagePadding}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="3*" MinWidth="300" />
             <ColumnDefinition Width="2*" MinWidth="320" />
         </Grid.ColumnDefinitions>
-        <DockPanel Margin="0,0,20,0">
+        <DockPanel Margin="0,0,24,0">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12" Spacing="4">
                 <TextBlock Classes="h1" Text="手册" />
-                <TextBlock Classes="muted" Text="双击手册打开组装工作台。" />
-                <TextBlock Foreground="#2563EB" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static local:Converters.IsNotEmpty}}" />
-            </StackPanel>
-            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Classes="toolbar" Margin="0,8,0,0">
-                <Button Content="打开" Command="{Binding OpenCommand}" CommandParameter="{x:Null}" />
-                <Button Content="删除" Command="{Binding DeleteCommand}" CommandParameter="{x:Null}" />
+                <TextBlock Classes="status" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static local:Converters.IsNotEmpty}}" />
             </StackPanel>
             <Grid>
                 <ListBox x:Name="ManualList" ItemsSource="{Binding Manuals}" SelectedItem="{Binding SelectedManual}"
                          DoubleTapped="OnManualDoubleTapped">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="data:ManualSummary">
-                            <Grid ColumnDefinitions="*,Auto" Margin="2,4">
+                            <Grid ColumnDefinitions="*,Auto,Auto" Margin="4,8">
                                 <StackPanel Spacing="2">
                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis">
@@ -38,13 +40,19 @@
                                         <Run Text="{Binding Version}" />
                                     </TextBlock>
                                 </StackPanel>
-                                <TextBlock Grid.Column="1" Classes="muted" FontSize="12" VerticalAlignment="Top" Margin="12,2,0,0"
+                                <TextBlock Grid.Column="1" Classes="muted" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0"
                                            Text="{Binding UpdatedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+                                <StackPanel Grid.Column="2" Classes="row-actions" Orientation="Horizontal" Spacing="4" Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <Button Content="打开" Classes="small accent" CommandParameter="{Binding}"
+                                            Command="{Binding $parent[ListBox].((vm:ManualListViewModel)DataContext).OpenCommand}" />
+                                    <Button Content="删除" Classes="small danger" CommandParameter="{Binding}"
+                                            Command="{Binding $parent[ListBox].((vm:ManualListViewModel)DataContext).DeleteCommand}" />
+                                </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock Classes="muted" Text="还没有手册。选择机型即可建立六章中文手册。"
+                <TextBlock Classes="muted" Text="还没有手册"
                            HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsEmpty}" />
             </Grid>
         </DockPanel>
@@ -53,7 +61,7 @@
         <Border Classes="panel" VerticalAlignment="Top" Padding="16">
             <StackPanel Spacing="8">
                 <TextBlock Classes="h2" Text="新建手册" />
-                <TextBlock Text="机型" Margin="0,6,0,0" />
+                <TextBlock Text="机型" Margin="0,4,0,0" />
                 <ComboBox ItemsSource="{Binding Machines}" SelectedItem="{Binding NewMachine}" HorizontalAlignment="Stretch">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="model:Machine">
@@ -71,17 +79,10 @@
                 <TextBox Text="{Binding NewManualNo}" PlaceholderText="例如 SAA-103C-OM-001" />
                 <Button Content="创建手册" Command="{Binding CreateCommand}" Classes="accent" HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Center" Margin="0,8,0,0" />
-                <Expander Header="更多选项">
-                    <StackPanel Spacing="6">
-                        <CheckBox Content="改用已保存的模板" IsChecked="{Binding UseCustomTemplate}"/>
-                        <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding NewTemplate}" IsEnabled="{Binding UseCustomTemplate}" HorizontalAlignment="Stretch">
-                            <ComboBox.ItemTemplate><DataTemplate x:DataType="model:ManualTemplate"><TextBlock Text="{Binding Name}"/></DataTemplate></ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <Separator Margin="0,6" />
-                        <Button Content="参照旧手册创建…" Command="{Binding ReferenceImportCommand}" HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Center" />
-                    </StackPanel>
-                </Expander>
+                <!-- New manuals always use the six-chapter structure; the only alternative is starting from an old manual. -->
+                <Button Content="参照旧手册创建…" Command="{Binding ReferenceImportCommand}" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+
             </StackPanel>
         </Border>
         </ScrollViewer>
