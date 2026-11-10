@@ -13,8 +13,10 @@ namespace ManualStudio.Desktop.ViewModels;
 /// OCR 校准页：用当前 OCR 引擎识别一张图，与人工输入的期望文本对比，给出字符准确率、行对齐与逐行差异，
 /// 用来回答「当前 OCR 识别度到底怎么样」。
 /// </summary>
-public sealed partial class OcrAccuracyViewModel(AppServices services) : ViewModelBase, IActivatable
+public sealed partial class OcrAccuracyViewModel(AppServices services, Action? returnToSettings = null) : ViewModelBase, IActivatable
 {
+    public bool CanReturnToSettings => returnToSettings is not null;
+    [RelayCommand] private void BackToSettings() => returnToSettings?.Invoke();
     public ObservableCollection<OcrReading> Recognized { get; } = [];
     public ObservableCollection<OcrSegmentViewModel> Segments { get; } = [];
     public ObservableCollection<string> ReportLines { get; } = [];

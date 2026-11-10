@@ -19,15 +19,22 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     private readonly Dictionary<Guid, (Block Source, Block Display, string Snapshot)> _displaySources = [];
     private readonly string _sourceTitle;
     private readonly string _displayTitle;
+    private readonly IReadOnlyDictionary<string, string>? _displayValues;
+    private readonly bool _preserveAutomaticFields;
+    private readonly IReadOnlyList<string>? _displayFeatures;
 
     public ModuleEditorViewModel(AppServices services, ModuleType type, string title, IEnumerable<Block> blocks, Condition? condition,
         string sourceInfo, MachineLineage? lineage = null, string? moduleKey = null,
-        IReadOnlyDictionary<string, string>? displayValues = null)
+        IReadOnlyDictionary<string, string>? displayValues = null, bool preserveAutomaticFields = false,
+        IReadOnlyList<string>? displayFeatures = null)
     {
         Services = services;
         ModuleKey = moduleKey;
         Lineage = lineage;
         Type = type;
+        _displayValues = displayValues;
+        _preserveAutomaticFields = preserveAutomaticFields;
+        _displayFeatures = displayFeatures;
         string Show(string text) => displayValues is null ? text : InlineText.Resolve(text, key => displayValues.GetValueOrDefault(key));
         _sourceTitle = title;
         _displayTitle = Show(title);
@@ -64,8 +71,8 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     public string TypeLabel => Labels.Of(Type);
     public string SourceInfo { get; }
     public ObservableCollection<BlockViewModel> Blocks { get; } = [];
-    public IEnumerable<BlockViewModel> DisplayBlocks => Blocks.Where(block => Lineage is null
-        || Condition.Allows(Condition.Parse(block.ConditionText), Lineage.Features));
+    public IEnumerable<BlockViewModel> DisplayBlocks => Blocks.Where(block => (_displayFeatures ?? Lineage?.Features) is not { } features
+        || Condition.Allows(Condition.Parse(block.ConditionText), features));
     internal void RefreshDisplayBlocks() => OnPropertyChanged(nameof(DisplayBlocks));
 
     [ObservableProperty]
@@ -99,13 +106,32 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
             IsDirty = true;
     }
 
-    public string BuildTitle() => Title == _displayTitle ? _sourceTitle : Title.Trim();
+    public string BuildTitle() => Title == _displayTitle ? _sourceTitle
+        : _preserveAutomaticFields && _displayValues is not null ? AutomaticFieldText.Restore(_sourceTitle, Title.Trim(), _displayValues) : Title.Trim();
 
     public List<Block> BuildBlocks() => Blocks.Select(editor =>
     {
         var block = editor.ToBlock();
         if (!_displaySources.TryGetValue(editor.Id, out var original)) return block;
         if (ManualJson.Serialize(block) == original.Snapshot) return original.Source.Clone();
+        if (_preserveAutomaticFields && _displayValues is not null)
+        {
+            var fields = new List<string>();
+            original.Source.Clone().MapTexts(text => { fields.Add(text); return text; });
+            if (!fields.Any(text => InlineText.FindVariables(text).Any())) return block;
+            var editedFields = new List<string>();
+            block.Clone().MapTexts(text => { editedFields.Add(text); return text; });
+            if (fields.Count != editedFields.Count)
+                throw new InvalidOperationException("此段包含自动填写的机型资料，请保留这些项目，只修改说明文字。");
+            if (original.Source is TableBlock sourceTable && block is TableBlock editedTable
+                && (sourceTable.Header.Count != editedTable.Header.Count || sourceTable.Rows.Count != editedTable.Rows.Count
+                    || sourceTable.Rows.Where((row, index) => row.Count != editedTable.Rows[index].Count
+                        || row.Count > 0 && !InlineText.FindVariables(row[0]).Any() && row[0] != editedTable.Rows[index][0]).Any()))
+                throw new InvalidOperationException("此表包含自动填写的机型资料，请在机型资料中修改参数，保留表格项目顺序。");
+            var index = 0;
+            block.MapTexts(text => AutomaticFieldText.Restore(fields[index++], text, _displayValues));
+            return block;
+        }
         if (block is TableBlock edited && original.Source is TableBlock source && original.Display is TableBlock display)
             RestoreUnchangedCells(source, display, edited);
         return block;

@@ -11,8 +11,9 @@ using ManualStudio.Translation;
 
 namespace ManualStudio.Desktop.ViewModels;
 
-public sealed partial class SettingsViewModel(AppServices services) : ViewModelBase, IActivatable, IUnsavedWork
+public sealed partial class SettingsViewModel(AppServices services, LibraryViewModel? contentLibrary = null, Action? openOcrTool = null) : ViewModelBase, IActivatable, IUnsavedWork
 {
+    private readonly LibraryViewModel _contentLibrary = contentLibrary ?? new LibraryViewModel(services);
     public ObservableCollection<VariableRowViewModel> GlobalVariables { get; } = [];
     public string DataFolder => services.Paths.Root;
 
@@ -48,6 +49,36 @@ public sealed partial class SettingsViewModel(AppServices services) : ViewModelB
     [ObservableProperty] public partial string AiStatus { get; set; } = "";
     [ObservableProperty] public partial bool RecordAiTranscripts { get; set; } = true;
     [ObservableProperty] public partial string DiagnosticsStatus { get; set; } = "";
+    [ObservableProperty] public partial string LibraryDataStatus { get; set; } = "";
+    public void DiscardPending() => Activate();
+    public bool CanOpenOcrTool => openOcrTool is not null;
+    [RelayCommand]
+    private async Task OpenOcrTool()
+    {
+        if (await PendingEdits.ResolveAsync(services.Dialogs, this, "打开测试工具前，要保存设置修改吗？")) openOcrTool?.Invoke();
+    }
+
+    [RelayCommand]
+    private async Task ExportContentLibrary()
+    {
+        await _contentLibrary.ExportPackCommand.ExecuteAsync(null);
+        LibraryDataStatus = _contentLibrary.Status;
+    }
+
+    [RelayCommand]
+    private async Task ImportContentLibrary()
+    {
+        try
+        {
+            await _contentLibrary.ImportPackCommand.ExecuteAsync(null);
+            LibraryDataStatus = _contentLibrary.Status;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
+        {
+            UiLog.Failure(ex);
+            LibraryDataStatus = "导入未完成：" + ex.Message;
+        }
+    }
 
     public string LogsFolder => services.Paths.LogsDir;
     public string Version => $"版本 {AppInfo.Version}";

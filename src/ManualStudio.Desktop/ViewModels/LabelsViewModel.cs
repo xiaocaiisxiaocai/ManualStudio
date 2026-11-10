@@ -39,6 +39,10 @@ public sealed class LabelAuditRowViewModel(LabelAuditFinding finding, string lab
 /// <summary>The label library (释义库): fixed explanations of screen texts, sentence templates and the OCR ignore list.</summary>
 public sealed partial class LabelsViewModel(AppServices services) : ViewModelBase, IActivatable, IUnsavedWork
 {
+    private const string GroupToken = "{group}";
+    private const string GroupDisplay = "当前机构";
+    private static readonly IReadOnlyDictionary<string, string> GroupDisplayValues =
+        new Dictionary<string, string> { ["group"] = GroupDisplay };
     private LabelEntry? _entry;
     private string _snapshot = "";
     private string _patternsSnapshot = "";
@@ -61,6 +65,7 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
     [ObservableProperty] public partial string AliasesText { get; set; } = "";
     [ObservableProperty] public partial Choice? Kind { get; set; }
     [ObservableProperty] public partial string Description { get; set; } = "";
+    [ObservableProperty] public partial bool HasAutomaticGroup { get; set; }
     [ObservableProperty] public partial string LabelEn { get; set; } = "";
     [ObservableProperty] public partial Choice? Scope { get; set; }
     [ObservableProperty] public partial Choice? Machine { get; set; }
@@ -92,6 +97,8 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         // Re-read the entry every time the page is shown (a library-pack import may have changed descriptions).
         if (SelectedEntry is { } entry)
             Edit(entry);
+        else if (!HasUnsavedChanges && Entries.FirstOrDefault() is { } first)
+            SelectAndEdit(first);
         else if (!HasUnsavedChanges)
         {
             _entry = null;
@@ -112,6 +119,41 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
     public bool HasUnsavedChanges => HasEntryEdits
         || PatternsSnapshot() != _patternsSnapshot
         || OcrIgnoreText != _ocrIgnoreSnapshot;
+
+    public void DiscardPending()
+    {
+        var selectedId = _entry is { Id: > 0 } current ? current.Id
+            : SelectedEntry is { Id: > 0 } selected ? selected.Id : (int?)null;
+
+        Patterns.Clear();
+        foreach (var pattern in services.Labels.Patterns())
+            Patterns.Add(new PatternRowViewModel(pattern));
+        SelectedPattern = null;
+        OcrIgnoreText = string.Join(Environment.NewLine, services.Settings.OcrIgnore());
+        _patternsSnapshot = PatternsSnapshot();
+        _ocrIgnoreSnapshot = OcrIgnoreText;
+
+        var saved = selectedId is int id ? services.Labels.List().FirstOrDefault(entry => entry.Id == id) : null;
+        if (saved is not null)
+        {
+            if (!services.Labels.List(Search).Any(entry => entry.Id == saved.Id))
+                Search = "";
+            Refresh(saved.Id);
+            SelectAndEdit(Entries.FirstOrDefault(entry => entry.Id == saved.Id) ?? saved);
+            return;
+        }
+
+        _entry = null;
+        Refresh(null);
+        if (Entries.FirstOrDefault() is { } first)
+            SelectAndEdit(first);
+        else
+        {
+            SelectedEntry = null;
+            HasEntry = false;
+            Status = "";
+        }
+    }
 
     public async Task<bool> TrySavePendingAsync()
     {
@@ -192,6 +234,20 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         }
     }
 
+    private void SelectAndEdit(LabelEntry entry)
+    {
+        _suppressSelection = true;
+        try
+        {
+            SelectedEntry = entry;
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+        Edit(entry);
+    }
+
     private void Edit(LabelEntry entry)
     {
         _entry = entry;
@@ -199,14 +255,15 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         Label = entry.Label;
         AliasesText = string.Join("、", entry.Aliases);
         Kind = Kinds.First(c => (ElementKind)c.Value == entry.Kind);
-        Description = entry.Description;
+        HasAutomaticGroup = entry.Description.Contains(GroupToken, StringComparison.Ordinal);
+        Description = FriendlyDescription(entry.Description);
         LabelEn = entry.LabelEn ?? "";
         Scope = Scopes.FirstOrDefault(c => (ModuleScope)c.Value == entry.Scope) ?? Scopes[0];
         Machine = MachineChoices.FirstOrDefault(c => (int)c.Value == entry.MachineId);
         Notes = entry.Notes ?? "";
         History.Clear();
         foreach (var item in entry.History.AsEnumerable().Reverse())
-            History.Add(item);
+            History.Add(item with { Description = FriendlyDescription(item.Description) });
         HasEntry = true;
         _snapshot = Snapshot();
         Status = "";
@@ -231,7 +288,7 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
             foreach (var finding in findings)
                 AuditFindings.Add(new LabelAuditRowViewModel(finding,
                     string.Join(" ", finding.Ids.Select(id => entries.TryGetValue(id, out var e) ? $"「{e.Label}」" : $"#{id}"))));
-            AuditStatus = findings.Count == 0 ? "巡检完成，没有发现问题。" : $"巡检完成：{findings.Count} 条意见。双击或点「打开条目」去修改。";
+            AuditStatus = findings.Count == 0 ? "检查完成，没有发现问题。" : $"检查完成：{findings.Count} 条意见。双击或点「打开相关释义」去修改。";
         }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {
@@ -275,6 +332,26 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         }
     }
 
+    [RelayCommand]
+    private void DiscardEntry()
+    {
+        if (_entry is null)
+            return;
+        if (_entry.Id > 0)
+        {
+            Edit(_entry);
+            RestoreSelection();
+            return;
+        }
+
+        _entry = null;
+        Refresh(null);
+        if (Entries.FirstOrDefault() is { } first)
+            SelectAndEdit(first);
+        else
+            HasEntry = false;
+    }
+
     /// <summary>Writes the form; returns false when the library refused the change.</summary>
     private async Task<bool> SaveCoreAsync()
     {
@@ -288,13 +365,24 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         var scope = (ModuleScope)(Scope?.Value ?? ModuleScope.Builtin);
         try
         {
+            string storedDescription;
+            try
+            {
+                storedDescription = _entry.Description.Contains(GroupToken, StringComparison.Ordinal)
+                    ? AutomaticFieldText.Restore(_entry.Description, Description, GroupDisplayValues)
+                    : Description;
+            }
+            catch (InvalidOperationException)
+            {
+                throw new InvalidOperationException("机构名称由画面自动填写，请只改周围说明。");
+            }
             var saved = services.Labels.Save(new LabelEntry
             {
                 Id = _entry.Id,
                 Label = Label,
                 Aliases = AliasesText.Split(['、', ',', '，', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
                 Kind = (ElementKind)(Kind?.Value ?? ElementKind.Button),
-                Description = Description,
+                Description = storedDescription,
                 LabelEn = LabelEn,
                 Scope = scope,
                 MachineId = scope == ModuleScope.Machine ? Machine?.Value as int? : null,
@@ -312,6 +400,9 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         }
     }
 
+    private static string FriendlyDescription(string text) =>
+        text.Replace(GroupToken, GroupDisplay, StringComparison.Ordinal);
+
     [RelayCommand]
     private async Task Delete()
     {
@@ -328,6 +419,8 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         _entry = null;
         HasEntry = false;
         Refresh(null);
+        if (Entries.FirstOrDefault() is { } first)
+            SelectAndEdit(first);
     }
     [RelayCommand]
     private void AddPattern()

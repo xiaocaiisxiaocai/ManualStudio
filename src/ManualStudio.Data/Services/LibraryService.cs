@@ -1,4 +1,5 @@
 using ManualStudio.Assembly;
+using System.Text.Json;
 using ManualStudio.Core.Model;
 using Microsoft.EntityFrameworkCore;
 
@@ -67,10 +68,20 @@ public sealed class LibraryService(DataContextFactory factory)
     {
         using var db = factory.Create();
         var module = db.Modules.Find(edited.Id) ?? throw new InvalidOperationException("模組已被刪除。");
+        if (module is { Scope: ModuleScope.Builtin } && module.Key is "safety.basic" or "safety.system" or "safety.touchscreen" or "spec.basic" or "maintenance.general"
+            && edited.Scope != ModuleScope.Builtin)
+            throw new InvalidOperationException("这是所有机型使用的默认章节，请保留为全部机型；需要专用内容时请新建一项。");
         if (edited.Scope == ModuleScope.Machine && edited.MachineId is null)
             throw new InvalidOperationException("機型範圍的模組必須指定機型。");
         if (edited.Scope == ModuleScope.Series && edited.SeriesId is null)
             throw new InvalidOperationException("系列範圍的模組必須指定系列。");
+        foreach (var machineId in DefaultMachineIds(db, edited.Id))
+        {
+            if (!db.Machines.Any(machine => machine.Id == machineId)) continue;
+            var lineage = DataHelpers.LoadLineage(db, machineId);
+            if (!ModuleResolver.IsVisible(edited, lineage))
+                throw new InvalidOperationException($"此内容仍用于机型「{lineage.Machine.Code}」的新手册，请先在机型常用章节中取消选择，再修改适用范围。");
+        }
         module.Key = edited.Key.Trim();
         module.SortOrder = edited.SortOrder;
         module.Notes = edited.Notes;
@@ -113,11 +124,37 @@ public sealed class LibraryService(DataContextFactory factory)
     public string? Delete(int moduleId)
     {
         using var db = factory.Create();
+        var module = db.Modules.AsNoTracking().FirstOrDefault(item => item.Id == moduleId);
+        if (module is { Scope: ModuleScope.Builtin } && module.Key is "safety.basic" or "safety.system" or "safety.touchscreen" or "spec.basic" or "maintenance.general")
+            return "这是六章手册的默认内容，可以修改正文，不能直接删除。";
+        if (DefaultMachineIds(db, moduleId).Count > 0)
+            return "此内容仍被机型常用章节选用，请先取消选择后再删除。";
         var usage = db.ManualNodes.Count(n => n.ModuleId == moduleId);
         if (usage > 0)
             return $"有 {usage} 處手冊正在使用此模組，請先從手冊中移除。";
         db.Modules.Where(m => m.Id == moduleId).ExecuteDelete();
         return null;
+    }
+
+    private static HashSet<int> DefaultMachineIds(ManualStudioDbContext db, int moduleId)
+    {
+        const string prefix = "six-chapter.bindings.";
+        var machines = new HashSet<int>();
+        foreach (var setting in db.Settings.AsNoTracking().Where(item => item.Key.StartsWith(prefix)).ToList())
+        {
+            if (!int.TryParse(setting.Key[prefix.Length..], out var id)) continue;
+            try
+            {
+                using var json = JsonDocument.Parse(setting.Value);
+                if (json.RootElement.ValueKind != JsonValueKind.Object) continue;
+                if (new[] { "ActionModuleIds", "FaultModuleIds" }.Any(property =>
+                    json.RootElement.TryGetProperty(property, out var list) && list.ValueKind == JsonValueKind.Array
+                    && list.EnumerateArray().Any(value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var found) && found == moduleId)))
+                    machines.Add(id);
+            }
+            catch (JsonException) { /* Legacy invalid settings are handled when opening the machine. */ }
+        }
+        return machines;
     }
 
     /// <summary>Every feature name used by machines or conditions, for condition editing hints.</summary>

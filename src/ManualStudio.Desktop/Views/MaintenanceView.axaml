@@ -24,9 +24,6 @@
             <TabItem Header="系统设置">
                 <ContentControl Content="{Binding Settings}" />
             </TabItem>
-            <TabItem Header="OCR 校准">
-                <ContentControl Content="{Binding OcrAccuracy}" />
-            </TabItem>
         </TabControl>
     </Grid>
 </UserControl>

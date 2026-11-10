@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
-             xmlns:services="using:ManualStudio.Desktop.Services"
              xmlns:model="using:ManualStudio.Core.Model"
              xmlns:views="using:ManualStudio.Desktop.Views"
              x:Class="ManualStudio.Desktop.Views.LibraryView"
@@ -12,22 +11,16 @@
             <Button DockPanel.Dock="Right" Content="新建内容" Command="{Binding NewCommand}" />
             <StackPanel Spacing="2">
                 <TextBlock Classes="h1" Text="章节内容" />
-                <TextBlock Classes="muted" FontSize="12"
-                           Text="按六章维护可复用内容；选择章节后预览，确有需要时再修改。" />
+                <TextBlock Classes="muted" Text="按章节查找、预览和维护常用内容。" />
             </StackPanel>
         </DockPanel>
 
         <Grid Grid.Row="1" ColumnDefinitions="220,12,*">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
-                    <ComboBox ItemsSource="{Binding ChapterFilters}" SelectedItem="{Binding ChapterFilter}" HorizontalAlignment="Stretch" />
+                    <ComboBox ItemsSource="{Binding ChapterFilters}" SelectedItem="{Binding ChapterFilter}"
+                              HorizontalAlignment="Stretch" />
                     <TextBox Text="{Binding Search}" PlaceholderText="搜索章节内容" />
-                    <Expander Header="更多筛选">
-                        <Grid ColumnDefinitions="*,6,*" Margin="0,6,0,0">
-                            <ComboBox ItemsSource="{Binding TypeFilters}" SelectedItem="{Binding TypeFilter}" HorizontalAlignment="Stretch" />
-                            <ComboBox Grid.Column="2" ItemsSource="{Binding ScopeFilters}" SelectedItem="{Binding ScopeFilter}" HorizontalAlignment="Stretch" />
-                        </Grid>
-                    </Expander>
                 </StackPanel>
                 <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}">
                     <ListBox.ItemTemplate>
@@ -48,8 +41,9 @@
             <Grid Grid.Column="2">
                 <Border Classes="panel" Padding="28" IsVisible="{Binding HasNoSelection}">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                        <TextBlock Text="选择一项查看内容" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Text="左侧只显示当前章节的内容。未确定归属的内容请到“未归类”处理。"
+                        <TextBlock Text="选择一项查看内容" FontSize="18" FontWeight="SemiBold"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="左侧只显示当前章节的内容。未确定所属章节的内容请到“未归类”处理。"
                                    Classes="muted" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="430" />
                     </StackPanel>
                 </Border>
@@ -59,34 +53,46 @@
                         <Border Classes="panel" Padding="14">
                             <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto">
                                 <StackPanel Spacing="4">
-                                    <TextBlock Text="{Binding Editor.Title}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PreviewTitle}" FontSize="20" FontWeight="SemiBold"
+                                               TextWrapping="Wrap" />
                                     <WrapPanel Orientation="Horizontal">
-                                        <Border Classes="badge" Background="#DBEAFE"><TextBlock Text="{Binding ChapterLabel}" /></Border>
-                                        <Border Classes="badge" Margin="6,0,0,0"><TextBlock Text="{Binding ScopeSummary}" /></Border>
-                                        <TextBlock Text="{Binding Editor.TypeLabel}" Classes="muted" FontSize="12"
-                                                   VerticalAlignment="Center" Margin="6,0,0,0" />
+                                        <Border Classes="badge" Background="#DBEAFE">
+                                            <TextBlock Text="{Binding ChapterLabel}" />
+                                        </Border>
+                                        <Border Classes="badge" Margin="6,0,0,0">
+                                            <TextBlock Text="{Binding ScopeSummary}" />
+                                        </Border>
                                     </WrapPanel>
                                 </StackPanel>
-                                <Button Grid.Column="1" Content="修改内容" Command="{Binding EditContentCommand}"
-                                        IsVisible="{Binding IsPreviewing}" VerticalAlignment="Top" Classes="accent" />
 
-                                <Expander Grid.Row="1" Grid.ColumnSpan="2" Header="调整章节归属" Margin="0,8,0,0">
-                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" Margin="0,6,0,0">
-                                    <TextBlock Text="归入" Classes="form-label" VerticalAlignment="Center" />
-                                    <ComboBox Grid.Column="1" ItemsSource="{Binding ChapterChoices}"
-                                              SelectedItem="{Binding ModuleChapter}" />
-                                    <Button Grid.Column="2" Content="保存归类" Command="{Binding SaveClassificationCommand}"
-                                            IsEnabled="{Binding IsClassificationDirty}" Margin="8,0,0,0" />
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ChapterSourceText}"
-                                               Classes="muted" FontSize="11" Margin="0,4,0,0" />
-                                </Grid>
-                                </Expander>
-
-                                <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,10,0,0" Spacing="3">
-                                    <TextBlock Text="{Binding UsageText}" FontSize="12" Classes="muted" />
-                                    <TextBlock Text="保存为共享新版本只影响后续新手册；已有手册固定版本不会自动改变。"
-                                               FontSize="12" Foreground="#92400E" TextWrapping="Wrap" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                            VerticalAlignment="Top">
+                                    <ContentControl IsVisible="{Binding IsPreviewing}">
+                                        <Button Content="修改内容" Command="{Binding EditContentCommand}" Classes="accent"
+                                                IsVisible="{Binding CanEditContent}" />
+                                    </ContentControl>
+                                    <Button Content="填写机型参数" Command="{Binding EditMachineParametersCommand}" Classes="accent"
+                                            IsVisible="{Binding IsParameterContent}" />
+                                    <Button Content="更多 ▾">
+                                        <Button.Flyout>
+                                            <Flyout>
+                                                <Button Content="删除内容" Command="{Binding DeleteCommand}" />
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
                                 </StackPanel>
+
+                                <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,240,*"
+                                      ColumnSpacing="8" Margin="0,12,0,0">
+                                    <TextBlock Text="预览机型" Classes="form-label" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding MachineChoices}"
+                                              SelectedItem="{Binding PreviewMachine}" HorizontalAlignment="Stretch" />
+                                    <TextBlock Grid.Column="2" Text="{Binding PreviewStatus}" Classes="muted"
+                                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </Grid>
+
+                                <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Status}"
+                                           Foreground="#2563EB" TextWrapping="Wrap" Margin="0,8,0,0" />
                             </Grid>
                         </Border>
 
@@ -97,87 +103,80 @@
                         <StackPanel IsVisible="{Binding IsEditingContent}" Spacing="10">
                             <views:InlineSectionEditorView DataContext="{Binding Editor}" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="保存为共享新版本" Command="{Binding SaveCommand}" Classes="accent" />
-                                <Button Content="取消修改" Command="{Binding CancelContentCommand}" />
+                                <Button Content="保存修改" Command="{Binding SaveCommand}" Classes="accent" />
+                                <Button Content="取消" Command="{Binding CancelContentCommand}" />
                             </StackPanel>
                         </StackPanel>
 
-                        <Expander Header="高级设置">
+                        <Expander Header="适用范围">
                             <Border Classes="panel" Padding="14" Margin="0,6,0,0">
-                                <StackPanel Spacing="10">
-                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                                               Text="以下设置用于共享范围、条件和维护追溯。普通正文修改通常不需要调整。" />
-                                    <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
-                                        <TextBlock Text="底层键" Classes="form-label" VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="1" Text="{Binding Key}" Classes="mono" />
+                                <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                                      RowSpacing="8">
+                                    <TextBlock Text="所属章节" Classes="form-label" />
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding ChapterChoices}"
+                                              SelectedItem="{Binding ModuleChapter}" HorizontalAlignment="Stretch" />
 
-                                        <TextBlock Grid.Row="1" Text="排序" Classes="form-label" VerticalAlignment="Center" />
-                                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SortOrder}" />
+                                    <TextBlock Grid.Row="1" Text="使用范围" Classes="form-label" />
+                                    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding ScopeChoices}"
+                                              SelectedItem="{Binding Scope}" HorizontalAlignment="Stretch" />
 
-                                        <TextBlock Grid.Row="2" Text="共享范围" Classes="form-label" VerticalAlignment="Center" />
-                                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ScopeChoices}"
-                                                  SelectedItem="{Binding Scope}" HorizontalAlignment="Stretch" />
+                                    <TextBlock Grid.Row="2" Text="产品系列" Classes="form-label"
+                                               IsVisible="{Binding UsesSeries}" />
+                                    <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding SeriesChoices}"
+                                              SelectedItem="{Binding Series}" HorizontalAlignment="Stretch"
+                                              IsVisible="{Binding UsesSeries}" />
 
-                                        <TextBlock Grid.Row="3" Text="系列" Classes="form-label" VerticalAlignment="Center" />
-                                        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding SeriesChoices}"
-                                                  SelectedItem="{Binding Series}" HorizontalAlignment="Stretch" />
+                                    <TextBlock Grid.Row="3" Text="适用机型" Classes="form-label"
+                                               IsVisible="{Binding UsesMachine}" />
+                                    <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding MachineChoices}"
+                                              SelectedItem="{Binding MachineChoice}" HorizontalAlignment="Stretch"
+                                              IsVisible="{Binding UsesMachine}" />
 
-                                        <TextBlock Grid.Row="4" Text="适用机型" Classes="form-label" VerticalAlignment="Center" />
-                                        <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding MachineChoices}"
-                                                  SelectedItem="{Binding MachineChoice}" HorizontalAlignment="Stretch" />
+                                    <Button Grid.Row="4" Grid.Column="1" Content="保存设置"
+                                            Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left" />
+                                </Grid>
+                            </Border>
+                        </Expander>
 
-                                        <TextBlock Grid.Row="5" Text="显示条件" Classes="form-label" VerticalAlignment="Center" />
-                                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Editor.ConditionText}"
-                                                 PlaceholderText="高级条件表达式" />
-
-                                        <TextBlock Grid.Row="6" Text="内部备注" Classes="form-label" VerticalAlignment="Top" Margin="0,6,12,0" />
-                                        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Notes}"
-                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
-                                                 PlaceholderText="不会导出到手册" />
-                                    </Grid>
-
-                                    <Button Content="保存高级设置为共享新版本" Command="{Binding SaveCommand}"
-                                            IsVisible="{Binding HasMetadataChanges}" HorizontalAlignment="Left" />
-
-                                    <Separator />
-                                    <Grid ColumnDefinitions="*,12,*">
-                                        <StackPanel>
-                                            <TextBlock Classes="h2" Text="历史版本" Margin="0,0,0,6" />
-                                            <ListBox ItemsSource="{Binding Revisions}" SelectedItem="{Binding SelectedRevision}" MaxHeight="180">
-                                                <ListBox.ItemTemplate>
-                                                    <DataTemplate x:DataType="model:ModuleRevision">
-                                                        <StackPanel Margin="0,2">
-                                                            <TextBlock FontSize="12">
-                                                                <Run Text="v" FontWeight="SemiBold" />
-                                                                <Run Text="{Binding Version}" FontWeight="SemiBold" />
-                                                                <Run Text="  " />
-                                                                <Run Text="{Binding CreatedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
-                                                            </TextBlock>
-                                                            <TextBlock FontSize="11" Classes="muted" TextWrapping="Wrap">
-                                                                <Run Text="{Binding Author}" /><Run Text=" " /><Run Text="{Binding Note}" />
-                                                            </TextBlock>
-                                                        </StackPanel>
-                                                    </DataTemplate>
-                                                </ListBox.ItemTemplate>
-                                            </ListBox>
-                                            <Button Content="以所选历史建立新版本" Command="{Binding RollbackCommand}"
-                                                    Margin="0,6,0,0" HorizontalAlignment="Left" />
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="2" Spacing="8">
-                                            <TextBlock Classes="h2" Text="整库维护" />
-                                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                                                       Text="模块库包用于跨电脑备份或合并整套共享资料。" />
-                                            <Button Content="导出模块库包…" Command="{Binding ExportPackCommand}" HorizontalAlignment="Left" />
-                                            <Button Content="导入模块库包…" Command="{Binding ImportPackCommand}" HorizontalAlignment="Left" />
-                                            <Button Content="删除此内容" Command="{Binding DeleteCommand}" HorizontalAlignment="Left" />
-                                        </StackPanel>
-                                    </Grid>
+                        <Expander Header="备注">
+                            <Border Classes="panel" Padding="14" Margin="0,6,0,0">
+                                <StackPanel Spacing="8">
+                                    <TextBox Text="{Binding Notes}" AcceptsReturn="True" TextWrapping="Wrap"
+                                             MinHeight="72" PlaceholderText="仅供内部查看，不会显示在手册中" />
+                                    <Button Content="保存设置" Command="{Binding SaveSettingsCommand}"
+                                            HorizontalAlignment="Left" />
                                 </StackPanel>
                             </Border>
                         </Expander>
 
-                        <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" Margin="2,0,2,8" />
+                        <Expander Header="历史记录">
+                            <Border Classes="panel" Padding="14" Margin="0,6,0,0">
+                                <StackPanel Spacing="8">
+                                    <ListBox ItemsSource="{Binding Revisions}" SelectedItem="{Binding SelectedRevision}"
+                                             MaxHeight="220">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="model:ModuleRevision">
+                                                <StackPanel Margin="0,2">
+                                                    <TextBlock FontSize="12">
+                                                        <Run Text="版本 " FontWeight="SemiBold" />
+                                                        <Run Text="{Binding Version}" FontWeight="SemiBold" />
+                                                        <Run Text="  " />
+                                                        <Run Text="{Binding CreatedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+                                                    </TextBlock>
+                                                    <TextBlock FontSize="11" Classes="muted" TextWrapping="Wrap">
+                                                        <Run Text="{Binding Author}" />
+                                                        <Run Text=" " />
+                                                        <Run Text="{Binding Note}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <Button Content="恢复此版本" Command="{Binding RollbackCommand}"
+                                            HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                        </Expander>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

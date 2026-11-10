@@ -51,6 +51,26 @@ public sealed partial class DocumentRowViewModel : ViewModelBase
     }
 }
 
+/// <summary>One selectable machine capability; its name is stored unchanged in the existing Machine.Features list.</summary>
+public sealed partial class FeatureOptionViewModel(string name, bool selected, Action<FeatureOptionViewModel> changed)
+    : ViewModelBase
+{
+    public string Name { get; } = name;
+    public string DisplayName => Name switch
+    {
+        "Robot" => "机器人",
+        "讀碼" => "读码",
+        "除靜電" => "除静电",
+        "匯川伺服" => "汇川伺服",
+        "台達伺服" => "台达伺服",
+        _ => Name,
+    };
+
+    [ObservableProperty] public partial bool IsSelected { get; set; } = selected;
+
+    partial void OnIsSelectedChanged(bool value) => changed(this);
+}
+
 /// <summary>Machine profiles: variables, features (drive module conditions), mechanisms and reference documents for AI.</summary>
 public sealed partial class MachinesViewModel(AppServices services) : ViewModelBase, IActivatable, IUnsavedWork
 {
@@ -63,12 +83,15 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
     private Machine? _editing;
     private string _snapshot = "";
     private bool _suppressSelection;
+    private bool _syncingFeatures;
+    private IReadOnlyList<string> _knownFeatureNames = [];
 
     public ObservableCollection<Machine> Machines { get; } = [];
     public ObservableCollection<Choice> SeriesChoices { get; } = [];
     public ObservableCollection<Choice> BaseChoices { get; } = [];
     public ObservableCollection<VariableRowViewModel> Variables { get; } = [];
     public ObservableCollection<DocumentRowViewModel> Documents { get; } = [];
+    public ObservableCollection<FeatureOptionViewModel> FeatureOptions { get; } = [];
 
     [ObservableProperty] public partial Machine? SelectedMachine { get; set; }
     [ObservableProperty] public partial bool HasEditor { get; set; }
@@ -84,16 +107,34 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
     [ObservableProperty] public partial bool IsReading { get; set; }
     [ObservableProperty] public partial string DocumentStatus { get; set; } = "";
 
+    partial void OnFeaturesTextChanged(string value)
+    {
+        if (!_syncingFeatures)
+            SyncFeatureOptions(ParseFeatures(value));
+    }
+
     public void Activate() => Reload(SelectedMachine?.Id);
 
     /// <summary>Everything the editor writes back, so a plain "did anything change?" check needs no per-field tracking.</summary>
     private string Snapshot() => string.Join('\u0001',
-        Code, Name, SelectedSeries?.Value, SelectedBase?.Value, FeaturesText, MechanismsText,
+        Code, Name, SelectedSeries?.Value, SelectedBase?.Value,
+        string.Join('\u0004', SelectedFeatureNames()), MechanismsText,
         string.Join('\u0002', Variables.Select(v => v.Key + "\u0003" + v.Value)));
 
     public bool HasUnsavedChanges => _editing is not null && Snapshot() != _snapshot;
 
     public async Task<bool> TrySavePendingAsync() => await SaveCoreAsync();
+    public void DiscardPending() => Reload(_editing?.Id);
+
+    [RelayCommand]
+    private async Task AddFeature()
+    {
+        if (await services.Dialogs.AskAsync("添加设备功能", "功能名称") is not { } form || string.IsNullOrWhiteSpace(form.Text)) return;
+        SyncFeatureOptions(SelectedFeatureNames().Append(form.Text.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        _syncingFeatures = true;
+        FeaturesText = string.Join(" ", SelectedFeatureNames());
+        _syncingFeatures = false;
+    }
 
     private void Reload(int? selectId)
     {
@@ -104,7 +145,8 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
         SeriesChoices.Add(None);
         foreach (var series in services.Machines.ListSeries())
             SeriesChoices.Add(new Choice(series.Name, series.Id));
-        KnownFeatures = "已用过的功能选项：" + string.Join("、", services.Library.KnownFeatures());
+        _knownFeatureNames = services.Library.KnownFeatures();
+        KnownFeatures = "已用过的功能选项：" + string.Join("、", _knownFeatureNames);
         _suppressSelection = true;
         try
         {
@@ -122,6 +164,7 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
         {
             _editing = null;
             HasEditor = false;
+            FeatureOptions.Clear();
         }
     }
 
@@ -178,7 +221,7 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
             BaseChoices.Add(new Choice($"{other.Code}  {other.Name}", other.Id));
         SelectedBase = BaseChoices.FirstOrDefault(c => (int)c.Value == (machine.BaseMachineId ?? 0)) ?? None;
 
-        FeaturesText = string.Join(" ", machine.Features);
+        LoadFeatureOptions(machine.Features);
         MechanismsText = string.Join(Environment.NewLine, machine.Mechanisms);
         LoadVariables(machine);
         LoadDocuments(machine.Id);
@@ -187,6 +230,73 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
         DocumentStatus = "";
         _snapshot = Snapshot();
     }
+
+    private void LoadFeatureOptions(IEnumerable<string> selectedFeatures)
+    {
+        var selected = selectedFeatures
+            .Where(feature => !string.IsNullOrWhiteSpace(feature))
+            .Select(feature => feature.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var names = selected.Concat(_knownFeatureNames).Distinct(StringComparer.OrdinalIgnoreCase);
+
+        _syncingFeatures = true;
+        try
+        {
+            FeatureOptions.Clear();
+            foreach (var name in names)
+                FeatureOptions.Add(new FeatureOptionViewModel(name,
+                    selected.Contains(name, StringComparer.OrdinalIgnoreCase), FeatureSelectionChanged));
+            FeaturesText = string.Join(" ", selected);
+        }
+        finally
+        {
+            _syncingFeatures = false;
+        }
+    }
+
+    private void SyncFeatureOptions(IReadOnlyList<string> selected)
+    {
+        _syncingFeatures = true;
+        try
+        {
+            foreach (var name in selected)
+                if (!FeatureOptions.Any(option => option.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    FeatureOptions.Add(new FeatureOptionViewModel(name, selected: true, changed: FeatureSelectionChanged));
+
+            foreach (var option in FeatureOptions)
+                option.IsSelected = selected.Contains(option.Name, StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            _syncingFeatures = false;
+        }
+    }
+
+    private void FeatureSelectionChanged(FeatureOptionViewModel _)
+    {
+        if (_syncingFeatures)
+            return;
+        _syncingFeatures = true;
+        try
+        {
+            FeaturesText = string.Join(" ", FeatureOptions.Where(item => item.IsSelected).Select(item => item.Name));
+        }
+        finally
+        {
+            _syncingFeatures = false;
+        }
+    }
+
+    private static IReadOnlyList<string> ParseFeatures(string text) =>
+        text.Split([' ', ',', '，', '、', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(feature => feature.Trim())
+            .Where(feature => feature.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private IReadOnlyList<string> SelectedFeatureNames() =>
+        FeatureOptions.Where(option => option.IsSelected).Select(option => option.Name).ToList();
 
     private void LoadDocuments(int machineId)
     {
@@ -322,20 +432,20 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
     {
         if (SelectedMachine is not { Id: > 0 } source)
             return;
-        if (await services.Dialogs.AskAsync("从此机型派生", $"新机型代码（基于 {source.Code}，继承其模块与参数）") is not { } form)
+        if (await services.Dialogs.AskAsync("基于此机型新建", $"新机型代码（沿用 {source.Code} 的通用资料）") is not { } form)
             return;
-        if (!await PendingEdits.ResolveAsync(services.Dialogs, this, "派生新机型前，要保存当前机型未保存的修改吗？"))
+        if (!await PendingEdits.ResolveAsync(services.Dialogs, this, "新建机型前，要保存当前机型未保存的修改吗？"))
             return;
         try
         {
             var machine = services.Machines.Derive(source.Id, form.Text, source.Name);
             Reload(machine.Id);
-            Status = $"已建立 {machine.Code}，请修改名称、参数及功能选项。";
+            Status = $"已建立 {machine.Code}，请修改名称、设备参数及适用功能。";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             UiLog.Failure(ex);
-            await services.Dialogs.ShowMessageAsync("无法派生", ex.Message);
+            await services.Dialogs.ShowMessageAsync("无法新建机型", ex.Message);
         }
     }
 
@@ -394,7 +504,7 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
             SeriesId = SelectedSeries is { Value: int seriesId and > 0 } ? seriesId : null,
             BaseMachineId = SelectedBase is { Value: int baseId and > 0 } ? baseId : null,
             Variables = rows.Where(r => r.Key.Length > 0).ToDictionary(r => r.Key, r => r.Value),
-            Features = FeaturesText.Split([' ', ',', '，', '、', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries).ToList(),
+            Features = SelectedFeatureNames().ToList(),
             Mechanisms = MechanismsText.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList(),
         };
         try

@@ -15,7 +15,10 @@
 
     <DockPanel Margin="16,12,16,16">
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
-            <TextBlock Classes="h1" Text="OCR 校准" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button Content="← 返回设置" Command="{Binding BackToSettingsCommand}" IsVisible="{Binding CanReturnToSettings}" IsEnabled="{Binding !IsBusy}" />
+                <TextBlock Classes="h1" Text="图片识别测试" VerticalAlignment="Center" />
+            </StackPanel>
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="验证当前 OCR 引擎（PaddleOCR PP-OCRv5 中文模型，支持中文与英文）对这张图的识别准确度：把图片拖到本页任意位置（或点「浏览…」）→ 自动识别 → 粘贴你肉眼读到的期望文本 → 比对。字符准确率按归一化后的编辑距离计算，行顺序自动对齐。" />
             <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">

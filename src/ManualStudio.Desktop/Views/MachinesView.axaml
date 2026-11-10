@@ -9,13 +9,15 @@
         <DockPanel Margin="0,0,16,0">
             <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,10">
                 <TextBlock Classes="h1" Text="机型" />
-                <TextBlock Classes="muted" TextWrapping="Wrap" Text="填写机型资料后，系统会自动用于手册；功能选项决定适用的内容。" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="填写机型资料后，系统会自动用于手册；适用功能决定带入的内容。" />
             </StackPanel>
-            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Classes="toolbar" Margin="0,8,0,0">
-                <Button Content="新建" Command="{Binding NewCommand}" />
-                <Button Content="从此机型派生" Command="{Binding DeriveCommand}" />
-                <Button Content="删除" Command="{Binding DeleteCommand}" />
-            </StackPanel>
+            <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                  ColumnSpacing="4" RowSpacing="4" Margin="0,8,0,0">
+                <Button Content="新建" Command="{Binding NewCommand}" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1" Content="删除" Command="{Binding DeleteCommand}" HorizontalContentAlignment="Center" />
+                <Button Grid.Row="1" Grid.ColumnSpan="2" Content="基于此机型新建" Command="{Binding DeriveCommand}"
+                        HorizontalContentAlignment="Center" />
+            </Grid>
             <ListBox ItemsSource="{Binding Machines}" SelectedItem="{Binding SelectedMachine}">
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="model:Machine">
@@ -30,7 +32,7 @@
 
         <ScrollViewer Grid.Column="1" IsVisible="{Binding HasEditor}" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="8" HorizontalAlignment="Stretch">
-                <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+                <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto" RowSpacing="8">
                     <Grid.Styles>
                         <Style Selector="TextBlock.form-label">
                             <Setter Property="VerticalAlignment" Value="Center" />
@@ -41,16 +43,22 @@
                     <TextBox Grid.Column="1" Text="{Binding Code}" />
                     <TextBlock Grid.Row="1" Classes="form-label" Text="机型名称" />
                     <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Name}" />
-                    <TextBlock Grid.Row="2" Classes="form-label" Text="产品系列" />
-                    <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto">
-                        <ComboBox ItemsSource="{Binding SeriesChoices}" SelectedItem="{Binding SelectedSeries}" Margin="0,0,8,0" HorizontalAlignment="Stretch" />
-                        <Button Grid.Column="1" Content="＋" Command="{Binding AddSeriesCommand}" Classes="small"
-                                VerticalAlignment="Stretch" ToolTip.Tip="新增系列" />
-                    </Grid>
-                    <TextBlock Grid.Row="3" Classes="form-label" Text="基础机型" />
-                    <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding BaseChoices}" SelectedItem="{Binding SelectedBase}"
-                              HorizontalAlignment="Stretch" />
                 </Grid>
+
+                <Expander Header="更多资料">
+                    <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto" RowSpacing="8" Margin="0,8,0,0">
+                        <TextBlock Classes="form-label" Text="产品系列" />
+                        <Grid Grid.Column="1" ColumnDefinitions="*,Auto">
+                            <ComboBox ItemsSource="{Binding SeriesChoices}" SelectedItem="{Binding SelectedSeries}"
+                                      Margin="0,0,8,0" HorizontalAlignment="Stretch" />
+                            <Button Grid.Column="1" Content="＋" Command="{Binding AddSeriesCommand}" Classes="small"
+                                    VerticalAlignment="Stretch" ToolTip.Tip="新增系列" />
+                        </Grid>
+                        <TextBlock Grid.Row="1" Classes="form-label" Text="基础机型" />
+                        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding BaseChoices}"
+                                  SelectedItem="{Binding SelectedBase}" HorizontalAlignment="Stretch" />
+                    </Grid>
+                </Expander>
 
                 <TextBlock Classes="h2" Text="设备参数" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
@@ -75,11 +83,25 @@
                 </ItemsControl>
                 <Button Content="＋ 新增设备参数" Command="{Binding AddVariableCommand}" Classes="small" HorizontalAlignment="Left" />
 
-                <TextBlock Classes="h2" Text="功能选项" Margin="0,8,0,0" />
+                <TextBlock Classes="h2" Text="适用功能" Margin="0,8,0,0" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                           Text="请用空格分隔，如：Robot 讀碼 匯川伺服。系统会根据这些选项自动加入相应的手册内容。" />
-                <TextBox Text="{Binding FeaturesText}" />
-                <TextBlock Classes="muted" FontSize="11" Text="{Binding KnownFeatures}" TextWrapping="Wrap" />
+                           Text="勾选这台设备具备的功能，系统会自动加入相应的手册内容。" />
+                <ItemsControl ItemsSource="{Binding FeatureOptions}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FeatureOptionViewModel">
+                            <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,18,6" MaxWidth="260">
+                                <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" />
+                            </CheckBox>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <Button Content="添加其他功能" Command="{Binding AddFeatureCommand}" Classes="small" HorizontalAlignment="Left" />
 
                 <TextBlock Classes="h2" Text="机构清单" Margin="0,8,0,0" />
                 <TextBox Text="{Binding MechanismsText}" AcceptsReturn="True" MinHeight="120" PlaceholderText="每行一个机构" />

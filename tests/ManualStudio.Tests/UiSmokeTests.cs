@@ -395,7 +395,8 @@ public sealed class UiSmokeTests : IDisposable
             foreach (var (index, name) in new[] { (0, "08-machines"), (2, "09-library"), (3, "10-labels"), (4, "13-settings"), (5, "14-ocr-accuracy") })
             {
                 main.PageIndex = 1;
-                main.Maintenance.SelectedIndex = index;
+                if (index == 5) main.OpenOcrTool();
+                else main.Maintenance.SelectedIndex = index;
                 await Task.Yield();
                 Dispatcher.UIThread.RunJobs();
                 if (index == 2 && main.Library is { } library)
@@ -414,6 +415,7 @@ public sealed class UiSmokeTests : IDisposable
             // The walk ends on OCR calibration; go back to settings for the narrow-window check.
             main.PageIndex = 1;
             main.Maintenance.SelectedIndex = 4;
+            await main.ReopenCurrentPageAsync();
             Dispatcher.UIThread.RunJobs();
             Assert.IsType<MaintenanceViewModel>(main.CurrentPage);
             Assert.Equal(4, main.Maintenance.SelectedIndex);

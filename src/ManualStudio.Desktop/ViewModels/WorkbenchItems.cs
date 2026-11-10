@@ -41,10 +41,10 @@ public sealed partial class NodeViewModel(ManualNode node, NodeViewModel? parent
     }
 }
 
-public sealed class LibraryItemViewModel(Module module, string ownerLabel)
+public sealed class LibraryItemViewModel(Module module, string ownerLabel, string? displayTitle = null)
 {
     public Module Module { get; } = module;
-    public string Title => Module.Title;
+    public string Title => displayTitle ?? Module.Title;
     public string TypeLabel => Labels.Of(Module.Type);
     public string ScopeLabel => ownerLabel;
     public string Detail => $"{Module.Key} · v{Module.Version}";

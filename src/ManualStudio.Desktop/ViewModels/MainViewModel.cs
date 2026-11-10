@@ -19,13 +19,13 @@ public sealed partial class MainViewModel : ViewModelBase
         _services = services;
         Manuals = new ManualListViewModel(services, this);
         Machines = new MachinesViewModel(services);
-        Library = new LibraryViewModel(services);
+        Library = new LibraryViewModel(services, OpenMachineSettings);
         Labels = new LabelsViewModel(services);
         Terms = new TermsViewModel(services);
         Translation = new TranslationViewModel(services);
         Hmi = new HmiCaptureViewModel(services);
-        Settings = new SettingsViewModel(services);
-        OcrAccuracy = new OcrAccuracyViewModel(services);
+        Settings = new SettingsViewModel(services, Library, OpenOcrTool);
+        OcrAccuracy = new OcrAccuracyViewModel(services, ShowMaintenanceSettings);
         Maintenance = new MaintenanceViewModel(services, Machines, Library, Labels, Settings, OcrAccuracy);
         CurrentPage = Manuals;
         Manuals.Activate();
@@ -78,6 +78,12 @@ public sealed partial class MainViewModel : ViewModelBase
                 CurrentPage = Manuals;
                 return;
             }
+            if (PageIndex == 1 && CurrentPage is not MaintenanceViewModel)
+            {
+                CurrentPage = Maintenance;
+                Maintenance.Activate();
+                return;
+            }
             (CurrentPage as IActivatable)?.Activate();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -128,6 +134,30 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         SetIndexSilently(0);
         CurrentPage = new WorkbenchViewModel(_services, this, manualId);
+    }
+
+    private void OpenMachineSettings(int machineId)
+    {
+        SetIndexSilently(1);
+        CurrentPage = Maintenance;
+        Maintenance.SelectedIndex = 0;
+        Machines.Activate();
+        Machines.SelectedMachine = Machines.Machines.FirstOrDefault(machine => machine.Id == machineId);
+    }
+
+    public void OpenOcrTool()
+    {
+        SetIndexSilently(1);
+        CurrentPage = OcrAccuracy;
+        OcrAccuracy.Activate();
+    }
+
+    private void ShowMaintenanceSettings()
+    {
+        SetIndexSilently(1);
+        Maintenance.SelectedIndex = 4;
+        CurrentPage = Maintenance;
+        Maintenance.Activate();
     }
 
     public void OpenReferenceImport()

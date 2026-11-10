@@ -35,6 +35,7 @@ public sealed partial class ChapterDefaultsViewModel(AppServices services) : Vie
     public bool HasActions => Actions.Count > 0;
     public bool HasFaults => Faults.Count > 0;
     public Task<bool> TrySavePendingAsync() => Task.FromResult(SaveCore());
+    public void DiscardPending() => Load();
     private string SelectionSnapshot() => string.Join(",", SelectedActions.Select(m => m.Id)) + "|" + string.Join(",", SelectedFaults.Select(m => m.Id));
 
     public void Activate()

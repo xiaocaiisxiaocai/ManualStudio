@@ -24,7 +24,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IActivatable, 
         Settings = settings;
         OcrAccuracy = ocrAccuracy;
         ChapterDefaults = new ChapterDefaultsViewModel(services);
-        _sections = [Machines, ChapterDefaults, Library, Labels, Settings, OcrAccuracy];
+        _sections = [Machines, ChapterDefaults, Library, Labels, Settings];
     }
 
     public MachinesViewModel Machines { get; }

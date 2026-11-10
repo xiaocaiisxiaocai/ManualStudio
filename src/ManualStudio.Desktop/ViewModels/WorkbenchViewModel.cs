@@ -170,9 +170,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     private void RefreshLibrary()
     {
         var type = LibraryType?.Value as ModuleType?;
+        var values = ManualRenderer.BuildVariables(_manual, _lineage,
+            new RenderOptions { GlobalVariables = _services.Settings.GlobalVariables() });
         LibraryItems.Clear();
         foreach (var module in _services.Library.ListVisible(_lineage, LibrarySearch, type))
-            LibraryItems.Add(new LibraryItemViewModel(module, OwnerLabel(module)));
+            LibraryItems.Add(new LibraryItemViewModel(module, OwnerLabel(module),
+                InlineText.Resolve(module.Title, key => values.GetValueOrDefault(key, "尚未填写"))));
     }
 
     private string OwnerLabel(Module module) => module.Scope switch
@@ -302,6 +305,20 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     }
 
     // ---------- AI review ----------
+
+    [RelayCommand]
+    private async Task CheckManual()
+    {
+        if (!await EnsureEditorSavedAsync("检查手册前，要保存当前修改吗？")) return;
+        RefreshLibrary();
+        Rebuild();
+        if (_services.Ai.Problem is not null)
+        {
+            Status = IssueSummary + "。已完成资料检查，配置 AI 后可同时检查内容冲突。";
+            return;
+        }
+        await ReviewWithAi();
+    }
 
     private static Issue AiIssue(AiFinding finding, int? nodeId)
     {

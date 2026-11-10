@@ -106,6 +106,15 @@
                         <Button Content="打开自动备份文件夹" Command="{Binding OpenBackupsCommand}" Classes="small" />
                     </StackPanel>
                     <TextBlock Text="{Binding BackupStatus}" TextWrapping="Wrap" Foreground="#2563EB" />
+                    <Expander Header="共用内容备份与迁移">
+                        <StackPanel Spacing="8" Margin="0,8,0,0">
+                            <WrapPanel>
+                                <Button Content="导出共用内容…" Command="{Binding ExportContentLibraryCommand}" Margin="0,0,8,8" />
+                                <Button Content="导入共用内容…" Command="{Binding ImportContentLibraryCommand}" Margin="0,0,0,8" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding LibraryDataStatus}" TextWrapping="Wrap" Foreground="#2563EB" />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </Border>
 
@@ -206,6 +215,9 @@
                         <TextBlock Grid.Column="2" Text="{Binding DiagnosticsStatus}" VerticalAlignment="Center"
                                    TextWrapping="Wrap" Foreground="#2563EB" />
                     </Grid>
+                    <Expander Header="维护工具">
+                        <Button Content="检查图片识别效果" Command="{Binding OpenOcrToolCommand}" IsVisible="{Binding CanOpenOcrTool}" Margin="0,8,0,0" HorizontalAlignment="Left" />
+                    </Expander>
                 </StackPanel>
             </Border>
             </Grid>

@@ -55,8 +55,14 @@ public static class PendingEdits
         return await dialogs.AskSaveAsync("未保存的修改", question) switch
         {
             SaveDecision.Save => await work.TrySavePendingAsync(),
-            SaveDecision.Discard => true,
+            SaveDecision.Discard => Discard(work),
             _ => false,
         };
+    }
+
+    private static bool Discard(IUnsavedWork work)
+    {
+        work.DiscardPending();
+        return true;
     }
 }

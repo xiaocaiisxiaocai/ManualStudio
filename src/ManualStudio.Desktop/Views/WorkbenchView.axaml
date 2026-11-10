@@ -29,14 +29,9 @@
      <Button Grid.Column="3" Content="保存" Command="{Binding SaveEditorCommand}"/>
     </Grid>
     <WrapPanel Grid.Row="1" Classes="workbench-tools" Margin="0,8,0,0">
-     <Button Content="上传资料 ▾" Classes="tool">
-      <Button.Flyout><Flyout><StackPanel Spacing="6">
-       <Button Content="人机画面图片" Command="{Binding UploadScreensCommand}" HorizontalAlignment="Stretch"/>
-       <Button Content="Excel 清单" Command="{Binding UploadPartsCommand}" HorizontalAlignment="Stretch"/>
-      </StackPanel></Flyout></Button.Flyout>
-     </Button>
-     <Button Content="AI 检查冲突" Command="{Binding ReviewWithAiCommand}" IsEnabled="{Binding !IsAiBusy}" Classes="tool"/>
-     <Button Content="检查缺项" Command="{Binding CheckCommand}" Classes="tool"/>
+     <Button Content="上传画面" Command="{Binding UploadScreensCommand}" Classes="tool"/>
+     <Button Content="上传清单" Command="{Binding UploadPartsCommand}" Classes="tool"/>
+     <Button Content="检查手册" Command="{Binding CheckManualCommand}" IsEnabled="{Binding !IsAiBusy}" Classes="tool"/>
      <Button Content="生成 Word" Command="{Binding ExportFormalCommand}" Classes="accent tool"/>
      <Button Content="更多 ▾"><Button.Flyout><Flyout><StackPanel Spacing="6">
       <Button Content="导出草稿 Word" Command="{Binding ExportDraftCommand}"/>

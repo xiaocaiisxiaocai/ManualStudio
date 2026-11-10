@@ -63,7 +63,8 @@ public sealed class LayoutAlignmentTests
                     await Task.Yield();
                     foreach (var (index, name) in new[] { (0, "machines"), (1, "machine-defaults"), (2, "library"), (3, "labels"), (4, "settings"), (5, "ocr") })
                     {
-                        main.Maintenance.SelectedIndex = index;
+                        if (index == 5) main.OpenOcrTool();
+                        else main.Maintenance.SelectedIndex = index;
                         await Task.Yield();
                         Dispatcher.UIThread.RunJobs();
                         if (index == 3)
@@ -107,11 +108,11 @@ public sealed class LayoutAlignmentTests
                         Capture(name);
                         if (index == 2)
                         {
-                            var advanced = window.GetVisualDescendants().OfType<Expander>().Single(expander => expander.Header as string == "高级设置");
+                            var advanced = window.GetVisualDescendants().OfType<Expander>().Single(expander => expander.Header as string == "适用范围");
                             advanced.IsExpanded = true;
                             Dispatcher.UIThread.RunJobs();
                             advanced.BringIntoView();
-                            Capture("library-advanced");
+                            Capture("library-applicability");
                             advanced.IsExpanded = false;
                         }
                         if (index == 4)
