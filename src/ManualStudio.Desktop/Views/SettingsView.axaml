@@ -8,7 +8,7 @@
         <!-- 表单标签：与输入框上下居中 -->
         <Style Selector="TextBlock.lab">
             <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="0,0,10,6" />
+            <Setter Property="Margin" Value="0,0,12,6" />
         </Style>
         <!-- 一行式说明：默认只显示摘要，完整内容放 ToolTip -->
         <Style Selector="TextBlock.sechint">
@@ -18,25 +18,30 @@
         </Style>
     </UserControl.Styles>
 
-    <ScrollViewer>
-        <StackPanel Margin="20" Spacing="12" MaxWidth="860" HorizontalAlignment="Left">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16,12,16,16" Spacing="12" HorizontalAlignment="Stretch">
             <TextBlock Classes="h1" Text="设置" />
             <TextBlock Classes="sechint" Text="改动后请点页面底部的「保存设置」。" />
 
+            <Grid x:Name="SettingsSections"
+                  ColumnDefinitions="*,0"
+                  RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
+                  RowSpacing="12">
             <!-- ============ 基本信息 ============ -->
-            <Border Classes="panel">
+            <Border x:Name="BasicInfoCard" Grid.Row="0" Classes="panel">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="基本信息" />
-                    <Grid ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto">
-                        <TextBlock Classes="lab" Text="作者" />
-                        <TextBox Grid.Column="1" Text="{Binding Author}" PlaceholderText="记录在模块版本历史中（默认为登录名）" />
-                        <TextBlock Grid.Row="1" Classes="lab" Text="Word 模板" />
+                    <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto">
+                        <TextBlock Classes="form-label lab" Text="作者" />
+                        <TextBox Grid.Column="1" Text="{Binding Author}" Margin="0,0,0,6"
+                                 PlaceholderText="记录在模块版本历史中（默认为登录名）" />
+                        <TextBlock Grid.Row="1" Classes="form-label lab" Text="Word 模板" />
                         <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,6">
                             <TextBox Text="{Binding TemplatePath}" IsReadOnly="True" PlaceholderText="未指定（使用内建样式）" />
                             <Button Grid.Column="1" Content="选择…" Command="{Binding BrowseTemplateCommand}" Margin="6,0,0,0" />
                             <Button Grid.Column="2" Content="清除" Command="{Binding ClearTemplateCommand}" Margin="6,0,0,0" />
                         </Grid>
-                        <TextBlock Grid.Row="2" Classes="lab" Text="封面标志" />
+                        <TextBlock Grid.Row="2" Classes="form-label" Text="封面标志" />
                         <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="10">
                             <Border BorderBrush="{DynamicResource CardBorder}" BorderThickness="1" Padding="4"
                                     MinWidth="120" MinHeight="40">
@@ -53,22 +58,22 @@
             </Border>
 
             <!-- ============ 公司资料 ============ -->
-            <Border Classes="panel">
+            <Border x:Name="CompanyInfoCard" Grid.Row="1" Classes="panel">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="公司资料" />
                     <ItemsControl ItemsSource="{Binding GlobalVariables}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:VariableRowViewModel">
-                                <Grid ColumnDefinitions="160,*,Auto" Margin="0,0,0,4">
+                                <Grid ColumnDefinitions="120,*,Auto" Margin="0,0,0,4">
                                     <Grid>
                                         <TextBlock Text="{Binding Key}" IsVisible="{Binding !CanRemove}"
                                                    VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
                                         <TextBox Text="{Binding Key}" IsVisible="{Binding CanRemove}"
                                                  PlaceholderText="资料名称" />
                                     </Grid>
-                                    <TextBox Grid.Column="1" Text="{Binding Value}" ToolTip.Tip="{Binding Hint}" Margin="0,0,6,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding Value}" ToolTip.Tip="{Binding Hint}" />
                                     <Button Grid.Column="2" Content="✕" Command="{Binding RemoveCommand}"
-                                            IsVisible="{Binding CanRemove}" Classes="small" Margin="6,0,0,0"
+                                            IsVisible="{Binding CanRemove}" Classes="small" VerticalAlignment="Center"
                                             ToolTip.Tip="删除这项自定义公司资料" />
                                 </Grid>
                             </DataTemplate>
@@ -83,15 +88,15 @@
             </Border>
 
             <!-- ============ 数据与备份 ============ -->
-            <Border Classes="panel">
+            <Border x:Name="BackupCard" Grid.Row="2" Classes="panel">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="数据与备份" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <TextBlock Text="{Binding DataFolder}" VerticalAlignment="Center" FontSize="12"
-                                   TextTrimming="CharacterEllipsis" MaxWidth="420"
+                                   TextTrimming="CharacterEllipsis"
                                    ToolTip.Tip="{Binding DataFolder}" />
-                        <Button Content="打开文件夹" Command="{Binding OpenDataFolderCommand}" Classes="small" />
-                    </StackPanel>
+                        <Button Grid.Column="1" Content="打开文件夹" Command="{Binding OpenDataFolderCommand}" Classes="small" />
+                    </Grid>
                     <TextBlock Classes="sechint"
                                ToolTip.Tip="数据库、图片、导出文件和日志都在此文件夹。软件每天第一次启动时会自动备份数据库到其中的 backups（保留最近 7 份）；完整备份（含图片）请用「备份全部数据」，并把备份文件存到另一个磁盘或网盘。"
                                Text="每天首次启动自动备份数据库（保留 7 份）；完整备份请用「备份全部数据」并存到另一块盘。" />
@@ -99,76 +104,75 @@
                         <Button Content="备份全部数据…" Command="{Binding BackupCommand}" />
                         <Button Content="从备份恢复…" Command="{Binding RestoreCommand}" />
                         <Button Content="打开自动备份文件夹" Command="{Binding OpenBackupsCommand}" Classes="small" />
-                        <TextBlock Text="{Binding BackupStatus}" VerticalAlignment="Center" TextWrapping="Wrap"
-                                   MaxWidth="460" Foreground="#2563EB" />
                     </StackPanel>
+                    <TextBlock Text="{Binding BackupStatus}" TextWrapping="Wrap" Foreground="#2563EB" />
                 </StackPanel>
             </Border>
 
             <!-- ============ Google 翻译 ============ -->
-            <Border Classes="panel">
+            <Border x:Name="GoogleCard" Grid.Row="3" Classes="panel">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Google 翻译" />
-                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto">
+                    <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto">
                         <Grid.Styles>
                             <Style Selector="TextBox, ComboBox">
                                 <Setter Property="Margin" Value="0,0,0,6" />
                             </Style>
                         </Grid.Styles>
-                        <TextBlock Classes="lab" Text="代理地址" />
-                        <TextBox Grid.Column="1" Text="{Binding GoogleProxy}" MaxWidth="420"
-                                 HorizontalAlignment="Left"
+                        <TextBlock Classes="form-label lab" Text="代理地址" />
+                        <TextBox Grid.Column="1" Text="{Binding GoogleProxy}"
                                  PlaceholderText="http://127.0.0.1:7890（留空则用 Windows 系统代理，再直连）" />
-                        <TextBlock Grid.Row="1" Classes="lab" Text="接口地址" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TranslationEndpoint}" MaxWidth="420"
-                                 HorizontalAlignment="Left"
+                        <TextBlock Grid.Row="1" Classes="form-label lab" Text="接口地址" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TranslationEndpoint}"
                                  PlaceholderText="留空用官方接口；改用镜像或网关时才填写完整地址" />
-                        <TextBlock Grid.Row="2" Classes="lab" Text="翻译路线" />
+                        <TextBlock Grid.Row="2" Classes="form-label lab" Text="翻译路线" />
                         <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Routes}" SelectedItem="{Binding Route}"
-                                  MaxWidth="420" HorizontalAlignment="Left" />
+                                  HorizontalAlignment="Stretch" />
                     </Grid>
                     <TextBlock Classes="sechint"
                                ToolTip.Tip="免费网页通道不需要任何密钥，只要网络能到 Google（国内网络通常要填代理）；术语库通过翻译后的术语检查来把关。接口地址一般留空，只有改用镜像或自建网关时才需要填写。"
                                Text="无需密钥；国内网络通常要填代理，留空则用系统代理。" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                         <Button Content="保存并测试连接" Command="{Binding TestGoogleCommand}" IsEnabled="{Binding !IsTesting}" />
-                        <TextBlock Text="{Binding GoogleStatus}" VerticalAlignment="Center" TextWrapping="Wrap"
-                                   MaxWidth="600" Foreground="#B45309" />
-                    </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding GoogleStatus}" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="#B45309" />
+                    </Grid>
                 </StackPanel>
             </Border>
 
             <!-- ============ 大模型 ============ -->
-            <Border Classes="panel">
+            <Border x:Name="AiCard" Grid.Row="4" Classes="panel">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="大模型（AI 起草、校对与合规检查）" />
-                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                    <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto">
                         <Grid.Styles>
-                            <Style Selector="TextBlock">
+                            <Style Selector="TextBlock.form-label">
                                 <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="Margin" Value="0,0,10,6" />
+                                <Setter Property="Margin" Value="0,0,12,6" />
                             </Style>
                             <Style Selector="TextBox">
                                 <Setter Property="Margin" Value="0,0,0,6" />
                             </Style>
                         </Grid.Styles>
-                        <TextBlock Text="接口地址" />
-                        <TextBox Grid.Column="1" Text="{Binding AiEndpoint}" MaxWidth="460" HorizontalAlignment="Left"
+                        <TextBlock Classes="form-label" Text="接口地址" />
+                        <TextBox Grid.Column="1" Text="{Binding AiEndpoint}"
                                  PlaceholderText="https://api.deepseek.com/v1（本机 Ollama：http://localhost:11434/v1）" />
-                        <TextBlock Grid.Row="1" Text="API Key" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AiKey}" MaxWidth="460" HorizontalAlignment="Left"
+                        <TextBlock Grid.Row="1" Classes="form-label" Text="API Key" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AiKey}"
                                  PasswordChar="●" PlaceholderText="本地模型可留空" />
-                        <TextBlock Grid.Row="2" Text="模型名称" />
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding AiModel}" Width="300" HorizontalAlignment="Left"
+                        <TextBlock Grid.Row="2" Classes="form-label" Text="模型名称" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding AiModel}"
                                  PlaceholderText="deepseek-chat" />
-                        <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding AiJsonMode}"
-                                  Content="要求 JSON 输出（服务器报错不支持 response_format 时关闭）" />
+                        <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding AiJsonMode}">
+                            <TextBlock Text="要求 JSON 输出（服务器报错不支持 response_format 时关闭）"
+                                       TextWrapping="Wrap" />
+                        </CheckBox>
                     </Grid>
                     <Expander Header="常见模型端点示例" Classes="small">
                         <ItemsControl ItemsSource="{Binding AiExamples}" Margin="0,4,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="x:String">
-                                    <TextBlock Text="{Binding}" Classes="muted" FontSize="11" />
+                                    <TextBlock Text="{Binding}" Classes="muted" FontSize="11" TextWrapping="Wrap" />
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -176,39 +180,41 @@
                     <TextBlock Classes="sechint"
                                ToolTip.Tip="支持任何 OpenAI 兼容接口。AI 只依据机型资料和参考资料起草，资料中没有的内容会标【待確認】，所有结果都要人工确认后才写入手册。API Key 加密保存在本机（仅当前 Windows 用户可解密）。"
                                Text="任何 OpenAI 兼容接口；AI 结果都会标记，需人工确认后才写入手册。" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                         <Button Content="保存并测试连接" Command="{Binding TestAiCommand}" IsEnabled="{Binding !IsTesting}" />
-                        <TextBlock Text="{Binding AiStatus}" VerticalAlignment="Center" TextWrapping="Wrap"
-                                   MaxWidth="600" Foreground="#B45309" />
-                    </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding AiStatus}" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="#B45309" />
+                    </Grid>
                 </StackPanel>
             </Border>
 
             <!-- ============ 日志与诊断 ============ -->
-            <Border Classes="panel">
+            <Border x:Name="DiagnosticsCard" Grid.Row="5" Classes="panel">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="日志与诊断" />
-                    <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                         <TextBlock Text="{Binding Version}" VerticalAlignment="Center" FontSize="12" />
-                        <TextBlock Text="{Binding LogsFolder}" VerticalAlignment="Center" FontSize="12"
-                                   Classes="muted" TextTrimming="CharacterEllipsis" MaxWidth="420"
+                        <TextBlock Grid.Column="1" Text="{Binding LogsFolder}" VerticalAlignment="Center" FontSize="12"
+                                   Classes="muted" TextTrimming="CharacterEllipsis"
                                    ToolTip.Tip="{Binding LogsFolder}" />
-                    </StackPanel>
+                    </Grid>
                     <CheckBox IsChecked="{Binding RecordAiTranscripts}"
                               Content="记录 AI 的请求与原样回复（含手册内容，只存本机，保留 14 天）" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
                         <Button Content="打开日志文件夹" Command="{Binding OpenLogsCommand}" />
-                        <Button Content="导出诊断包" Command="{Binding ExportDiagnosticsCommand}" />
-                        <TextBlock Text="{Binding DiagnosticsStatus}" VerticalAlignment="Center" TextWrapping="Wrap"
-                                   MaxWidth="520" Foreground="#2563EB" />
-                    </StackPanel>
+                        <Button Grid.Column="1" Content="导出诊断包" Command="{Binding ExportDiagnosticsCommand}" />
+                        <TextBlock Grid.Column="2" Text="{Binding DiagnosticsStatus}" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="#2563EB" />
+                    </Grid>
                 </StackPanel>
             </Border>
+            </Grid>
 
-            <StackPanel Orientation="Horizontal" Spacing="12">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <Button Content="保存设置" Command="{Binding SaveCommand}" Classes="accent" />
-                <TextBlock Text="{Binding Status}" Foreground="#2563EB" VerticalAlignment="Center" />
-            </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="#2563EB"
+                           VerticalAlignment="Center" TextWrapping="Wrap" />
+            </Grid>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

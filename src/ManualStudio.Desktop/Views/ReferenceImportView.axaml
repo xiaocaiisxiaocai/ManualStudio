@@ -16,24 +16,22 @@
             <TextBlock Classes="muted" TextTrimming="CharacterEllipsis"
                        ToolTip.Tip="要模仿某本旧手册时才上传那一本。系统会拆出章节、画面、表格和图片，每一节可选择改用模块库中已有的内容、导入为本机型模块或收录为内建模块。检测到的旧型号会在读取后逐项映射；不同的电源或气压值保留原文，等待人工核对。"
                        Text="仅模仿旧手册时上传：拆出章节、画面、表格与图片，每节可选用模块库内容或收录；旧型号与电压气压逐项核对。" />
-            <Grid ColumnDefinitions="Auto,*,Auto,Auto,220" RowDefinitions="Auto,Auto,Auto" IsEnabled="{Binding !IsBusy}">
+            <Grid ColumnDefinitions="88,3*,16,88,2*" RowDefinitions="Auto,Auto,Auto" IsEnabled="{Binding !IsBusy}">
                 <Grid.Styles>
-                    <Style Selector="TextBlock">
-                        <Setter Property="VerticalAlignment" Value="Center" />
-                        <Setter Property="Margin" Value="0,0,8,6" />
-                    </Style>
-                    <Style Selector="TextBox, ComboBox, Button">
-                        <Setter Property="Margin" Value="0,0,12,6" />
+                    <Style Selector="TextBlock.form-label">
+                        <Setter Property="Margin" Value="0,0,12,8" />
                     </Style>
                 </Grid.Styles>
-                <TextBlock Text="旧手册" />
-                <TextBox Grid.Column="1" Text="{Binding FilePath}" PlaceholderText="选择 .doc 或 .docx" IsEnabled="{Binding !IsBusy}" />
-                <Button Grid.Column="2" Content="选择…" Command="{Binding BrowseCommand}" IsEnabled="{Binding !IsBusy}" />
-                <TextBlock Grid.Column="3" Text="目标机型" />
-                <ComboBox Grid.Column="4" ItemsSource="{Binding Machines}" SelectedItem="{Binding TargetMachine}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}">
+                <TextBlock Classes="form-label" Text="旧手册" />
+                <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                    <TextBox Text="{Binding FilePath}" PlaceholderText="选择 .doc 或 .docx" IsEnabled="{Binding !IsBusy}" />
+                    <Button Grid.Column="1" Content="选择…" Command="{Binding BrowseCommand}" IsEnabled="{Binding !IsBusy}" Margin="8,0,0,0" />
+                </Grid>
+                <TextBlock Grid.Column="3" Classes="form-label" Text="目标机型" />
+                <ComboBox Grid.Column="4" ItemsSource="{Binding Machines}" SelectedItem="{Binding TargetMachine}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}" Margin="0,0,0,8">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="model:Machine">
-                            <TextBlock>
+                            <TextBlock TextTrimming="CharacterEllipsis">
                                 <Run Text="{Binding Code}" FontWeight="SemiBold" />
                                 <Run Text=" " />
                                 <Run Text="{Binding Name}" />
@@ -41,16 +39,16 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBlock Grid.Row="1" Text="新手册名称" />
-                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ManualTitle}" />
-                <TextBlock Grid.Row="1" Grid.Column="3" Text="手册编号" />
-                <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding ManualNo}" />
-                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="4" Orientation="Horizontal" Spacing="16">
-                    <CheckBox Content="简体转台湾繁体" IsChecked="{Binding ConvertToTaiwan}" IsEnabled="{Binding !IsBusy}" />
-                    <CheckBox Content="检测型号／电源／气压" IsChecked="{Binding DetectVariables}" IsEnabled="{Binding !IsBusy}" />
-                    <CheckBox Content="用旧手册补齐空白设备参数" IsChecked="{Binding FillVariables}" />
-                    <Button Content="读取" Command="{Binding ReadCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}" />
-                </StackPanel>
+                <TextBlock Grid.Row="1" Classes="form-label" Text="新手册名称" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ManualTitle}" Margin="0,0,0,8" />
+                <TextBlock Grid.Row="1" Grid.Column="3" Classes="form-label" Text="手册编号" />
+                <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding ManualNo}" Margin="0,0,0,8" />
+                <WrapPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="4" Orientation="Horizontal">
+                    <CheckBox Content="简体转台湾繁体" IsChecked="{Binding ConvertToTaiwan}" IsEnabled="{Binding !IsBusy}" Margin="0,0,16,8" VerticalAlignment="Center" />
+                    <CheckBox Content="检测型号／电源／气压" IsChecked="{Binding DetectVariables}" IsEnabled="{Binding !IsBusy}" Margin="0,0,16,8" VerticalAlignment="Center" />
+                    <CheckBox Content="用旧手册补齐空白设备参数" IsChecked="{Binding FillVariables}" Margin="0,0,16,8" VerticalAlignment="Center" />
+                    <Button Content="读取" Command="{Binding ReadCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}" Margin="0,0,0,8" VerticalAlignment="Center" />
+                </WrapPanel>
             </Grid>
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
             <TextBlock Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" />
@@ -68,9 +66,9 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ModelMappingRowViewModel">
                                     <Grid ColumnDefinitions="220,24,*" RowDefinitions="Auto,Auto" Margin="0,1">
-                                        <TextBlock Text="{Binding Original}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                        <TextBlock Text="{Binding Original}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                    ToolTip.Tip="{Binding Original}" />
-                                        <TextBlock Grid.Column="1" Text="→" HorizontalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="→" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="2" Text="{Binding Replacement}" PlaceholderText="{Binding Hint}" />
                                         <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Validation}" Foreground="#B45309" FontSize="11"
                                                    IsVisible="{Binding HasValidation}" TextWrapping="Wrap" />

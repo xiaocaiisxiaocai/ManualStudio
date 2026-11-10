@@ -13,7 +13,7 @@
              DragDrop.Drop="OnDrop"
              KeyDown="OnKeyDown">
 
-    <DockPanel Margin="20">
+    <DockPanel Margin="16,12,16,16">
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
             <TextBlock Classes="h1" Text="OCR 校准" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -32,7 +32,7 @@
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
         </StackPanel>
 
-        <Grid ColumnDefinitions="*,16,420">
+        <Grid ColumnDefinitions="3*,12,2*">
             <Grid RowDefinitions="*,Auto">
                 <Border Classes="panel" Padding="12">
                     <DockPanel>
@@ -45,7 +45,7 @@
                             <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
                                        Text="每张卡片显示 OCR 实际使用的原像素裁切图与真实识别文字；未识别出文字的分块也会保留，便于检查裁切范围。" />
                         </StackPanel>
-                        <ScrollViewer>
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                             <ItemsControl ItemsSource="{Binding Segments}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:OcrSegmentViewModel">
@@ -81,7 +81,7 @@
                                                                IsVisible="{Binding HasRefinement}" Text="{Binding RawTextLabel}" />
                                                     <TextBlock FontSize="11" Foreground="#B45309" TextWrapping="Wrap"
                                                                IsVisible="{Binding HasBadge}" Text="{Binding Badge}" />
-                                                    <TextBlock Classes="muted" FontSize="11">
+                                                    <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap">
                                                         <Run Text="原图位置 X" /><Run Text="{Binding Box.X}" />
                                                         <Run Text=" Y" /><Run Text="{Binding Box.Y}" />
                                                         <Run Text=" · " /><Run Text="{Binding Box.Width}" /><Run Text="×" /><Run Text="{Binding Box.Height}" />
@@ -102,7 +102,7 @@
                         <StackPanel Spacing="6">
                             <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{Binding EngineDetails}"
                                        IsVisible="{Binding EngineDetails, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
-                            <TextBlock Classes="muted" FontSize="11"
+                            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
                                        Text="以下为增强识别合并后的原始文字块，按置信度排序，用于排查 OCR；分块卡片按画面位置排序。" />
                             <ScrollViewer MaxHeight="260">
                                 <ItemsControl ItemsSource="{Binding Recognized}">
@@ -129,7 +129,8 @@
                 </Expander>
             </Grid>
 
-            <StackPanel Grid.Column="2" Spacing="8">
+            <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8">
                 <Border Classes="panel" Padding="12">
                     <StackPanel Spacing="6">
                         <TextBlock Classes="h2" Text="期望文本（每行一句）" />
@@ -156,6 +157,7 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
+            </ScrollViewer>
         </Grid>
     </DockPanel>
 </UserControl>

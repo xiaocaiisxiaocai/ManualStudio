@@ -5,18 +5,33 @@
  xmlns:views="using:ManualStudio.Desktop.Views"
  x:Class="ManualStudio.Desktop.Views.ChapterDefaultsView"
  x:DataType="vm:ChapterDefaultsViewModel">
- <Grid RowDefinitions="Auto,Auto,*" Margin="8,12">
-  <Grid ColumnDefinitions="Auto,*,Auto">
-   <ComboBox ItemsSource="{Binding Machines}" SelectedItem="{Binding SelectedMachine}" MinWidth="260" MaxWidth="420">
+ <Grid RowDefinitions="Auto,Auto,*" Margin="16,12,16,16">
+  <Grid ColumnSpacing="10">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition Width="Auto" />
+    <ColumnDefinition Width="2*" MinWidth="260" MaxWidth="480" />
+    <ColumnDefinition Width="3*" />
+    <ColumnDefinition Width="Auto" />
+   </Grid.ColumnDefinitions>
+   <TextBlock Text="机型" Classes="form-label" VerticalAlignment="Center"/>
+   <ComboBox Grid.Column="1" ItemsSource="{Binding Machines}" SelectedItem="{Binding SelectedMachine}"
+             MinWidth="0" HorizontalAlignment="Stretch">
     <ComboBox.ItemTemplate><DataTemplate x:DataType="model:Machine"><TextBlock TextTrimming="CharacterEllipsis">
      <Run Text="{Binding Code}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Name}"/>
     </TextBlock></DataTemplate></ComboBox.ItemTemplate>
    </ComboBox>
-   <TextBlock Grid.Column="1" Text="勾选此机型新手册默认带入的内容" Classes="muted" VerticalAlignment="Center" Margin="12,0" TextWrapping="Wrap"/>
-   <Button Grid.Column="2" Content="保存常用章节" Command="{Binding SaveCommand}" Classes="accent" IsEnabled="{Binding CanSave}"/>
+   <TextBlock Grid.Column="2" Text="勾选此机型新手册默认带入的内容" Classes="muted"
+              VerticalAlignment="Center" TextWrapping="Wrap"/>
+   <Button Grid.Column="3" Content="保存常用章节" Command="{Binding SaveCommand}" Classes="accent"
+           IsEnabled="{Binding CanSave}" VerticalAlignment="Center"/>
   </Grid>
   <TextBlock Grid.Row="1" Text="{Binding Status}" Foreground="#2563EB" TextWrapping="Wrap" Margin="0,6"/>
-  <Grid Grid.Row="2" ColumnDefinitions="340,16,*">
+  <Grid Grid.Row="2">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition Width="2*" MinWidth="280" MaxWidth="480" />
+    <ColumnDefinition Width="12" />
+    <ColumnDefinition Width="5*" />
+   </Grid.ColumnDefinitions>
    <Grid RowDefinitions="*,12,*">
     <Border Classes="panel" Padding="12">
      <DockPanel>
@@ -25,8 +40,8 @@
       <ScrollViewer><ItemsControl ItemsSource="{Binding Actions}">
        <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ChapterContentChoice">
         <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
-         <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Top"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/></CheckBox>
-         <Button Grid.Column="1" Content="预览" Command="{Binding PreviewCommand}" Classes="small" Margin="6,0,0,0"/>
+         <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/></CheckBox>
+         <Button Grid.Column="1" Content="预览" Command="{Binding PreviewCommand}" Classes="small" Margin="8,0,0,0" VerticalAlignment="Center"/>
         </Grid>
        </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl></ScrollViewer>
@@ -39,8 +54,8 @@
       <ScrollViewer><ItemsControl ItemsSource="{Binding Faults}">
        <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ChapterContentChoice">
         <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
-         <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Top"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/></CheckBox>
-         <Button Grid.Column="1" Content="预览" Command="{Binding PreviewCommand}" Classes="small" Margin="6,0,0,0"/>
+         <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/></CheckBox>
+         <Button Grid.Column="1" Content="预览" Command="{Binding PreviewCommand}" Classes="small" Margin="8,0,0,0" VerticalAlignment="Center"/>
         </Grid>
        </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl></ScrollViewer>
@@ -51,7 +66,7 @@
     <DockPanel>
      <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
       <TextBlock Text="{Binding PreviewTitle}" Classes="h2" TextWrapping="Wrap"/>
-      <TextBlock Text="{Binding PreviewSource}" Classes="muted" FontSize="12"/>
+      <TextBlock Text="{Binding PreviewSource}" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
      </StackPanel>
      <ScrollViewer HorizontalScrollBarVisibility="Disabled"><views:BlocksPreview DataContext="{Binding PreviewBlocks}"/></ScrollViewer>
     </DockPanel>

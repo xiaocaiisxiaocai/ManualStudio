@@ -10,6 +10,7 @@
    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
   </Style>
   <Style Selector="Button.tool"><Setter Property="Margin" Value="0,0,6,0"/></Style>
+  <Style Selector="WrapPanel.workbench-tools > Button"><Setter Property="Margin" Value="0,0,6,6"/></Style>
  </UserControl.Styles>
  <Grid RowDefinitions="Auto,*,Auto" IsEnabled="{Binding !IsImportBusy}">
   <Border Padding="12,8" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,0,1">
@@ -27,7 +28,7 @@
      </Button>
      <Button Grid.Column="3" Content="保存" Command="{Binding SaveEditorCommand}"/>
     </Grid>
-    <WrapPanel Grid.Row="1" Margin="0,8,0,0">
+    <WrapPanel Grid.Row="1" Classes="workbench-tools" Margin="0,8,0,0">
      <Button Content="上传资料 ▾" Classes="tool">
       <Button.Flyout><Flyout><StackPanel Spacing="6">
        <Button Content="人机画面图片" Command="{Binding UploadScreensCommand}" HorizontalAlignment="Stretch"/>
@@ -95,14 +96,14 @@
    <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{DynamicResource CardBorder}"/>
    <ScrollViewer Grid.Column="2" x:Name="DocumentScroll" HorizontalScrollBarVisibility="Disabled">
     <ThemeVariantScope RequestedThemeVariant="Light">
-    <Border Background="White" MaxWidth="960" HorizontalAlignment="Stretch" Margin="16,12" Padding="24,20">
+    <Border x:Name="DocumentPaper" Background="White" HorizontalAlignment="Stretch" Margin="16,12" Padding="24,20">
      <ItemsControl x:Name="DocumentSections" ItemsSource="{Binding ManualPreview}">
       <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewSectionViewModel">
        <Border Tag="{Binding}" Padding="8,8,8,16" Margin="0,0,0,8" BorderThickness="0,0,0,1" BorderBrush="#F1F5F9">
         <StackPanel Spacing="8">
          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsAdjusting}">
           <TextBlock Text="{Binding Section.Heading}" FontWeight="SemiBold" FontSize="{Binding HeadingSize}" TextWrapping="Wrap"/>
-          <Button Grid.Column="1" Content="调整" Command="{Binding AdjustCommand}" IsVisible="{Binding !IsAdjusting}" Classes="small" Margin="8,0,0,0"/>
+          <Button Grid.Column="1" Content="调整" Command="{Binding AdjustCommand}" IsVisible="{Binding !IsAdjusting}" Classes="small" Margin="8,0,0,0" VerticalAlignment="Center"/>
          </Grid>
          <StackPanel IsVisible="{Binding !IsAdjusting}">
           <views:BlocksPreview DataContext="{Binding Section.Blocks}"/>

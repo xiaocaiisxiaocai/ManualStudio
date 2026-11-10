@@ -7,7 +7,7 @@
              x:Class="ManualStudio.Desktop.Views.LibraryView"
              x:DataType="vm:LibraryViewModel">
 
-    <Grid RowDefinitions="Auto,*" Margin="16">
+    <Grid RowDefinitions="Auto,*" Margin="16,12,16,16">
         <DockPanel Margin="0,0,0,12">
             <Button DockPanel.Dock="Right" Content="新建内容" Command="{Binding NewCommand}" />
             <StackPanel Spacing="2">
@@ -17,15 +17,15 @@
             </StackPanel>
         </DockPanel>
 
-        <Grid Grid.Row="1" ColumnDefinitions="240,12,*">
+        <Grid Grid.Row="1" ColumnDefinitions="220,12,*">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
-                    <ComboBox ItemsSource="{Binding ChapterFilters}" SelectedItem="{Binding ChapterFilter}" />
+                    <ComboBox ItemsSource="{Binding ChapterFilters}" SelectedItem="{Binding ChapterFilter}" HorizontalAlignment="Stretch" />
                     <TextBox Text="{Binding Search}" PlaceholderText="搜索章节内容" />
                     <Expander Header="更多筛选">
                         <Grid ColumnDefinitions="*,6,*" Margin="0,6,0,0">
-                            <ComboBox ItemsSource="{Binding TypeFilters}" SelectedItem="{Binding TypeFilter}" />
-                            <ComboBox Grid.Column="2" ItemsSource="{Binding ScopeFilters}" SelectedItem="{Binding ScopeFilter}" />
+                            <ComboBox ItemsSource="{Binding TypeFilters}" SelectedItem="{Binding TypeFilter}" HorizontalAlignment="Stretch" />
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding ScopeFilters}" SelectedItem="{Binding ScopeFilter}" HorizontalAlignment="Stretch" />
                         </Grid>
                     </Expander>
                 </StackPanel>
@@ -72,7 +72,7 @@
 
                                 <Expander Grid.Row="1" Grid.ColumnSpan="2" Header="调整章节归属" Margin="0,8,0,0">
                                 <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" Margin="0,6,0,0">
-                                    <TextBlock Text="归入" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Text="归入" Classes="form-label" VerticalAlignment="Center" />
                                     <ComboBox Grid.Column="1" ItemsSource="{Binding ChapterChoices}"
                                               SelectedItem="{Binding ModuleChapter}" />
                                     <Button Grid.Column="2" Content="保存归类" Command="{Binding SaveClassificationCommand}"
@@ -107,28 +107,31 @@
                                 <StackPanel Spacing="10">
                                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                                                Text="以下设置用于共享范围、条件和维护追溯。普通正文修改通常不需要调整。" />
-                                    <Grid ColumnDefinitions="90,*,90,*" RowDefinitions="Auto,Auto,Auto,Auto">
-                                        <TextBlock Text="底层键" VerticalAlignment="Center" Margin="0,0,8,8" />
-                                        <TextBox Grid.Column="1" Text="{Binding Key}" Classes="mono" Margin="0,0,12,8" />
-                                        <TextBlock Grid.Column="2" Text="排序" VerticalAlignment="Center" Margin="0,0,8,8" />
-                                        <TextBox Grid.Column="3" Text="{Binding SortOrder}" Margin="0,0,0,8" />
+                                    <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+                                        <TextBlock Text="底层键" Classes="form-label" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Text="{Binding Key}" Classes="mono" />
 
-                                        <TextBlock Grid.Row="1" Text="共享范围" VerticalAlignment="Center" Margin="0,0,8,8" />
-                                        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding ScopeChoices}"
-                                                  SelectedItem="{Binding Scope}" Margin="0,0,12,8" />
-                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="系列" VerticalAlignment="Center" Margin="0,0,8,8" />
-                                        <ComboBox Grid.Row="1" Grid.Column="3" ItemsSource="{Binding SeriesChoices}"
-                                                  SelectedItem="{Binding Series}" Margin="0,0,0,8" />
+                                        <TextBlock Grid.Row="1" Text="排序" Classes="form-label" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SortOrder}" />
 
-                                        <TextBlock Grid.Row="2" Text="适用机型" VerticalAlignment="Center" Margin="0,0,8,8" />
-                                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding MachineChoices}"
-                                                  SelectedItem="{Binding MachineChoice}" Margin="0,0,12,8" />
-                                        <TextBlock Grid.Row="2" Grid.Column="2" Text="显示条件" VerticalAlignment="Center" Margin="0,0,8,8" />
-                                        <TextBox Grid.Row="2" Grid.Column="3" Text="{Binding Editor.ConditionText}"
-                                                 PlaceholderText="高级条件表达式" Margin="0,0,0,8" />
+                                        <TextBlock Grid.Row="2" Text="共享范围" Classes="form-label" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ScopeChoices}"
+                                                  SelectedItem="{Binding Scope}" HorizontalAlignment="Stretch" />
 
-                                        <TextBlock Grid.Row="3" Text="内部备注" VerticalAlignment="Top" Margin="0,4,8,0" />
-                                        <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding Notes}"
+                                        <TextBlock Grid.Row="3" Text="系列" Classes="form-label" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding SeriesChoices}"
+                                                  SelectedItem="{Binding Series}" HorizontalAlignment="Stretch" />
+
+                                        <TextBlock Grid.Row="4" Text="适用机型" Classes="form-label" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding MachineChoices}"
+                                                  SelectedItem="{Binding MachineChoice}" HorizontalAlignment="Stretch" />
+
+                                        <TextBlock Grid.Row="5" Text="显示条件" Classes="form-label" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Editor.ConditionText}"
+                                                 PlaceholderText="高级条件表达式" />
+
+                                        <TextBlock Grid.Row="6" Text="内部备注" Classes="form-label" VerticalAlignment="Top" Margin="0,6,12,0" />
+                                        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Notes}"
                                                  AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
                                                  PlaceholderText="不会导出到手册" />
                                     </Grid>

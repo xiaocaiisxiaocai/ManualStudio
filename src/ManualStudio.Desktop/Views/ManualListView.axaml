@@ -7,7 +7,11 @@
              x:Class="ManualStudio.Desktop.Views.ManualListView"
              x:DataType="vm:ManualListViewModel">
 
-    <Grid ColumnDefinitions="*,380" Margin="20">
+    <Grid Margin="20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="3*" MinWidth="300" />
+            <ColumnDefinition Width="2*" MinWidth="320" />
+        </Grid.ColumnDefinitions>
         <DockPanel Margin="0,0,20,0">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12" Spacing="4">
                 <TextBlock Classes="h1" Text="手册" />
@@ -26,7 +30,7 @@
                             <Grid ColumnDefinitions="*,Auto" Margin="2,4">
                                 <StackPanel Spacing="2">
                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                    <TextBlock Classes="muted" FontSize="12">
+                                    <TextBlock Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis">
                                         <Run Text="{Binding MachineCode}" />
                                         <Run Text="  ·  编号 " />
                                         <Run Text="{Binding ManualNo}" />
@@ -34,7 +38,7 @@
                                         <Run Text="{Binding Version}" />
                                     </TextBlock>
                                 </StackPanel>
-                                <TextBlock Grid.Column="1" Classes="muted" FontSize="12" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="1" Classes="muted" FontSize="12" VerticalAlignment="Top" Margin="12,2,0,0"
                                            Text="{Binding UpdatedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
                             </Grid>
                         </DataTemplate>
@@ -45,14 +49,15 @@
             </Grid>
         </DockPanel>
 
-        <Border Grid.Column="1" Classes="panel" VerticalAlignment="Top" Padding="16">
+        <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+        <Border Classes="panel" VerticalAlignment="Top" Padding="16">
             <StackPanel Spacing="8">
                 <TextBlock Classes="h2" Text="新建手册" />
                 <TextBlock Text="机型" Margin="0,6,0,0" />
                 <ComboBox ItemsSource="{Binding Machines}" SelectedItem="{Binding NewMachine}" HorizontalAlignment="Stretch">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="model:Machine">
-                            <TextBlock>
+                            <TextBlock TextTrimming="CharacterEllipsis">
                                 <Run Text="{Binding Code}" FontWeight="SemiBold" />
                                 <Run Text="  " />
                                 <Run Text="{Binding Name}" />
@@ -69,7 +74,7 @@
                 <Expander Header="更多选项">
                     <StackPanel Spacing="6">
                         <CheckBox Content="改用已保存的模板" IsChecked="{Binding UseCustomTemplate}"/>
-                        <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding NewTemplate}" IsEnabled="{Binding UseCustomTemplate}">
+                        <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding NewTemplate}" IsEnabled="{Binding UseCustomTemplate}" HorizontalAlignment="Stretch">
                             <ComboBox.ItemTemplate><DataTemplate x:DataType="model:ManualTemplate"><TextBlock Text="{Binding Name}"/></DataTemplate></ComboBox.ItemTemplate>
                         </ComboBox>
                         <Separator Margin="0,6" />
@@ -79,5 +84,6 @@
                 </Expander>
             </StackPanel>
         </Border>
+        </ScrollViewer>
     </Grid>
 </UserControl>
