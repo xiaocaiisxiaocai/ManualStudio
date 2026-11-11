@@ -27,7 +27,7 @@
                     <DockPanel>
                         <Grid DockPanel.Dock="Top" ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,0,0,8">
                             <Button Content="新建释义" Command="{Binding NewCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-                            <Button Grid.Column="1" Content="删除" Command="{Binding DeleteCommand}" IsEnabled="{Binding !IsProjected}"
+                            <Button Grid.Column="1" Content="删除" Command="{Binding DeleteCommand}"
                                     Classes="danger" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
                         </Grid>
                         <TextBox DockPanel.Dock="Top" Text="{Binding Search}" PlaceholderText="搜索画面文字或说明" Margin="0,0,0,4" />
@@ -46,41 +46,39 @@
                                HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasEntry}" />
                     <ScrollViewer Grid.Column="2" IsVisible="{Binding HasEntry}" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="8" HorizontalAlignment="Stretch" Margin="0,0,24,0">
-                            <TextBlock IsVisible="{Binding IsProjected}" Foreground="{DynamicResource DangerText}" TextWrapping="Wrap"
-                                       Text="只读（历史发布版本）" />
                             <TextBlock Text="画面文字" Classes="form-label" ToolTip.Tip="照抄屏幕上的文字，错字也照抄" />
-                            <TextBox Text="{Binding Label}" IsReadOnly="{Binding IsProjected}" />
+                            <TextBox Text="{Binding Label}" />
                             <TextBlock Text="固定说明" Classes="form-label" />
-                            <TextBox Text="{Binding Description}" IsReadOnly="{Binding IsProjected}"
+                            <TextBox Text="{Binding Description}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" />
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                                <Button Content="保存" Command="{Binding SaveCommand}" IsEnabled="{Binding !IsProjected}" Classes="accent" MinWidth="88" HorizontalContentAlignment="Center" />
-                                <Button Content="放弃修改" Command="{Binding DiscardEntryCommand}" IsEnabled="{Binding !IsProjected}" />
+                                <Button Content="保存" Command="{Binding SaveCommand}" Classes="accent" MinWidth="88" HorizontalContentAlignment="Center" />
+                                <Button Content="放弃修改" Command="{Binding DiscardEntryCommand}" />
                             </StackPanel>
 
                             <Expander Header="更多资料" Margin="0,8,0,0">
                                 <Border Classes="panel" Margin="0,8,0,0">
                                     <StackPanel Spacing="8">
                                         <TextBlock Text="别名" Classes="form-label" ToolTip.Tip="错字、简体或 OCR 常见误认，用顿号分隔" />
-                                        <TextBox Text="{Binding AliasesText}" IsReadOnly="{Binding IsProjected}" />
+                                        <TextBox Text="{Binding AliasesText}" />
                                         <Grid ColumnDefinitions="Auto,120,Auto,*">
                                             <TextBlock Text="类型" Classes="form-label" VerticalAlignment="Center" />
                                             <ComboBox Grid.Column="1" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}"
-                                                      IsEnabled="{Binding !IsProjected}" HorizontalAlignment="Stretch" />
+                                                      HorizontalAlignment="Stretch" />
                                             <TextBlock Grid.Column="2" Text="英文界面" Classes="form-label" VerticalAlignment="Center" Margin="16,0,12,0" />
-                                            <TextBox Grid.Column="3" Text="{Binding LabelEn}" IsReadOnly="{Binding IsProjected}"
+                                            <TextBox Grid.Column="3" Text="{Binding LabelEn}"
                                                      PlaceholderText="HMI 英文显示文字" />
                                         </Grid>
                                         <Grid ColumnDefinitions="Auto,140,Auto,*">
                                             <TextBlock Text="适用范围" Classes="form-label" VerticalAlignment="Center" />
                                             <ComboBox Grid.Column="1" ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}"
-                                                      IsEnabled="{Binding !IsProjected}" HorizontalAlignment="Stretch" />
+                                                      HorizontalAlignment="Stretch" />
                                             <TextBlock Grid.Column="2" Text="机型" Classes="form-label" VerticalAlignment="Center" Margin="16,0,12,0" />
                                             <ComboBox Grid.Column="3" ItemsSource="{Binding MachineChoices}" SelectedItem="{Binding Machine}"
-                                                      IsEnabled="{Binding !IsProjected}" HorizontalAlignment="Stretch" />
+                                                      HorizontalAlignment="Stretch" />
                                         </Grid>
                                         <TextBlock Text="备注" Classes="form-label" />
-                                        <TextBox Text="{Binding Notes}" IsReadOnly="{Binding IsProjected}" />
+                                        <TextBox Text="{Binding Notes}" />
                                     </StackPanel>
                                 </Border>
                             </Expander>

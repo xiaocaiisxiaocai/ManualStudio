@@ -71,13 +71,11 @@ public sealed class LayoutAlignmentTests
                         if (index == 4)
                         {
                             main.Settings.AiEndpoint = "https://ai.example.test/v1";
-                            main.Settings.GoogleProxy = "http://127.0.0.1:7890";
                             main.Settings.Author = $"布局测试-{width}";
                             main.Settings.AiStatus = "连接成功，JSON 输出检查通过。请求模型：layout-test；接口返回标识：layout-test。";
-                            main.Settings.GoogleStatus = "连接失败：用于检查较长状态信息能否换行，保留此测试文字以观察对齐效果。";
                             Dispatcher.UIThread.RunJobs();
                             var settingsView = window.GetVisualDescendants().OfType<SettingsView>().Single();
-                            // Translation and AI are collapsed by default; open them so their fields are laid out and checked too.
+                            // The AI card is collapsed by default; open them so their fields are laid out and checked too.
                             settingsView.FindControl<Avalonia.Controls.Primitives.ToggleButton>("AdvancedToggle")!.IsChecked = true;
                             Dispatcher.UIThread.RunJobs();
                             window.Width = width == 980 ? 1920 : 980;
@@ -165,7 +163,6 @@ public sealed class LayoutAlignmentTests
                         if (name == "settings")
                         {
                             var fields = page.GetVisualDescendants().OfType<TextBox>().ToList();
-                            var proxy = fields.Single(field => field.Text == "http://127.0.0.1:7890");
                             var ai = fields.Single(field => field.Text == "https://ai.example.test/v1");
                             var company = fields.Single(field => field.DataContext is VariableRowViewModel row
                                 && row.Key == "公司名稱" && field.Text == row.Value);
@@ -174,11 +171,8 @@ public sealed class LayoutAlignmentTests
                                 var card = field.GetVisualAncestors().OfType<Border>().First(border => border.Classes.Contains("panel"));
                                 return field.TranslatePoint(default, card)!.Value.X;
                             }
-                            var x = FieldInset(proxy);
-                            if (Math.Abs(FieldInset(ai) - x) > 1 || Math.Abs(FieldInset(company) - x) > 1)
-                                problems.Add($"{name}-{width}: company, translation and AI field columns are not aligned.");
-                            if (Math.Abs(proxy.Bounds.Width - ai.Bounds.Width) > 1)
-                                problems.Add($"{name}-{width}: translation and AI endpoint widths differ.");
+                            if (Math.Abs(FieldInset(ai) - FieldInset(company)) > 1)
+                                problems.Add($"{name}-{width}: company and AI field columns are not aligned.");
                             var view = page.GetVisualDescendants().OfType<SettingsView>().Single();
                             Border Card(string title) => view.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title)
                                 .GetVisualAncestors().OfType<Border>().First(border => border.Classes.Contains("panel"));

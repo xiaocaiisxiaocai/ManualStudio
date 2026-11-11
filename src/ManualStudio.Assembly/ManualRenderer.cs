@@ -6,39 +6,30 @@ namespace ManualStudio.Assembly;
 
 /// <summary>
 /// Resolves a manual into its final reading form and collects completeness issues on the way:
-/// missing modules, unfilled variables, 【待確認】 content, empty sections, outdated pinned references,
-/// and, when rendering another language, untranslated or unreviewed text.
+/// missing modules, unfilled variables, 【待確認】 content, empty sections, outdated pinned references.
 /// </summary>
 public sealed class ManualRenderer(IModuleSource source)
 {
-    /// <summary>Variables holding codes, numbers or dates; never translated.</summary>
-    private static readonly HashSet<string> LiteralVariables =
-        [VariableCatalog.Model, VariableCatalog.ManualNo, VariableCatalog.ManualVersion, VariableCatalog.Date];
-
     public RenderResult Render(Manual manual, MachineLineage lineage, RenderOptions? options = null)
     {
         options ??= new RenderOptions();
         var issues = new List<Issue>();
         var variables = BuildVariables(manual, lineage, options);
-        var translator = new Translator(options.Translations);
-        var shown = TranslateVariables(variables, translator, issues);
+        var shown = variables;
         shown[VariableCatalog.ManualTitle] = InlineText.Resolve(shown[VariableCatalog.ManualTitle],
             key => key == VariableCatalog.ManualTitle ? null : shown.GetValueOrDefault(key));
 
         if (string.IsNullOrWhiteSpace(manual.ManualNo))
             issues.Add(new Issue(IssueSeverity.Warning, "manual.no-number", "手冊尚未填寫手冊編號。"));
 
-        var context = new Context(lineage, shown, options, issues, translator);
-        translator.Enter("手冊名稱", null);
+        var context = new Context(lineage, shown, options, issues);
         var missingTitle = new List<string>();
-        var title = InlineText.Resolve(translator.Text(manual.Title, SegmentKind.Title), Lookup(shown), missingTitle);
+        var title = InlineText.Resolve(manual.Title, Lookup(shown), missingTitle);
         CheckHeading(manual.Title, title, missingTitle, null, issues);
-        translator.Report(null, null, "手冊名稱", issues);
         var sections = RenderLevel(manual.Roots, null, 1, numbered: true, context);
 
         var rendered = new RenderedManual
         {
-            Language = translator.Language,
             Title = title,
             ManualNo = manual.ManualNo,
             Version = manual.Version,
@@ -72,87 +63,14 @@ public sealed class ManualRenderer(IModuleSource source)
         return variables;
     }
 
-    private static Dictionary<string, string> TranslateVariables(Dictionary<string, string> variables, Translator translator, List<Issue> issues)
-    {
-        if (!translator.Active)
-            return variables;
-        translator.Enter("機型與公司變數", null);
-        var shown = new Dictionary<string, string>();
-        var missing = new List<string>();
-        foreach (var (key, value) in variables)
-        {
-            if (LiteralVariables.Contains(key))
-            {
-                shown[key] = value;
-                continue;
-            }
-            var translated = translator.Find(value, SegmentKind.Variable);
-            if (translated is null && InlineText.NeedsTranslation(value))
-                missing.Add(key);
-            shown[key] = translated ?? value;
-        }
-        translator.Report(null, null, "機型與公司變數", issues, reportMissing: false);
-        if (missing.Count > 0)
-            issues.Add(new Issue(IssueSeverity.Warning, "translation.variable",
-                $"變數「{string.Join("」「", missing)}」的值尚未翻譯為 {ManualLanguages.NameOf(translator.Language)}。"));
-        return shown;
-    }
-
     private static Func<string, string?> Lookup(IReadOnlyDictionary<string, string> variables) =>
         key => variables.TryGetValue(key, out var value) ? value : null;
-
-    /// <summary>Looks up translations and counts what is missing or unreviewed for the section being rendered.</summary>
-    private sealed class Translator(ITranslationLookup? lookup)
-    {
-        public int Missing { get; private set; }
-        public int Drafts { get; private set; }
-        public int TermMismatches { get; private set; }
-        public bool Active => lookup is not null;
-        public string Language => lookup?.Language ?? ManualLanguages.Source;
-
-        public void Reset() => (Missing, Drafts, TermMismatches) = (0, 0, 0);
-
-        public void Enter(string location, int? nodeId) => (lookup as ITranslationContext)?.Enter(location, nodeId);
-
-        public string Text(string sourceText, SegmentKind kind = SegmentKind.Text) => Find(sourceText, kind) ?? sourceText;
-
-        public string? Find(string sourceText, SegmentKind kind)
-        {
-            if (lookup is null || !InlineText.NeedsTranslation(sourceText))
-                return null;
-            var hit = lookup.Find(sourceText, kind);
-            if (hit is null)
-            {
-                Missing++;
-                return null;
-            }
-            if (!hit.Reviewed)
-                Drafts++;
-            TermMismatches += hit.TermMismatches;
-            return hit.Text;
-        }
-
-        public void Report(int? nodeId, int? moduleId, string title, List<Issue> issues, bool reportMissing = true)
-        {
-            if (!Active)
-                return;
-            var name = ManualLanguages.NameOf(Language);
-            if (reportMissing && Missing > 0)
-                issues.Add(new Issue(IssueSeverity.Warning, "translation.missing", $"「{title}」有 {Missing} 句尚未翻譯為 {name}。", nodeId, moduleId));
-            if (TermMismatches > 0)
-                issues.Add(new Issue(IssueSeverity.Warning, "translation.term", $"「{title}」有 {TermMismatches} 處譯文未使用術語庫的 {name} 譯名。", nodeId, moduleId));
-            if (Drafts > 0)
-                issues.Add(new Issue(IssueSeverity.Info, "translation.draft", $"「{title}」有 {Drafts} 句 {name} 譯文為機器翻譯草稿，尚未審核。", nodeId, moduleId));
-            Reset();
-        }
-    }
 
     private sealed record Context(
         MachineLineage Lineage,
         IReadOnlyDictionary<string, string> Variables,
         RenderOptions Options,
-        List<Issue> Issues,
-        Translator Translator);
+        List<Issue> Issues);
 
     private sealed record ModuleContent(Module Module, int Version, string Title, List<Block> Blocks, Condition? Condition);
 
@@ -193,11 +111,9 @@ public sealed class ManualRenderer(IModuleSource source)
 
     private static RenderedSection RenderChapter(ManualNode node, string? number, int level, Context context)
     {
-        var translator = context.Translator;
         var sourceTitle = node.Title ?? "";
-        translator.Enter(sourceTitle, node.Id);
         var missing = new List<string>();
-        var title = InlineText.Resolve(translator.Text(sourceTitle, SegmentKind.Title), Lookup(context.Variables), missing);
+        var title = InlineText.Resolve(sourceTitle, Lookup(context.Variables), missing);
         CheckHeading(sourceTitle, title, missing, node.Id, context.Issues);
         var section = new RenderedSection
         {
@@ -206,7 +122,6 @@ public sealed class ManualRenderer(IModuleSource source)
             Level = level,
             Title = title,
         };
-        translator.Report(node.Id, null, sourceTitle, context.Issues);
         return section;
     }
 
@@ -252,13 +167,11 @@ public sealed class ManualRenderer(IModuleSource source)
 
     private static RenderedSection RenderModule(ManualNode node, ModuleContent content, string? number, int level, Context context)
     {
-        var translator = context.Translator;
-        translator.Enter(content.Title, node.Id);
         var lookup = Lookup(context.Variables);
         var missing = new List<string>();
-        string Show(string text) => InlineText.Resolve(translator.Text(text), lookup, missing);
+        string Show(string text) => InlineText.Resolve(text, lookup, missing);
 
-        var title = InlineText.Resolve(translator.Text(content.Title, SegmentKind.Title), lookup, missing);
+        var title = InlineText.Resolve(content.Title, lookup, missing);
         var isPartList = content.Module.Type == ModuleType.Bom;
         var blocks = new List<Block>();
         foreach (var sourceBlock in content.Blocks)
@@ -268,7 +181,7 @@ public sealed class ManualRenderer(IModuleSource source)
             var block = sourceBlock.Clone();
             if (isPartList && block is TableBlock table)
             {
-                // Part numbers and descriptions stay as in the ERP; only the column titles are translated.
+                // Part numbers and descriptions stay as in the ERP; only placeholders in the column titles are filled.
                 for (var i = 0; i < table.Header.Count; i++)
                     table.Header[i] = Show(table.Header[i]);
                 table.Rows = table.Rows.Select(r => r.Select(c => InlineText.Resolve(c, lookup, missing)).ToList()).ToList();
@@ -277,14 +190,10 @@ public sealed class ManualRenderer(IModuleSource source)
             {
                 block.MapTexts(Show);
             }
-            if (block is ScreenBlock screen && translator.Active)
-                foreach (var element in screen.Elements)
-                    element.TranslatedLabel = translator.Find(element.Label, SegmentKind.ScreenLabel);
             blocks.Add(block);
         }
 
         CheckBlocks(node, content, title, blocks, missing, context);
-        translator.Report(node.Id, content.Module.Id, content.Title, context.Issues);
 
         return new RenderedSection
         {

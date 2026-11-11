@@ -1,19 +1,16 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
-using ManualStudio.Automation.Contracts.Common;
-using ManualStudio.Automation.Contracts.Review;
-using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Json;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace ManualStudio.Data;
 
 /// <summary>
-/// Manifest-based backup restore (backup format 2 and later): validates the manifest, every byte and every workflow
-/// reference before replacing anything.
+/// Manifest-based backup restore (backup format 2 and later): validates the manifest and every byte before replacing
+/// anything. Archives made while the retired automation workflow existed may also hold <c>workflow/</c> files; they are
+/// verified like everything else but no longer installed.
 /// </summary>
 public sealed partial class BackupService
 {
@@ -26,14 +23,10 @@ public sealed partial class BackupService
         var staging = Path.Combine(paths.Root, $".restore-staging-{Guid.NewGuid():N}");
         var stagedDatabase = Path.Combine(staging, DatabaseEntry);
         var stagedAssets = Path.Combine(staging, "assets");
-        var stagedWorkflow = Path.Combine(staging, "workflow");
         var safety = Path.Combine(paths.Root, $"manualstudio.before-restore-{stamp}.db");
         var safetyAssets = Path.Combine(paths.Root, $"manualstudio.before-restore-assets-{stamp}");
-        var safetyWorkflow = Path.Combine(paths.Root, $"manualstudio.before-restore-workflow-{stamp}");
         var hadDatabase = File.Exists(paths.DatabasePath);
         var databaseReplaced = false;
-        var workflowMoved = false;
-        var workflowInstalled = false;
         var assetSwaps = new List<RestoreAsset>();
         try
         {
@@ -71,6 +64,7 @@ public sealed partial class BackupService
                         "database" when item.Path == DatabaseEntry => stagedDatabase,
                         "asset" when item.Path.StartsWith("assets/", StringComparison.Ordinal) =>
                             Path.Combine(stagedAssets, entry.Name),
+                        // Verified, then dropped with the staging directory.
                         "workflow" when item.Path.StartsWith("workflow/", StringComparison.Ordinal) =>
                             Path.Combine(staging, item.Path.Replace('/', Path.DirectorySeparatorChar)),
                         _ => throw new InvalidDataException($"备份文件位置与类别不匹配：{item.Path}"),
@@ -94,16 +88,6 @@ public sealed partial class BackupService
                 }
             }
             ValidateDatabase(stagedDatabase, info);
-            // A database-only backup (daily auto backup) carries no workflow payload: the active workflow directory must be
-            // kept, and every path the restored database references has to exist there already. Refusing before any swap
-            // is the only safe outcome; silently installing an empty directory left dangling references behind.
-            var workflowPayload = info.WorkflowFiles > 0 && Directory.Exists(stagedWorkflow)
-                && Directory.EnumerateFiles(stagedWorkflow, "*", SearchOption.AllDirectories).Any();
-            var workflowRoot = workflowPayload ? stagedWorkflow : paths.WorkflowDir;
-            var missing = MissingWorkflowReferences(stagedDatabase, workflowRoot);
-            if (missing.Count > 0)
-                throw new InvalidDataException(
-                    $"备份引用的工作流文件在当前数据目录中缺失（{missing.Count} 个），已拒绝恢复：{string.Join("、", missing.Take(3))}");
 
             foreach (var file in Directory.Exists(stagedAssets) ? Directory.GetFiles(stagedAssets) : [])
             {
@@ -113,7 +97,6 @@ public sealed partial class BackupService
                 var previous = File.Exists(target) ? Path.Combine(safetyAssets, Path.GetFileName(file)) : null;
                 assetSwaps.Add(new RestoreAsset(file, target, previous));
             }
-            Directory.CreateDirectory(stagedWorkflow);
             foreach (var swap in assetSwaps)
             {
                 if (swap.Previous is not null)
@@ -134,20 +117,9 @@ public sealed partial class BackupService
             foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
                 if (File.Exists(paths.DatabasePath + suffix)) File.Delete(paths.DatabasePath + suffix);
 
-            if (workflowPayload)
-            {
-                if (Directory.Exists(paths.WorkflowDir))
-                {
-                    Directory.Move(paths.WorkflowDir, safetyWorkflow);
-                    workflowMoved = true;
-                }
-                Directory.Move(stagedWorkflow, paths.WorkflowDir);
-                workflowInstalled = true;
-            }
             paths.EnsureCreated();
-            PauseWorkflowTasksAfterRestore();
-            Log.LogInformation("已从带清单的备份 {File} 恢复（{Date}，ManualStudio {Version}），工作流文件 {Files} 个",
-                Path.GetFileName(zipPath), info.CreatedAt, info.AppVersion, info.WorkflowFiles);
+            Log.LogInformation("已从带清单的备份 {File} 恢复（{Date}，ManualStudio {Version}），补回图片 {Pictures} 张",
+                Path.GetFileName(zipPath), info.CreatedAt, info.AppVersion, assetSwaps.Count);
             return info;
         }
         catch (Exception restoreError)
@@ -156,14 +128,6 @@ public sealed partial class BackupService
             try
             {
                 SqliteConnection.ClearAllPools();
-                if (workflowInstalled && Directory.Exists(paths.WorkflowDir))
-                    Directory.Delete(paths.WorkflowDir, recursive: true);
-                if (workflowMoved && Directory.Exists(safetyWorkflow))
-                    Directory.Move(safetyWorkflow, paths.WorkflowDir);
-            }
-            catch (Exception ex) { rollbackErrors.Add(ex); }
-            try
-            {
                 if (databaseReplaced)
                 {
                     if (hadDatabase && File.Exists(safety))
@@ -199,156 +163,6 @@ public sealed partial class BackupService
         }
     }
 
-    /// <summary>
-    /// Every workflow reference the restored database still points at must exist in the directory that will be active after
-    /// the swap <b>and</b> still hash to the value the database recorded. Checking only existence let a corrupted prepared
-    /// DOCX or source blob pass the precheck and become the active data.
-    /// </summary>
-    private static List<string> MissingWorkflowReferences(string databasePath, string workflowRoot)
-    {
-        var missing = new List<string>();
-        if (!File.Exists(databasePath) || !Directory.Exists(workflowRoot)) return missing;
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
-        }.ToString();
-        using var connection = new SqliteConnection(connectionString);
-        connection.Open();
-
-        bool HasTable(string name)
-        {
-            using var command = connection.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$name";
-            command.Parameters.AddWithValue("$name", name);
-            return Convert.ToInt64(command.ExecuteScalar()) > 0;
-        }
-
-        List<(string First, string? Second, long? Length)> Rows(string sql)
-        {
-            var values = new List<(string, string?, long?)>();
-            using var command = connection.CreateCommand();
-            command.CommandText = sql;
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                if (reader.IsDBNull(0) || reader.GetString(0) is not { Length: > 0 } first) continue;
-                var second = reader.FieldCount > 1 && !reader.IsDBNull(1) ? reader.GetString(1) : null;
-                long? length = reader.FieldCount > 2 && !reader.IsDBNull(2) ? reader.GetInt64(2) : null;
-                values.Add((first, second, length));
-            }
-            return values;
-        }
-
-        List<(string First, string? Second, string? Third, string? Fourth)> Rows4(string sql)
-        {
-            var values = new List<(string, string?, string?, string?)>();
-            using var command = connection.CreateCommand();
-            command.CommandText = sql;
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                if (reader.IsDBNull(0) || reader.GetString(0) is not { Length: > 0 } first) continue;
-                string? Cell(int index) => reader.FieldCount > index && !reader.IsDBNull(index) && reader.GetString(index) is { Length: > 0 } value
-                    ? value
-                    : null;
-                values.Add((first, Cell(1), Cell(2), Cell(3)));
-            }
-            return values;
-        }
-
-        // Sources are content addressed: the bytes must still hash to the recorded value, not merely exist.
-        if (HasTable("SourceBlobs"))
-            foreach (var (hash, _, length) in Rows("SELECT Hash, RelativePath, Length FROM SourceBlobs"))
-            {
-                if (hash.Length < 2) continue;
-                var directory = Path.Combine(workflowRoot, "sources", hash[..2]);
-                var file = Directory.Exists(directory)
-                    ? Directory.EnumerateFiles(directory, hash + ".*").FirstOrDefault()
-                    : null;
-                if (file is null)
-                {
-                    missing.Add($"workflow/sources/{hash[..2]}/{hash}");
-                    continue;
-                }
-                if (length is long expectedLength && new FileInfo(file).Length != expectedLength)
-                    missing.Add($"workflow/sources/{hash[..2]}/{hash}（长度不符）");
-                else if (!string.Equals(ByteHash.Sha256File(file), hash, StringComparison.OrdinalIgnoreCase))
-                    missing.Add($"workflow/sources/{hash[..2]}/{hash}（哈希不符）");
-            }
-
-        // A review package that is still open needs its prepared DOCX in the same tree it will be published from.
-        if (HasTable("ReviewPackages"))
-            foreach (var (artifactsJson, _, _) in Rows(
-                         "SELECT ArtifactsJson, PackageHash, RowVersion FROM ReviewPackages WHERE Status IN ('Ready','Preparing')"))
-            {
-                List<ReviewArtifactDto> artifacts;
-                try { artifacts = System.Text.Json.JsonSerializer.Deserialize<List<ReviewArtifactDto>>(artifactsJson) ?? []; }
-                catch (System.Text.Json.JsonException) { continue; }
-                foreach (var artifact in artifacts)
-                    if (StagedPathProblem(workflowRoot, artifact.StagedRelativePath, artifact.BlobHash) is { } path) missing.Add(path);
-            }
-
-        // Review manifests, plans, QA reports and snapshots are content-addressed blobs too. Checking only the prepared
-        // DOCX let a restore succeed with a corrupted snapshot, which then broke review history or publication.
-        if (HasTable("ReviewPackages"))
-            foreach (var (artifactsJson, preparedHash, planHash, qaHash) in Rows4(
-                         "SELECT ArtifactsJson, PreparedArtifactManifestBlobHash, PublicationPlanBlobHash, QaManifestBlobHash FROM ReviewPackages"))
-            {
-                if (BlobProblem(workflowRoot, "review-artifacts", preparedHash) is { } preparedPath)
-                    missing.Add(preparedPath);
-                if (BlobProblem(workflowRoot, "review-plan", planHash) is { } planPath)
-                    missing.Add(planPath);
-                if (BlobProblem(workflowRoot, "review-qa", qaHash) is { } qaPath)
-                    missing.Add(qaPath);
-                List<ReviewArtifactDto> artifacts;
-                try { artifacts = System.Text.Json.JsonSerializer.Deserialize<List<ReviewArtifactDto>>(artifactsJson) ?? []; }
-                catch (System.Text.Json.JsonException) { continue; }
-                foreach (var artifact in artifacts)
-                    if (BlobProblem(workflowRoot, "review-snapshot", artifact.SnapshotBlobHash) is { } path)
-                        missing.Add(path);
-            }
-
-        // Unfinished publication attempts still need the approved staged bytes to finish or be reconciled.
-        if (HasTable("PublicationArtifacts") && HasTable("PublicationAttempts"))
-            foreach (var (staged, approvedHash, _) in Rows("""
-                         SELECT a.StagedRelativePath, a.ApprovedArtifactHash, a.Length FROM PublicationArtifacts a
-                         JOIN PublicationAttempts t ON t.Id = a.AttemptId
-                         WHERE t.Status IN ('Staged','DbCommitted','RecoveryRequired')
-                         """))
-                if (StagedPathProblem(workflowRoot, staged, approvedHash) is { } path) missing.Add(path);
-
-        return missing.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
-    private static string? BlobProblem(string workflowRoot, string category, string? hash)
-    {
-        if (string.IsNullOrWhiteSpace(hash)) return null;
-        if (hash.Length < 2) return $"workflow/blobs/{category}/{hash}（哈希无效）";
-        var relative = Path.Combine("blobs", category, hash[..2], hash + ".json");
-        var full = Path.Combine(workflowRoot, relative);
-        var display = "workflow/" + relative.Replace('\\', '/');
-        if (!File.Exists(full)) return display;
-        return string.Equals(ByteHash.Sha256File(full), hash, StringComparison.OrdinalIgnoreCase)
-            ? null
-            : display + "（哈希不符）";
-    }
-
-    private static string? StagedPathProblem(string workflowRoot, string stagedRelative, string? expectedHash)
-    {
-        if (string.IsNullOrWhiteSpace(stagedRelative)) return null;
-        var normalized = stagedRelative.Replace('/', Path.DirectorySeparatorChar);
-        if (Path.IsPathRooted(normalized)) return null;
-        var relative = normalized.StartsWith("workflow" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            ? normalized[("workflow".Length + 1)..]
-            : normalized;
-        var full = Path.Combine(workflowRoot, relative);
-        if (!File.Exists(full)) return stagedRelative;
-        if (string.IsNullOrWhiteSpace(expectedHash)) return null;
-        return string.Equals(ByteHash.Sha256File(full), expectedHash, StringComparison.OrdinalIgnoreCase)
-            ? null
-            : stagedRelative + "（哈希不符）";
-    }
-
     private static bool SafeZipPath(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.StartsWith('/') || name.Contains('\\') || name.Contains(':')) return false;
@@ -362,19 +176,5 @@ public sealed partial class BackupService
         using var stream = File.OpenRead(path);
         return System.Security.Cryptography.SHA256.HashData(stream)
             .SequenceEqual(System.Security.Cryptography.SHA256.HashData(data));
-    }
-
-    private void PauseWorkflowTasksAfterRestore()
-    {
-        try
-        {
-            using var db = factory.Create();
-            db.Database.ExecuteSqlRaw("UPDATE WorkPackages SET Status = 'Paused', UpdatedAtUtc = UpdatedAtUtc, RowVersion = RowVersion + 1 WHERE Status IN ('Running','Publishing','AwaitingReview')");
-            db.Database.ExecuteSqlRaw("UPDATE AutomationRuns SET Status = 'Paused', LeaseOwner = NULL, LeaseExpiresAtUtc = NULL, RowVersion = RowVersion + 1 WHERE Status = 'Running'");
-        }
-        catch (SqliteException)
-        {
-            // Older databases do not have workflow tables; nothing to pause.
-        }
     }
 }

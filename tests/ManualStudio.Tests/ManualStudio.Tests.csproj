@@ -29,11 +29,8 @@
     <ProjectReference Include="..\..\src\ManualStudio.Review\ManualStudio.Review.csproj" />
     <ProjectReference Include="..\..\src\ManualStudio.Ocr\ManualStudio.Ocr.csproj" />
     <ProjectReference Include="..\..\src\ManualStudio.Import\ManualStudio.Import.csproj" />
-    <ProjectReference Include="..\..\src\ManualStudio.Translation\ManualStudio.Translation.csproj" />
     <ProjectReference Include="..\..\src\ManualStudio.AI\ManualStudio.AI.csproj" />
     <ProjectReference Include="..\..\src\ManualStudio.Capture\ManualStudio.Capture.csproj" />
-    <ProjectReference Include="..\..\src\ManualStudio.Automation\ManualStudio.Automation.csproj" />
-    <ProjectReference Include="..\..\src\ManualStudio.Automation.Contracts\ManualStudio.Automation.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

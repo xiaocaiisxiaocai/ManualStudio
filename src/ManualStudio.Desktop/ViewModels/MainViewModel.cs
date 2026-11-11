@@ -22,7 +22,6 @@ public sealed partial class MainViewModel : ViewModelBase
         Library = new LibraryViewModel(services, OpenMachineSettings);
         Labels = new LabelsViewModel(services);
         Terms = new TermsViewModel(services);
-        Translation = new TranslationViewModel(services);
         Hmi = new HmiCaptureViewModel(services);
         Settings = new SettingsViewModel(services, Library, OpenOcrTool);
         OcrAccuracy = new OcrAccuracyViewModel(services, ShowMaintenanceSettings);
@@ -36,7 +35,6 @@ public sealed partial class MainViewModel : ViewModelBase
     public LibraryViewModel Library { get; }
     public LabelsViewModel Labels { get; }
     public TermsViewModel Terms { get; }
-    public TranslationViewModel Translation { get; }
     public HmiCaptureViewModel Hmi { get; }
     public SettingsViewModel Settings { get; }
     public OcrAccuracyViewModel OcrAccuracy { get; }
@@ -143,6 +141,29 @@ public sealed partial class MainViewModel : ViewModelBase
         Maintenance.SelectedIndex = 0;
         Machines.Activate();
         Machines.SelectedMachine = Machines.Machines.FirstOrDefault(machine => machine.Id == machineId);
+    }
+
+    /// <summary>
+    /// Opens shared content of a manual in 维护与配置 → 章节内容, ready to edit; saving or cancelling returns to the manual.
+    /// Returns false (the manual stays on screen) when the library cannot show that module.
+    /// </summary>
+    public bool EditSharedSection(WorkbenchViewModel workbench, int moduleId, int nodeId)
+    {
+        SetIndexSilently(1);
+        CurrentPage = Maintenance;
+        Maintenance.ShowSection(2);
+        if (Library.OpenForEditing(moduleId, workbench.MachineId, () => ReturnToWorkbench(workbench, nodeId)))
+            return true;
+        SetIndexSilently(0);
+        CurrentPage = workbench;
+        return false;
+    }
+
+    private void ReturnToWorkbench(WorkbenchViewModel workbench, int nodeId)
+    {
+        SetIndexSilently(0);
+        CurrentPage = workbench;
+        workbench.ReloadAfterSharedEdit(nodeId);
     }
 
     public void OpenOcrTool()

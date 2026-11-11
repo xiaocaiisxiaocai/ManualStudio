@@ -55,7 +55,6 @@
        </UniformGrid>
        <Button Content="删除所选" Command="{Binding RemoveNodeCommand}" Classes="danger" HorizontalAlignment="Stretch"/>
        <Separator/>
-       <Button Content="更新为共用最新版" Command="{Binding UpdateToLatestCommand}" HorizontalAlignment="Stretch"/>
        <Button Content="恢复共用内容" Command="{Binding RevertToLibraryCommand}" HorizontalAlignment="Stretch"/>
       </StackPanel></Flyout></Button.Flyout>
      </Button>
@@ -94,9 +93,11 @@
       <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewSectionViewModel">
        <Border Tag="{Binding}" Classes="section" Background="Transparent" Padding="8,8,8,16" Margin="0,0,0,8" BorderThickness="0,0,0,1" BorderBrush="#F1F5F9">
         <StackPanel Spacing="8">
-         <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsAdjusting}">
+         <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding !IsAdjusting}">
           <TextBlock Text="{Binding Section.Heading}" FontWeight="SemiBold" FontSize="{Binding HeadingSize}" TextWrapping="Wrap"/>
-          <Button Grid.Column="1" Content="调整" Command="{Binding AdjustCommand}" IsVisible="{Binding !IsAdjusting}" Classes="small adjust" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" Text="共用" Classes="muted" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"
+                     IsVisible="{Binding IsShared}" ToolTip.Tip="在模块库中维护，所有使用它的手册一起更新"/>
+          <Button Grid.Column="2" Content="调整" Command="{Binding AdjustCommand}" IsVisible="{Binding !IsAdjusting}" Classes="small adjust" Margin="8,0,0,0" VerticalAlignment="Center"/>
          </Grid>
          <StackPanel IsVisible="{Binding !IsAdjusting}">
           <views:BlocksPreview DataContext="{Binding Section.Blocks}"/>

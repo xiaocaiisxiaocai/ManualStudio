@@ -13,6 +13,8 @@ public sealed partial class PreviewSectionViewModel(WorkbenchViewModel owner, Re
     /// <summary>An empty chapter offers 写正文 in place of a dead 「暂无内容」.</summary>
     public bool IsEmptyChapter => IsEmpty && Section.ModuleId is null;
     public bool IsEmptySection => IsEmpty && Section.ModuleId is not null;
+    /// <summary>Maintained in the module library; 调整 opens it there and every manual using it follows the change.</summary>
+    public bool IsShared { get; init; }
     [RelayCommand] private Task WriteAsync() => owner.AddSectionToChapterAsync(Section.NodeId);
     [ObservableProperty] public partial bool IsAdjusting { get; set; }
     [ObservableProperty] public partial ViewModelBase? Editor { get; set; }

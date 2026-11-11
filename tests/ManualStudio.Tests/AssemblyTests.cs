@@ -11,15 +11,13 @@ public class ReleaseRulesTests
     [InlineData(IssueSeverity.Warning, "content.pending", true)]
     [InlineData(IssueSeverity.Warning, "variable.missing", true)]
     [InlineData(IssueSeverity.Warning, "screen.element-undescribed", true)]
-    [InlineData(IssueSeverity.Warning, "translation.missing", true)]
     [InlineData(IssueSeverity.Warning, "review.opposite", false)]
-    [InlineData(IssueSeverity.Info, "translation.draft", false)]
     [InlineData(IssueSeverity.Info, "module.update-available", false)]
     public void Formal_releases_stop_on_incomplete_content(IssueSeverity severity, string code, bool blocks)
     {
         var issue = new Issue(severity, code, "x");
         Assert.Equal(blocks, ReleaseRules.Blocks(issue));
-        Assert.Equal(!blocks && (severity == IssueSeverity.Warning || code == "translation.draft"), ReleaseRules.NeedsConfirmation(issue));
+        Assert.Equal(!blocks && severity == IssueSeverity.Warning, ReleaseRules.NeedsConfirmation(issue));
     }
 }
 
@@ -80,7 +78,7 @@ public class AssemblyTests
     }
 
     [Fact]
-    public void Build_creates_chapters_resolves_keys_applies_conditions_and_pins_library_versions()
+    public void Build_creates_chapters_resolves_keys_applies_conditions_and_follows_library_versions()
     {
         var machine = TestData.Machine(1, "CSZR-103C", "Robot");
         var lineage = TestData.Lineage(machine);
@@ -116,7 +114,7 @@ public class AssemblyTests
         Assert.Equal(["安全", "人機介面"], manual.Roots.Select(n => n.Title));
         var safetyChapter = manual.Roots.First();
         Assert.Equal([safety.Id, robotOnly.Id], safetyChapter.OrderedChildren.Select(n => n.ModuleId));
-        Assert.Equal(2, safetyChapter.OrderedChildren.First().PinnedVersion);
+        Assert.Null(safetyChapter.OrderedChildren.First().PinnedVersion);
         var screenNode = manual.Roots.Last().OrderedChildren.Single();
         Assert.Equal(screen.Id, screenNode.ModuleId);
         Assert.Null(screenNode.PinnedVersion);
@@ -199,23 +197,27 @@ public class AssemblyTests
     }
 
     [Fact]
-    public void Render_uses_pinned_revision_and_reports_newer_library_version()
+    public void Library_content_follows_the_latest_version_and_old_pins_can_be_released()
     {
         var lineage = TestData.Lineage(TestData.Machine(1, "M"));
         var module = _store.Add(TestData.Text("safety", "安全", ModuleScope.Builtin, "第一版"));
         var manual = new Manual { ManualNo = "X" };
         var node = ManualTree.AddModule(manual, null, module);
+        Assert.Null(node.PinnedVersion);
         _store.Update(module, new ParagraphBlock { Text = "第二版" });
 
         var renderer = new ManualRenderer(_store);
-        var pinned = renderer.Render(manual, lineage);
-        Assert.Equal("第一版", ((ParagraphBlock)pinned.Manual.Sections[0].Blocks[0]).Text);
-        Assert.Contains(pinned.Issues, i => i.Code == "module.update-available");
-
-        ModuleEditing.UpdateToLatest(node, module);
         var latest = renderer.Render(manual, lineage);
         Assert.Equal("第二版", ((ParagraphBlock)latest.Manual.Sections[0].Blocks[0]).Text);
         Assert.DoesNotContain(latest.Issues, i => i.Code == "module.update-available");
+
+        // A node pinned under the old rule still renders its revision until it is released.
+        node.PinnedVersion = 1;
+        var pinned = renderer.Render(manual, lineage);
+        Assert.Equal("第一版", ((ParagraphBlock)pinned.Manual.Sections[0].Blocks[0]).Text);
+        ModuleEditing.UpdateToLatest(node);
+        Assert.Null(node.PinnedVersion);
+        Assert.Equal("第二版", ((ParagraphBlock)renderer.Render(manual, lineage).Manual.Sections[0].Blocks[0]).Text);
     }
 
     [Fact]
@@ -253,7 +255,7 @@ public class AssemblyTests
         var node = ManualTree.AddModule(manual, null, library);
 
         Assert.True(ModuleResolver.RequiresCopyOnEdit(library, lineage));
-        var copy = _store.Add(ModuleEditing.CreateMachineCopy(library, node.PinnedVersion!.Value, lineage,
+        var copy = _store.Add(ModuleEditing.CreateMachineCopy(library, library.Version, lineage,
             "安全（本機型）", [new ParagraphBlock { Text = "修改後" }], null, trackBase: true));
         ModuleEditing.Attach(node, copy);
 
@@ -267,6 +269,6 @@ public class AssemblyTests
         Assert.True(ModuleEditing.RevertToLibrary(node, copy, _store));
         Assert.Equal(library.Id, node.ModuleId);
         Assert.Equal(NodeMode.Reference, node.Mode);
-        Assert.Equal(1, node.PinnedVersion);
+        Assert.Null(node.PinnedVersion);
     }
 }

@@ -190,7 +190,7 @@ public sealed class ChapterCatalogTests : IDisposable
     }
 
     [Fact]
-    public void Create_warns_and_skips_a_legacy_misclassified_binding_but_pins_valid_modules()
+    public void Create_warns_and_skips_a_legacy_misclassified_binding_but_keeps_valid_modules()
     {
         var machines = new MachineService(_factory);
         var machine = machines.Save(new Machine { Code = "CAT-3", Name = "制册", Features = ["Delta"] });
@@ -216,7 +216,7 @@ public sealed class ChapterCatalogTests : IDisposable
         Assert.DoesNotContain(result.Manual.Nodes, node => node.ModuleId == stale.Id);
         Assert.DoesNotContain(result.Manual.Nodes, node => node.ModuleId == conditional.Id);
         var validNode = Assert.Single(result.Manual.Nodes, node => node.ModuleId == valid.Id);
-        Assert.Equal(valid.Version, validNode.PinnedVersion);
+        Assert.Null(validNode.PinnedVersion);
         Assert.Equal([valid.Id, stale.Id], service.GetBindings(machine.Id).ActionModuleIds);
     }
 

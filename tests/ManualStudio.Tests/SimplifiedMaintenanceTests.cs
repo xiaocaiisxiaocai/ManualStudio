@@ -74,7 +74,8 @@ public sealed class SimplifiedMaintenanceTests
             Assert.Contains(saved.Blocks, block => block.Condition?.AllOf.Contains("NotInstalled") == true);
             Assert.Equal(shared.Version + 1, saved.Version);
             var oldNode = services.Manuals.Load(oldManual.Id)!.Nodes.Single(node => node.ModuleId == shared.Id);
-            Assert.DoesNotContain("操作前先检查", services.Manuals.LoadNodeContent(oldNode)!.Blocks.OfType<ParagraphBlock>().First().Text);
+            // Manuals follow shared content: the existing manual shows the new wording too.
+            Assert.Contains("操作前先检查", services.Manuals.LoadNodeContent(oldNode)!.Blocks.OfType<ParagraphBlock>().First().Text);
 
             library.EditContentCommand.Execute(null);
             library.Editor!.DisplayBlocks.OfType<ParagraphBlockViewModel>().Single().Text = "设备 SIMPLE-2 使用 110V 电源，按键启动。";

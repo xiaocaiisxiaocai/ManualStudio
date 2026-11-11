@@ -125,26 +125,26 @@ public sealed class LibraryUsageSafetyTests : IDisposable
     }
 
     [Fact]
-    public void Existing_manual_keeps_the_pinned_version_when_a_bound_shared_module_is_edited()
+    public void Existing_manual_shows_the_latest_version_when_a_bound_shared_module_is_edited()
     {
-        var action = Store("action.pinned", "动作版本", blocks: [new ParagraphBlock { Text = "版本一" }]);
+        var action = Store("action.latest", "动作版本", blocks: [new ParagraphBlock { Text = "版本一" }]);
         _six.SetBindings(_first.Id, actionModuleIds: [action.Id]);
-        var created = _six.Create(_first.Id, "版本锁定手册", "PIN-001").Manual;
+        var created = _six.Create(_first.Id, "跟随最新版手册", "LATEST-001").Manual;
         var loaded = new ManualService(_factory, new SettingsService(_factory), new AssetStore(_paths)).Load(created.Id)!;
         var chapterTwo = loaded.Roots.OrderBy(node => node.SortOrder).ElementAt(1);
         var node = Assert.Single(chapterTwo.OrderedChildren);
-        Assert.Equal(((int?)action.Id, (int?)1), (node.ModuleId, node.PinnedVersion));
+        Assert.Equal(((int?)action.Id, (int?)null), (node.ModuleId, node.PinnedVersion));
         var edited = _library.Get(action.Id)!;
         edited.Blocks = [new ParagraphBlock { Text = "版本二" }];
 
         _library.Save(edited, "tester");
 
         var reloaded = new ManualService(_factory, new SettingsService(_factory), new AssetStore(_paths)).Load(created.Id)!;
-        var pinnedNode = Assert.Single(reloaded.Roots.OrderBy(root => root.SortOrder).ElementAt(1).OrderedChildren);
+        var followingNode = Assert.Single(reloaded.Roots.OrderBy(root => root.SortOrder).ElementAt(1).OrderedChildren);
         var content = new ManualService(_factory, new SettingsService(_factory), new AssetStore(_paths))
-            .LoadNodeContent(pinnedNode)!;
-        Assert.Equal(1, content.Version);
-        Assert.Equal("版本一", Assert.IsType<ParagraphBlock>(Assert.Single(content.Blocks)).Text);
+            .LoadNodeContent(followingNode)!;
+        Assert.Equal(2, content.Version);
+        Assert.Equal("版本二", Assert.IsType<ParagraphBlock>(Assert.Single(content.Blocks)).Text);
         Assert.Equal(2, _library.Get(action.Id)!.Version);
     }
 

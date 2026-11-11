@@ -20,12 +20,10 @@ public sealed class RenderOptions
     /// <summary>When set, image blocks whose asset is missing are reported.</summary>
     public Func<string, bool>? AssetExists { get; init; }
 
-    /// <summary>Translations for rendering another language; null renders the source language (zh-TW).</summary>
-    public ITranslationLookup? Translations { get; init; }
 }
 
 /// <summary>One row of the glossary appendix.</summary>
-public sealed record GlossaryRow(string Term, string? Translation, string? Definition);
+public sealed record GlossaryRow(string Term, string? Definition);
 
 /// <summary>A manual with numbering assigned, conditions applied and variables substituted. Input to exporters and previews.</summary>
 public sealed class RenderedManual

@@ -18,9 +18,6 @@ namespace ManualStudio.Export;
 
 public sealed class ExportOptions
 {
-    /// <summary>zh-TW, en, th or vi. Defaults to the rendered manual's language.</summary>
-    public string? Language { get; init; }
-
     /// <summary>Optional company .docx whose styles replace the built-in ones.</summary>
     public string? TemplatePath { get; init; }
 
@@ -63,7 +60,7 @@ public static class DocxExporter
                 File.Delete(temporary);
         }
         Log.LogInformation("导出 Word：{File}，语言 {Language}，{Sections} 节，{Size:N0} 字节，{Ms} ms", Path.GetFileName(outputPath),
-            options.Language ?? manual.Language, manual.AllSections().Count(), new FileInfo(fullPath).Length, AppLog.Since(started));
+            manual.Language, manual.AllSections().Count(), new FileInfo(fullPath).Length, AppLog.Since(started));
     }
 }
 
@@ -80,7 +77,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
     private const int BulletAbstractId = 1;
     private const int DecimalAbstractId = 2;
 
-    private readonly LanguageProfile _lang = LanguageProfile.For(options.Language ?? manual.Language);
+    private readonly LanguageProfile _lang = LanguageProfile.TraditionalChinese;
     private readonly Dictionary<string, string> _imageIds = new(StringComparer.OrdinalIgnoreCase);
     private MainDocumentPart _main = null!;
     private Body _body = null!;
@@ -126,7 +123,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             _body.Append(new Paragraph(new ParagraphProperties(new ParagraphStyleId { Val = "Subtitle" }), DraftRun(32)));
         _body.Append(Paragraph("", "Normal", spacingBefore: 1800));
 
-        var separator = _lang.IsSource ? "：" : ": ";
+        const string separator = "：";
         var text = _lang.Text;
         foreach (var (label, value) in new[]
         {
@@ -389,7 +386,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
 
     /// <summary>
     /// Element table matching the numbered callouts. The screen text always stays as printed on the HMI so readers can find
-    /// it; other languages add the HMI's English text and, except English, the translated name.
+    /// it.
     /// </summary>
     /// <summary>Thumbnail column width: ≈1.9 cm, enough to recognise a button crop without dominating the row.</summary>
     private const long ThumbnailWidthEmu = 685800;
@@ -397,12 +394,8 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
     private Table ScreenTable(IReadOnlyList<ScreenElement> elements)
     {
         var text = _lang.Text;
-        var english = _lang.Code == ManualLanguages.English;
-        (string Header, int Weight, Func<ScreenElement, string> Value, bool Bold)[] columns = _lang.IsSource
-            ? [(text.ElementLabel, 28, e => e.Label, true), (text.ElementDescription, 64, e => e.Description, false)]
-            : english
-                ? [(text.ElementLabel, 20, e => e.Label, true), (text.EnglishUi, 20, e => e.LabelEn ?? e.TranslatedLabel ?? "", true), (text.ElementDescription, 53, e => e.Description, false)]
-                : [(text.ElementLabel, 17, e => e.Label, true), (text.EnglishUi, 16, e => e.LabelEn ?? "", false), (text.TranslatedName, 18, e => e.TranslatedLabel ?? "", true), (text.ElementDescription, 42, e => e.Description, false)];
+        (string Header, int Weight, Func<ScreenElement, string> Value, bool Bold)[] columns =
+            [(text.ElementLabel, 28, e => e.Label, true), (text.ElementDescription, 64, e => e.Description, false)];
 
         // The thumbnail column appears only when illustrations exist, so manuals without crops keep the exact table
         // structure (and tests) they always had.
@@ -413,7 +406,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             columns[^1] = (last.Header, Math.Max(26, last.Weight - 14), last.Value, last.Bold);
         }
 
-        int[] weights = [_lang.IsSource ? 8 : 7, ..(withArt ? new[] { 14 } : []), .. columns.Select(c => c.Weight)];
+        int[] weights = [8, ..(withArt ? new[] { 14 } : []), .. columns.Select(c => c.Weight)];
         var widths = ColumnWidths(weights.Length, weights);
         var table = Table([text.ElementNo, ..(withArt ? new[] { text.ElementImage } : []), .. columns.Select(c => c.Header)], [], weights);
         string? group = null;
@@ -437,19 +430,15 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         return table;
     }
 
-    /// <summary>Terms used in the manual with their translation and explanation in the output language.</summary>
+    /// <summary>Terms used in the manual with their explanation.</summary>
     private void WriteGlossary()
     {
         if (manual.Glossary.Count == 0)
             return;
         var text = _lang.Text;
         _body.Append(Paragraph(text.GlossaryTitle, "Heading1"));
-        if (_lang.IsSource)
-            _body.Append(Table([text.GlossaryTerm, text.GlossaryDefinition],
-                manual.Glossary.Select(g => (IReadOnlyList<string>)[g.Term, g.Definition ?? ""]).ToList(), [25, 75]));
-        else
-            _body.Append(Table([text.GlossaryTerm, text.GlossaryTranslation, text.GlossaryDefinition],
-                manual.Glossary.Select(g => (IReadOnlyList<string>)[g.Term, g.Translation ?? "", g.Definition ?? ""]).ToList(), [20, 25, 55]));
+        _body.Append(Table([text.GlossaryTerm, text.GlossaryDefinition],
+            manual.Glossary.Select(g => (IReadOnlyList<string>)[g.Term, g.Definition ?? ""]).ToList(), [25, 75]));
     }
 
     private Table Notice(NoticeBlock notice)
@@ -689,7 +678,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         new RunPropertiesDefault(new RunPropertiesBaseStyle(
             Fonts(),
             new FontSize { Val = "21" },
-            new FontSizeComplexScript { Val = _lang.Code == "th" ? "24" : "21" },
+            new FontSizeComplexScript { Val = "21" },
             Languages())),
         new ParagraphPropertiesDefault(new ParagraphPropertiesBaseStyle(
             new SpacingBetweenLines { After = "80", Line = "300", LineRule = LineSpacingRuleValues.Auto })));

@@ -19,7 +19,6 @@ namespace ManualStudio.AI;
 public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRecorder? recorder = null)
 {
     private const int ReviewBatchCharacters = 12_000;
-    private const int TranslationBatchSize = 40;
     private const int LabelAuditBatchSize = 150;
 
     public const string Rules = """
@@ -63,32 +62,6 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         if (blocks.Count == 0)
             warnings.Add("模型沒有產生任何內容。");
         return Finish(blocks, json.Strings("sources"), json.Strings("missing"), warnings);
-    }
-
-    /// <summary>
-    /// Best-guess answers for 【待確認】 texts, each with its basis: the person verifies the suggestion instead of
-    /// writing from scratch. Unsupported items must return 「無依據」 so they stay with the person.
-    /// </summary>
-    public async Task<IReadOnlyList<PendingAnswerSuggestion>> SuggestPendingAnswersAsync(MachineContext machine,
-        IReadOnlyList<SourceDocument> documents, IReadOnlyList<string> pendingTexts, CancellationToken cancellationToken = default)
-    {
-        if (pendingTexts.Count == 0) return [];
-        var prompt = new StringBuilder(Materials(machine, documents));
-        prompt.Append("\n## 待確認原文\n").Append(Material("pending-texts", string.Join("\n---\n", pendingTexts)));
-        prompt.Append("""
-
-            ## 任務
-            逐條對照上述資料，為每條待確認原文給出最可能、可由資料驗證的說明（answer）與依據（basis，指明文件與段落）。
-            資料無法支持的項目，answer 固定填「無依據，需人工補充」，basis 說明缺少什麼。不要編造。
-
-            ## 輸出格式
-            {"answers":[{"pending":"原句或其片段","answer":"…","basis":"…"}]}
-            """);
-        var json = await AskJsonAsync("待確認建议", prompt.ToString(), cancellationToken);
-        return json.Items("answers")
-            .Select(a => new PendingAnswerSuggestion(a.Text("pending"), a.Text("answer") ?? "無依據，需人工補充", a.Text("basis") ?? ""))
-            .Where(s => s.Pending.Length > 0)
-            .ToList();
     }
 
     /// <summary>Drafts one fault table row per alarm, from the alarm list and PLC comments; existing rows are style examples only.</summary>
@@ -186,47 +159,6 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         return findings;
     }
 
-    /// <summary>
-    /// One safety finding: which sentence, what is wrong, and whether it must not be delivered at all.
-    /// </summary>
-    public sealed record SafetyHit(int Index, string Problem, string Severity);
-
-    /// <summary>
-    /// Reviews translated text for wording that must not ship in a product manual: vulgar or discriminatory language,
-    /// violence, political sensitivity, misleading claims. Translation quality is checked elsewhere; this only reports,
-    /// never rewrites.
-    /// </summary>
-    public async Task<IReadOnlyList<SafetyHit>> CheckTranslationSafetyAsync(string language,
-        IReadOnlyList<(string Source, string Target)> pairs, CancellationToken cancellationToken = default)
-    {
-        var findings = new List<SafetyHit>();
-        for (var start = 0; start < pairs.Count; start += TranslationBatchSize)
-        {
-            var batch = pairs.Skip(start).Take(TranslationBatchSize).ToList();
-            var prompt = new StringBuilder();
-            prompt.Append($"## 語言：{language}\n");
-            var pairsText = new StringBuilder();
-            for (var i = 0; i < batch.Count; i++)
-                pairsText.AppendLine($"{start + i + 1}. 原文：{batch[i].Source}\n   譯文：{batch[i].Target}");
-            prompt.Append(Material("translation-pairs", pairsText.ToString()));
-            prompt.Append($$"""
-
-                ## 任務
-                逐句檢查上方編號句子的「譯文」是否含不適合出現在產品說明書的表達：粗俗不雅、歧視或人身攻擊、暴力血腥、政治敏感、誇大或誤導性說法。不要評論翻譯質量或風格；沒有問題的句子不要輸出。
-
-                ## 輸出格式
-                {"findings":[{"index":1,"problem":"…","severity":"warning 或 blocking"}]}
-                """);
-            var json = await AskJsonAsync("译文安全检查", prompt.ToString(), cancellationToken);
-            findings.AddRange(json.Items("findings")
-                .Select(f => new SafetyHit(int.TryParse(f.Text("index"), out var index) ? index : 0,
-                    f.Text("problem"),
-                    f.Text("severity")))
-                .Where(f => f.Problem.Length > 0 && f.Index > start && f.Index <= start + batch.Count));
-        }
-        return findings;
-    }
-
     /// <summary>Drafts descriptions for screen elements that neither the label library nor the templates could explain.</summary>
     public async Task<IReadOnlyList<LabelDraft>> DraftLabelsAsync(MachineContext? machine, string screenTitle,
         IReadOnlyList<ElementContext> elements, IReadOnlyList<string> otherScreenTexts, CancellationToken cancellationToken = default,
@@ -261,41 +193,6 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
             .Select(l => new LabelDraft(l.Text("label"), Enum.TryParse<ElementKind>(l.Text("kind"), true, out var kind) ? kind : null, MarkPending(l.Text("description"))))
             .Where(d => wanted.Contains(d.Label) && d.Description.Length > InlineText.PendingMarker.Length)
             .ToList();
-    }
-
-    /// <summary>Checks translations against their sources: omissions, mistranslations, wrong numbers, screen names, term use.</summary>
-    public async Task<IReadOnlyList<TranslationFinding>> CheckTranslationsAsync(string language, IReadOnlyList<(string Source, string Translation)> pairs,
-        IReadOnlyList<Term> terms, CancellationToken cancellationToken = default)
-    {
-        var findings = new List<TranslationFinding>();
-        var glossary = string.Join("\n", terms.Where(t => t.In(language) is not null).Select(t => $"{t.Source} → {t.In(language)}"));
-        for (var start = 0; start < pairs.Count; start += TranslationBatchSize)
-        {
-            var prompt = new StringBuilder();
-            prompt.Append($$"""
-                ## 任務
-                以下是台灣繁體中文原文與 {{ManualLanguages.NameOf(language)}}（{{language}}）譯文。逐組檢查譯文是否：漏譯、誤譯、數值或單位錯誤、語意相反、「{…}」變數被改動、畫面按鍵名稱被誤譯、未使用術語表譯名。只列出有問題的項目。
-
-                ## 術語表
-                {{(glossary.Length == 0 ? "（無）" : glossary)}}
-
-                ## 待檢查
-
-                """);
-            var rowsText = new StringBuilder();
-            for (var i = start; i < Math.Min(pairs.Count, start + TranslationBatchSize); i++)
-                rowsText.Append($"[{i}] 原文：{pairs[i].Source}\n譯文：{pairs[i].Translation}\n\n");
-            prompt.Append(Material("translation-check-pairs", rowsText.ToString()));
-            prompt.Append("""
-                ## 輸出格式
-                {"findings":[{"index":0,"problem":"問題（用台灣繁體中文說明）","suggestion":"建議譯文"}]}
-                """);
-            var json = await AskJsonAsync("译文检查", prompt.ToString(), cancellationToken);
-            findings.AddRange(json.Items("findings")
-                .Select(f => new TranslationFinding(f.Int("index") ?? -1, f.Text("problem"), f.Text("suggestion")))
-                .Where(f => f.Index >= start && f.Index < Math.Min(pairs.Count, start + TranslationBatchSize) && f.Problem.Length > 0));
-        }
-        return findings;
     }
 
     /// <summary>

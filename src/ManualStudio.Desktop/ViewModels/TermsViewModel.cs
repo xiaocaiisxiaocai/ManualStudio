@@ -62,8 +62,8 @@ public sealed partial class TermsViewModel(AppServices services) : ViewModelBase
         foreach (var term in services.Terms.List(Search))
             Terms.Add(term);
         var all = services.Terms.List();
-        var gaps = ManualLanguages.Targets.Select(l => (l, all.Count(t => t.In(l) is null))).Where(g => g.Item2 > 0).ToList();
-        Count = $"{Terms.Count} 条" + (gaps.Count > 0 ? "（缺译名：" + string.Join("，", gaps.Select(g => $"{ManualLanguages.NameOf(g.l)} {g.Item2}")) + "）" : "");
+        var gaps = TermLanguages.Targets.Select(l => (l, all.Count(t => t.In(l) is null))).Where(g => g.Item2 > 0).ToList();
+        Count = $"{Terms.Count} 条" + (gaps.Count > 0 ? "（缺译名：" + string.Join("，", gaps.Select(g => $"{TermLanguages.NameOf(g.l)} {g.Item2}")) + "）" : "");
         _suppressSelection = true;
         try
         {
@@ -122,13 +122,13 @@ public sealed partial class TermsViewModel(AppServices services) : ViewModelBase
         Source = term.Source;
         AliasesText = string.Join("、", term.Aliases);
         DoNotTranslate = term.DoNotTranslate;
-        English = term.Translations.GetValueOrDefault(ManualLanguages.English, "");
-        Thai = term.Translations.GetValueOrDefault(ManualLanguages.Thai, "");
-        Vietnamese = term.Translations.GetValueOrDefault(ManualLanguages.Vietnamese, "");
+        English = term.Translations.GetValueOrDefault(TermLanguages.English, "");
+        Thai = term.Translations.GetValueOrDefault(TermLanguages.Thai, "");
+        Vietnamese = term.Translations.GetValueOrDefault(TermLanguages.Vietnamese, "");
         DefinitionZh = term.Definitions.GetValueOrDefault(ManualLanguages.Source, "");
-        DefinitionEn = term.Definitions.GetValueOrDefault(ManualLanguages.English, "");
-        DefinitionTh = term.Definitions.GetValueOrDefault(ManualLanguages.Thai, "");
-        DefinitionVi = term.Definitions.GetValueOrDefault(ManualLanguages.Vietnamese, "");
+        DefinitionEn = term.Definitions.GetValueOrDefault(TermLanguages.English, "");
+        DefinitionTh = term.Definitions.GetValueOrDefault(TermLanguages.Thai, "");
+        DefinitionVi = term.Definitions.GetValueOrDefault(TermLanguages.Vietnamese, "");
         Notes = term.Notes ?? "";
         HasTerm = true;
         _snapshot = Snapshot();
@@ -164,13 +164,13 @@ public sealed partial class TermsViewModel(AppServices services) : ViewModelBase
                 Source = Source,
                 Aliases = AliasesText.Split(['、', ',', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
                 DoNotTranslate = DoNotTranslate,
-                Translations = new() { [ManualLanguages.English] = English, [ManualLanguages.Thai] = Thai, [ManualLanguages.Vietnamese] = Vietnamese },
+                Translations = new() { [TermLanguages.English] = English, [TermLanguages.Thai] = Thai, [TermLanguages.Vietnamese] = Vietnamese },
                 Definitions = new()
                 {
                     [ManualLanguages.Source] = DefinitionZh,
-                    [ManualLanguages.English] = DefinitionEn,
-                    [ManualLanguages.Thai] = DefinitionTh,
-                    [ManualLanguages.Vietnamese] = DefinitionVi,
+                    [TermLanguages.English] = DefinitionEn,
+                    [TermLanguages.Thai] = DefinitionTh,
+                    [TermLanguages.Vietnamese] = DefinitionVi,
                 },
                 Notes = Notes,
             }, services.Author);

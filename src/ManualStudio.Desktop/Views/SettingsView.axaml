@@ -141,42 +141,13 @@
             </Grid>
 
             <!-- A toggle instead of an Expander keeps these cards on the same edges as the cards above. -->
-            <ToggleButton x:Name="AdvancedToggle" Content="翻译与大模型 ▾" Classes="small" HorizontalAlignment="Left" />
-                <Grid x:Name="AdvancedSections" ColumnDefinitions="*,0" RowDefinitions="Auto,Auto" RowSpacing="12" IsVisible="{Binding #AdvancedToggle.IsChecked}">
-            <!-- ============ Google 翻译 ============ -->
-            <Border x:Name="GoogleCard" Grid.Row="0" Classes="panel">
-                <StackPanel Spacing="8">
-                    <TextBlock Classes="h2" Text="Google 翻译"
-                               ToolTip.Tip="免费网页通道不需要任何密钥，只要网络能到 Google（国内网络通常要填代理）；术语库通过翻译后的术语检查来把关。接口地址一般留空，只有改用镜像或自建网关时才需要填写。" />
-                    <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto">
-                        <Grid.Styles>
-                            <Style Selector="TextBox, ComboBox">
-                                <Setter Property="Margin" Value="0,0,0,6" />
-                            </Style>
-                        </Grid.Styles>
-                        <TextBlock Classes="form-label lab" Text="代理地址" />
-                        <TextBox Grid.Column="1" Text="{Binding GoogleProxy}"
-                                 PlaceholderText="http://127.0.0.1:7890（留空用系统代理）" />
-                        <TextBlock Grid.Row="1" Classes="form-label lab" Text="接口地址" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TranslationEndpoint}"
-                                 PlaceholderText="一般留空" />
-                        <TextBlock Grid.Row="2" Classes="form-label lab" Text="翻译路线" />
-                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Routes}" SelectedItem="{Binding Route}"
-                                  HorizontalAlignment="Stretch" />
-                    </Grid>
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                        <Button Content="保存并测试连接" Command="{Binding TestGoogleCommand}" IsEnabled="{Binding !IsTesting}" />
-                        <TextBlock Grid.Column="1" Text="{Binding GoogleStatus}" VerticalAlignment="Center"
-                                   TextWrapping="Wrap" Classes="status" />
-                    </Grid>
-                </StackPanel>
-            </Border>
-
+            <ToggleButton x:Name="AdvancedToggle" Content="大模型 ▾" Classes="small" HorizontalAlignment="Left" />
+                <Grid x:Name="AdvancedSections" IsVisible="{Binding #AdvancedToggle.IsChecked}">
             <!-- ============ 大模型 ============ -->
             <Border x:Name="AiCard" Grid.Row="0" Classes="panel">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="大模型"
-                               ToolTip.Tip="用于 AI 起草、校对与合规检查。支持任何 OpenAI 兼容接口。AI 只依据机型资料和参考资料起草，资料中没有的内容会标【待確認】，所有结果都要人工确认后才写入手册。API Key 加密保存在本机（仅当前 Windows 用户可解密）。" />
+                               ToolTip.Tip="用于 AI 起草与校对。支持任何 OpenAI 兼容接口。AI 只依据机型资料和参考资料起草，资料中没有的内容会标【待確認】，所有结果都要人工确认后才写入手册。API Key 加密保存在本机（仅当前 Windows 用户可解密）。" />
                     <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto">
                         <Grid.Styles>
                             <Style Selector="TextBlock.form-label">

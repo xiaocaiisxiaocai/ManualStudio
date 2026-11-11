@@ -60,7 +60,6 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
     [ObservableProperty] public partial string Search { get; set; } = "";
     [ObservableProperty] public partial LabelEntry? SelectedEntry { get; set; }
     [ObservableProperty] public partial bool HasEntry { get; set; }
-    [ObservableProperty] public partial bool IsProjected { get; set; }
     [ObservableProperty] public partial string Label { get; set; } = "";
     [ObservableProperty] public partial string AliasesText { get; set; } = "";
     [ObservableProperty] public partial Choice? Kind { get; set; }
@@ -259,7 +258,6 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
     private void Edit(LabelEntry entry)
     {
         _entry = entry;
-        IsProjected = LabelService.IsProjected(entry);
         Label = entry.Label;
         AliasesText = string.Join("、", entry.Aliases);
         Kind = Kinds.First(c => (ElementKind)c.Value == entry.Kind);
@@ -365,11 +363,6 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
     {
         if (_entry is null)
             return false;
-        if (IsProjected)
-        {
-            Status = "该条目来自历史已发布知识版本，目前只读；需要调整本手册的说明时，请在模块库或手册工作台中编辑对应元件。";
-            return false;
-        }
         var scope = (ModuleScope)(Scope?.Value ?? ModuleScope.Builtin);
         try
         {
@@ -416,11 +409,6 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
     {
         if (_entry is not { Id: > 0 } entry)
             return;
-        if (IsProjected)
-        {
-            Status = "该条目由知识发布维护，不能在旧释义库中删除。";
-            return;
-        }
         if (!await services.Dialogs.ConfirmAsync("删除条目", $"从释义库删除「{entry.Label}」？已写入手册的说明不受影响。", "删除"))
             return;
         services.Labels.Delete(entry.Id);

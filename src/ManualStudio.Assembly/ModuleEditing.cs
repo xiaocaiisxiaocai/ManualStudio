@@ -38,20 +38,17 @@ public static class ModuleEditing
         node.PinnedVersion = null;
     }
 
-    /// <summary>Points an override node back at its library module, pinned to the library's current version.</summary>
+    /// <summary>Points an override node back at its library module, which it then follows to every later version.</summary>
     public static bool RevertToLibrary(ManualNode node, Module overrideModule, IModuleSource source)
     {
         if (overrideModule.BaseModuleId is not int baseId || source.GetModule(baseId) is not { } library)
             return false;
         node.ModuleId = library.Id;
         node.Mode = NodeMode.Reference;
-        node.PinnedVersion = ManualTree.DefaultPin(library);
+        node.PinnedVersion = null;
         return true;
     }
 
-    public static void UpdateToLatest(ManualNode node, Module module)
-    {
-        if (node.PinnedVersion is not null)
-            node.PinnedVersion = module.Version;
-    }
+    /// <summary>Unpins a node that was pinned before manuals followed the library (2026-11-10).</summary>
+    public static void UpdateToLatest(ManualNode node) => node.PinnedVersion = null;
 }

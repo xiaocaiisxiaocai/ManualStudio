@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using ManualStudio.AI;
 using ManualStudio.Assembly;
-using ManualStudio.Automation.Contracts.Jobs;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Model;
@@ -155,7 +154,7 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
     /// </summary>
     public Task<DraftResult> DraftSectionAsync(int machineId, ModuleType type, IReadOnlyList<Block> current,
         CancellationToken cancellationToken = default, string? moduleKey = null,
-        IReadOnlyList<SourceDocument>? taskSources = null, string? sectionTitle = null, string? instruction = null)
+        string? sectionTitle = null, string? instruction = null)
     {
         if (IsSafetyModule(moduleKey))
             throw new InvalidOperationException("安全章节不能由 AI 起草或改写。可以在工作台用「AI 校对」得到修改建议，由人工修改。");
@@ -163,18 +162,8 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         DocumentKind[] kinds = faultTable
             ? [DocumentKind.Alarms, DocumentKind.PlcComments]
             : [DocumentKind.Spec, DocumentKind.Timing, DocumentKind.PlcComments, DocumentKind.Other];
-        // Task-fixed sources win over the machine page: the task may carry a newer specification or an alarm list that was
-        // never copied to the machine. Only roles that can inform this chapter are sent.
-        var fromTask = (taskSources ?? [])
-            .Where(s => faultTable
-                ? s.Kind is nameof(SourceRole.AlarmList) or nameof(SourceRole.PlcComments)
-                : s.Kind is nameof(SourceRole.Spec) or nameof(SourceRole.PlcComments)
-                    or nameof(SourceRole.ReferenceManual) or nameof(SourceRole.Other))
-            .ToList();
-        var documents = fromTask.Count > 0
-            ? fromTask
-            : Documents(machineId).Where(d => kinds.Contains(d.Kind))
-                .Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
+        var documents = Documents(machineId).Where(d => kinds.Contains(d.Kind))
+            .Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
         if (documents.Count == 0)
             throw new InvalidOperationException(faultTable
                 ? "本机型还没有 HMI 报警列表或 PLC 注释。请先在「机型」页添加参考资料，AI 只能依据资料起草。"
@@ -189,29 +178,6 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         }
         return assistant.DraftMotionDescriptionAsync(context, documents, ManualText.Of(current), cancellationToken,
             sectionTitle, instruction);
-    }
-
-    /// <summary>
-    /// Evidence-based best guesses for 【待確認】 texts of one module. Task-fixed sources win over the machine page,
-    /// exactly like drafting; safety modules are refused outright.
-    /// </summary>
-    public async Task<IReadOnlyList<PendingAnswerSuggestion>> SuggestPendingAnswersAsync(int machineId, string? moduleKey,
-        IReadOnlyList<string> pendingTexts, IReadOnlyList<SourceDocument>? taskSources = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (IsSafetyModule(moduleKey))
-            throw new InvalidOperationException("安全章节不能由 AI 起草或改写，待确认内容只能由人工核实。");
-        var fromTask = (taskSources ?? [])
-            .Where(s => s.Kind is nameof(SourceRole.Spec) or nameof(SourceRole.PlcComments)
-                or nameof(SourceRole.ReferenceManual) or nameof(SourceRole.Other))
-            .ToList();
-        var documents = fromTask.Count > 0
-            ? fromTask
-            : Documents(machineId).Where(d => d.Kind is DocumentKind.Spec or DocumentKind.Timing
-                    or DocumentKind.PlcComments or DocumentKind.Other)
-                .Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
-        var assistant = Assistant();
-        return await assistant.SuggestPendingAnswersAsync(Context(machineId), documents, pendingTexts, cancellationToken);
     }
 
     /// <summary>Semantic review of the whole manual (zh-TW); findings are linked to their nodes when the title matches.</summary>
@@ -281,28 +247,6 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         var documents = Documents(id).Where(d => d.Kind is DocumentKind.PlcComments or DocumentKind.HmiParts)
             .Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
         return assistant.DraftLabelsAsync(Context(id), screenTitle, elements, others, cancellationToken, documents);
-    }
-
-    /// <summary>Back-checks translations against their source text and the term base.</summary>
-    public Task<IReadOnlyList<TranslationFinding>> CheckTranslationsAsync(string language,
-        IReadOnlyList<(string Source, string Translation)> pairs, CancellationToken cancellationToken = default)
-    {
-        var assistant = Assistant();
-        using var db = factory.Create();
-        var terms = db.Terms.AsNoTracking().ToList();
-        return assistant.CheckTranslationsAsync(language, pairs, terms, cancellationToken);
-    }
-
-    /// <summary>
-    /// Reviews translations for wording that must not ship (vulgar, discriminatory, violent, misleading). Report only:
-    /// nothing is rewritten, and a missing model surfaces as an error the caller must show.
-    /// </summary>
-    public Task<IReadOnlyList<ManualAssistant.SafetyHit>> CheckTranslationSafetyAsync(string language,
-        IReadOnlyList<(string Source, string Target)> pairs, CancellationToken cancellationToken = default)
-    {
-        if (Options().Problem is { } problem)
-            throw new InvalidOperationException(problem + "请在「设置」页填写大模型接口。");
-        return Assistant().CheckTranslationSafetyAsync(language, pairs, cancellationToken);
     }
 
     private ManualAssistant Assistant(AiOptions? options = null)

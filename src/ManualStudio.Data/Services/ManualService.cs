@@ -152,10 +152,10 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     }
 
     /// <summary>
-    /// Renders the manual in a language (translations from the translation memory) and adds the glossary appendix.
-    /// The source language also gets the rule-based proofreading findings.
+    /// Renders the manual, adds the glossary appendix (terms used in the manual that have an explanation) and appends
+    /// the rule-based proofreading findings.
     /// </summary>
-    public RenderResult Render(Manual manual, string language = ManualLanguages.Source)
+    public RenderResult Render(Manual manual)
     {
         using var db = factory.Create();
         var lineage = DataHelpers.LoadLineage(db, manual.MachineId);
@@ -164,14 +164,10 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         {
             GlobalVariables = settings.GlobalVariables(),
             AssetExists = assets.Exists,
-            Translations = language == ManualLanguages.Source ? null : TranslationService.CreateLookup(db, language),
         };
         var result = new ManualRenderer(store).Render(manual, lineage, options);
 
-        var sources = ManualSegments.Collect(manual, lineage, store, options).Select(s => s.Text);
-        result.Manual.Glossary.AddRange(TranslationService.Glossary(sources, db.Terms.AsNoTracking().ToList(), language));
-        if (language != ManualLanguages.Source)
-            return result;
+        result.Manual.Glossary.AddRange(Glossary(result.Manual, db.Terms.AsNoTracking().ToList()));
 
         var review = Proofreader.Check(result.Manual, lineage, new ProofreadOptions
         {
@@ -179,6 +175,24 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
             OcrIgnore = settings.OcrIgnore(),
         });
         return result with { Issues = [.. result.Issues, .. review] };
+    }
+
+    /// <summary>
+    /// Modules of this manual that are maintained in the module library rather than in the manual: builtin and series
+    /// content, and machine content another manual also uses. Per-manual content (imported, written in this manual, the
+    /// parts list) is not shared and is edited in place.
+    /// </summary>
+    public IReadOnlySet<int> SharedModuleIds(Manual manual)
+    {
+        var ids = manual.Nodes.Where(n => n.ModuleId is not null).Select(n => n.ModuleId!.Value).Distinct().ToList();
+        using var db = factory.Create();
+        var modules = db.Modules.AsNoTracking().Where(m => ids.Contains(m.Id)).ToList();
+        var usedElsewhere = db.ManualNodes.AsNoTracking()
+            .Where(n => n.ModuleId != null && ids.Contains(n.ModuleId.Value) && n.ManualId != manual.Id)
+            .Select(n => n.ModuleId!.Value).Distinct().ToHashSet();
+        return modules
+            .Where(m => !ManualChapterCatalogService.IsPerManual(m) && (m.Scope != ModuleScope.Machine || usedElsewhere.Contains(m.Id)))
+            .Select(m => m.Id).ToHashSet();
     }
 
     public NodeContent? LoadNodeContent(ManualNode node)
@@ -219,7 +233,7 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         else
         {
             DataHelpers.ApplyContent(db, module, title, blocks, condition, author, null);
-            node.PinnedVersion = module.Version;
+            node.PinnedVersion = null;
             SaveStructureCore(db, manual);
             db.SaveChanges();
             result = module;
@@ -266,12 +280,7 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
 
     public void UpdateToLatest(Manual manual, ManualNode node)
     {
-        using (var db = factory.Create())
-        {
-            if (db.Modules.AsNoTracking().FirstOrDefault(m => m.Id == node.ModuleId) is not { } module)
-                return;
-            ModuleEditing.UpdateToLatest(node, module);
-        }
+        ModuleEditing.UpdateToLatest(node);
         SaveStructure(manual);
     }
 
@@ -377,26 +386,25 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         return db.Snapshots.AsNoTracking().Where(s => s.ManualId == manualId).OrderByDescending(s => s.CreatedAt).ToList();
     }
 
-    /// <summary>
-    /// Formal releases of a manual, newest first. A snapshot produced by the publication ledger is only a release once its
-    /// attempt completed; a database commit whose file promotion failed must not look like a delivered Word. Snapshots
-    /// without a ledger link (the legacy manual export path) keep the prefix rule.
-    /// </summary>
-    public IReadOnlyList<ManualSnapshot> Releases(int manualId)
+    /// <summary>Formal releases of a manual, newest first.</summary>
+    public IReadOnlyList<ManualSnapshot> Releases(int manualId) =>
+        Snapshots(manualId)
+            .Where(s => s.Note?.StartsWith(ReleaseRules.FormalNotePrefix, StringComparison.Ordinal) == true)
+            .ToList();
+
+    /// <summary>Glossary appendix rows: terms that occur in the rendered manual and have an explanation.</summary>
+    internal static List<GlossaryRow> Glossary(RenderedManual manual, IEnumerable<Term> terms)
     {
-        using var db = factory.Create();
-        var linked = db.PublicationSnapshotLinks.AsNoTracking().Select(l => l.ManualSnapshotId).ToHashSet();
-        var delivered = (from link in db.PublicationSnapshotLinks.AsNoTracking()
-                         join attempt in db.PublicationAttempts.AsNoTracking() on link.AttemptId equals attempt.Id
-                         where attempt.Status == "Completed"
-                         select link.ManualSnapshotId).ToHashSet();
-        return Snapshots(manualId)
-            .Where(s => s.Note?.StartsWith(ReleaseRules.FormalNotePrefix, StringComparison.Ordinal) == true
-                        && (!linked.Contains(s.Id) || delivered.Contains(s.Id)))
+        var text = string.Join("\n", ManualText.Sections(manual).Select(s => s.Heading + "\n" + s.Text).Prepend(manual.Title));
+        return terms
+            .Where(t => t.SourceForms.Any(f => text.Contains(f, StringComparison.Ordinal)))
+            .Select(t => (Term: t, Definition: t.Definitions.GetValueOrDefault(ManualLanguages.Source)))
+            .Where(t => !string.IsNullOrWhiteSpace(t.Definition))
+            .Select(t => new GlossaryRow(t.Term.Source, t.Definition))
             .ToList();
     }
 
-    /// <summary>The manual exactly as it was released (numbering, variables and translations of that day).</summary>
+    /// <summary>The manual exactly as it was released (numbering and variables of that day).</summary>
     public static RenderedManual ReadSnapshot(ManualSnapshot snapshot) => ManualSnapshotContent.Deserialize(snapshot.Content);
 }
 

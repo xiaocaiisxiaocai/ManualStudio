@@ -1,11 +1,8 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
-using ManualStudio.Automation.Contracts.Jobs;
-using ManualStudio.Automation.Contracts.Sources;
 using ManualStudio.Core.Model;
 using ManualStudio.Data;
-using ManualStudio.Data.Automation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -35,7 +32,7 @@ public sealed class BackupManifestTests : IDisposable
     private sealed record Site(AppPaths Paths, DataContextFactory Factory, BackupService Backups);
 
     [Fact]
-    public async Task Manifest_backup_restores_sources_and_workflow_rows_then_pauses_tasks()
+    public async Task Manifest_backup_restores_database_and_pictures()
     {
         var source = NewSite();
         await using (var db = source.Factory.Create())
@@ -43,98 +40,74 @@ public sealed class BackupManifestTests : IDisposable
             db.Machines.Add(new Machine { Code = "BK-01", Name = "备份机" });
             await db.SaveChangesAsync();
         }
-        var taskStore = new TaskStore(source.Factory);
-        var sources = new SourceStore(source.Factory, source.Paths);
-        var output = await taskStore.EnsureOutputRootAsync("输出", Path.Combine(source.Paths.Root, "out"));
-        int machineId;
-        await using (var db = source.Factory.Create()) machineId = await db.Machines.Select(m => m.Id).SingleAsync();
-        var created = await taskStore.CreateTaskAsync(new CreateTaskCommand("备份任务", machineId, "{}", ["zh-TW"], null,
-            output.Id, "{}"), ActorContext.System("test"));
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("主電源 AC380V")))
-        {
-            var stored = await sources.StoreAsync(created.Value!.Id, "spec.txt", SourceRole.Spec, "text/plain",
-                stream, SourcePrivacyClass.Normal, "{}", ActorContext.System("test"));
-            Assert.True(stored.IsSuccess, stored.Message);
-        }
-        await using (var db = source.Factory.Create())
-        {
-            var wp = await db.WorkPackages.SingleAsync();
-            wp.Status = nameof(WorkPackageStatus.Running);
-            await db.SaveChangesAsync();
-        }
+        Directory.CreateDirectory(source.Paths.AssetsDir);
+        File.WriteAllText(Path.Combine(source.Paths.AssetsDir, "picture.txt"), "asset");
 
         var zip = Path.Combine(source.Paths.Root, "v2.zip");
         var info = source.Backups.Create(zip);
         Assert.Equal(2, info.Format);
-        Assert.True(info.WorkflowFiles > 0);
+        Assert.Equal(0, info.WorkflowFiles);
         using (var archive = ZipFile.OpenRead(zip))
         {
             Assert.Contains(archive.Entries, e => e.FullName == "manifest.json");
-            Assert.Contains(archive.Entries, e => e.FullName.StartsWith("workflow/sources/", StringComparison.Ordinal));
+            Assert.DoesNotContain(archive.Entries, e => e.FullName.StartsWith("workflow/", StringComparison.Ordinal));
         }
 
         var target = NewSite(migrate: false);
         target.Backups.Restore(zip);
         await using (var db = target.Factory.Create())
-        {
             Assert.Equal("BK-01", (await db.Machines.SingleAsync()).Code);
-            var wp = await db.WorkPackages.SingleAsync();
-            Assert.Equal(nameof(WorkPackageStatus.Paused), wp.Status);
-            
-        }
-        var workflowFiles = Directory.GetFiles(target.Paths.WorkflowDir, "*", SearchOption.AllDirectories);
-        Assert.NotEmpty(workflowFiles);
-        Assert.Contains(workflowFiles, f => f.EndsWith(".txt", StringComparison.Ordinal));
+        Assert.Equal("asset", File.ReadAllText(Path.Combine(target.Paths.AssetsDir, "picture.txt")));
     }
 
+    /// <summary>
+    /// Backups made while the automation workflow existed carry <c>workflow/</c> files. They are still verified (a
+    /// corrupted archive is refused), but the restore no longer installs them anywhere.
+    /// </summary>
     [Fact]
-    public async Task Database_only_backup_keeps_active_workflow_files_and_refuses_missing_ones()
+    public async Task Workflow_files_of_older_backups_are_verified_but_not_installed()
     {
-        var site = NewSite();
-        await using (var db = site.Factory.Create())
+        var source = NewSite();
+        await using (var db = source.Factory.Create())
         {
             db.Machines.Add(new Machine { Code = "BK-02", Name = "备份机2" });
             await db.SaveChangesAsync();
         }
-        var taskStore = new TaskStore(site.Factory);
-        var sources = new SourceStore(site.Factory, site.Paths);
-        var output = await taskStore.EnsureOutputRootAsync("输出", Path.Combine(site.Paths.Root, "out"));
-        int machineId;
-        await using (var db = site.Factory.Create()) machineId = await db.Machines.Select(m => m.Id).SingleAsync();
-        var created = await taskStore.CreateTaskAsync(new CreateTaskCommand("备份任务2", machineId, "{}", ["zh-TW"],
-            null, output.Id, "{}"), ActorContext.System("test"));
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("主電源 AC380V")))
+        var zip = Path.Combine(source.Paths.Root, "old.zip");
+        source.Backups.Create(zip);
+        var payload = Encoding.UTF8.GetBytes("主電源 AC380V");
+        AddWorkflowEntry(zip, "workflow/sources/ab/abcdef.txt", payload, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload)));
+
+        var target = NewSite(migrate: false);
+        target.Backups.Restore(zip);
+        await using (var db = target.Factory.Create())
+            Assert.Equal("BK-02", (await db.Machines.SingleAsync()).Code);
+        Assert.False(Directory.Exists(Path.Combine(target.Paths.Root, "workflow")));
+
+        var corrupt = Path.Combine(source.Paths.Root, "corrupt-workflow.zip");
+        source.Backups.Create(corrupt);
+        AddWorkflowEntry(corrupt, "workflow/sources/ab/abcdef.txt", payload, new string('0', 64));
+        var error = Assert.Throws<InvalidDataException>(() => NewSite(migrate: false).Backups.Restore(corrupt));
+        Assert.Contains("哈希", error.Message);
+    }
+
+    private static void AddWorkflowEntry(string zip, string entryName, byte[] payload, string sha256)
+    {
+        using var archive = ZipFile.Open(zip, ZipArchiveMode.Update);
+        using (var stream = archive.CreateEntry(entryName).Open())
+            stream.Write(payload);
+        var manifestEntry = archive.GetEntry("manifest.json")!;
+        string json;
+        using (var reader = new StreamReader(manifestEntry.Open())) json = reader.ReadToEnd();
+        manifestEntry.Delete();
+        var manifest = JsonNode.Parse(json)!.AsObject();
+        var files = manifest["files"]!.AsArray();
+        files.Add(new JsonObject
         {
-            var stored = await sources.StoreAsync(created.Value!.Id, "spec.txt", SourceRole.Spec, "text/plain",
-                stream, SourcePrivacyClass.Normal, "{}", ActorContext.System("test"));
-            Assert.True(stored.IsSuccess, stored.Message);
-        }
-
-        // The daily automatic backup carries the database only; it must not wipe the active workflow directory.
-        var databaseOnly = site.Backups.AutoBackup(DateTime.Now);
-        Assert.NotNull(databaseOnly);
-        Assert.Equal(0, site.Backups.Inspect(databaseOnly!).WorkflowFiles);
-        var before = Directory.GetFiles(site.Paths.WorkflowDir, "*", SearchOption.AllDirectories).Length;
-        Assert.True(before > 0);
-
-        site.Backups.Restore(databaseOnly!);
-        Assert.Equal(before, Directory.GetFiles(site.Paths.WorkflowDir, "*", SearchOption.AllDirectories).Length);
-        await using (var db = site.Factory.Create())
-            Assert.Equal("BK-02", (await db.Machines.SingleAsync()).Code);
-
-        // Existing paths are not enough: the bytes must still hash to the recorded value.
-        var sourceFile = Directory.GetFiles(Path.Combine(site.Paths.WorkflowDir, "sources"), "*",
-            SearchOption.AllDirectories).First();
-        await File.AppendAllTextAsync(sourceFile, "tampered");
-        Assert.Throws<InvalidDataException>(() => site.Backups.Restore(databaseOnly!));
-
-        // When the referenced bytes are gone, restoring must be refused before anything is replaced.
-        foreach (var file in Directory.GetFiles(Path.Combine(site.Paths.WorkflowDir, "sources"), "*",
-                     SearchOption.AllDirectories))
-            File.Delete(file);
-        Assert.Throws<InvalidDataException>(() => site.Backups.Restore(databaseOnly!));
-        await using (var db = site.Factory.Create())
-            Assert.Equal("BK-02", (await db.Machines.SingleAsync()).Code);
+            ["path"] = entryName, ["length"] = payload.Length, ["sha256"] = sha256, ["category"] = "workflow",
+        });
+        using var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open(), new UTF8Encoding(false));
+        writer.Write(manifest.ToJsonString());
     }
 
     [Fact]
@@ -181,7 +154,7 @@ public sealed class BackupManifestTests : IDisposable
     }
 
     [Fact]
-    public void V1_backup_restores_database_and_assets_but_leaves_workflow_explicitly_empty()
+    public void V1_backup_restores_database_and_assets()
     {
         var source = NewSite();
         Directory.CreateDirectory(source.Paths.AssetsDir);
@@ -215,11 +188,7 @@ public sealed class BackupManifestTests : IDisposable
         }
 
         var target = NewSite();
-        Directory.CreateDirectory(target.Paths.WorkflowDir);
-        File.WriteAllText(Path.Combine(target.Paths.WorkflowDir, "local-workflow.txt"), "local");
         target.Backups.Restore(v1);
-        Assert.Empty(Directory.GetFiles(target.Paths.WorkflowDir, "*", SearchOption.AllDirectories));
-        Assert.Contains("local", File.ReadAllText(Path.Combine(Directory.GetDirectories(target.Paths.Root, "manualstudio.before-restore-workflow-*").Single(), "local-workflow.txt")));
         Assert.Equal("asset", File.ReadAllText(Path.Combine(target.Paths.AssetsDir, "picture.txt")));
     }
 }

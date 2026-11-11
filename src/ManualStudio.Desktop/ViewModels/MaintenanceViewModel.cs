@@ -75,6 +75,9 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IActivatable, 
         }
     }
 
+    /// <summary>Shows a tab without activating it; the caller prepares that page itself.</summary>
+    public void ShowSection(int index) => SetIndexSilently(index);
+
     private void SetIndexSilently(int index)
     {
         _settingIndex = true;

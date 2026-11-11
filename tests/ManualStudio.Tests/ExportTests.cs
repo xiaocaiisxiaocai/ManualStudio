@@ -88,17 +88,16 @@ public sealed class ExportTests : IDisposable
         ],
     };
 
-    [Theory]
-    [InlineData("zh-TW", "草稿・未正式發行")]
-    [InlineData("th", "ฉบับร่าง – ยังไม่เผยแพร่อย่างเป็นทางการ")]
-    public void Drafts_are_marked_on_the_cover_and_every_page_header(string language, string mark)
+    [Fact]
+    public void Drafts_are_marked_on_the_cover_and_every_page_header()
     {
+        const string mark = "草稿・未正式發行";
         File.WriteAllBytes(Path.Combine(_dir, "dot.png"), Png);
         var draft = Path.Combine(_dir, "draft.docx");
         var formal = Path.Combine(_dir, "formal.docx");
 
-        DocxExporter.Export(SampleManual(), draft, new ExportOptions { Language = language, Draft = true, ResolveAsset = name => Path.Combine(_dir, name) });
-        DocxExporter.Export(SampleManual(), formal, new ExportOptions { Language = language, ResolveAsset = name => Path.Combine(_dir, name) });
+        DocxExporter.Export(SampleManual(), draft, new ExportOptions { Draft = true, ResolveAsset = name => Path.Combine(_dir, name) });
+        DocxExporter.Export(SampleManual(), formal, new ExportOptions { ResolveAsset = name => Path.Combine(_dir, name) });
 
         using (var document = WordprocessingDocument.Open(draft, false))
         {
@@ -116,19 +115,14 @@ public sealed class ExportTests : IDisposable
         }
     }
 
-    [Theory]
-    [InlineData("zh-TW")]
-    [InlineData("en")]
-    [InlineData("th")]
-    [InlineData("vi")]
-    public void Export_produces_a_schema_valid_document(string language)
+    [Fact]
+    public void Export_produces_a_schema_valid_document()
     {
         File.WriteAllBytes(Path.Combine(_dir, "dot.png"), Png);
-        var output = Path.Combine(_dir, $"manual-{language}.docx");
+        var output = Path.Combine(_dir, "manual.docx");
 
         DocxExporter.Export(SampleManual(), output, new ExportOptions
         {
-            Language = language,
             ResolveAsset = name => Path.Combine(_dir, name),
             CoverLogoPath = Path.Combine(_dir, "dot.png"),
         });

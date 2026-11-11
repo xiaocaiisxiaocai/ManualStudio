@@ -6,10 +6,8 @@
     <ProjectReference Include="..\ManualStudio.Language\ManualStudio.Language.csproj" />
     <ProjectReference Include="..\ManualStudio.Review\ManualStudio.Review.csproj" />
     <ProjectReference Include="..\ManualStudio.Import\ManualStudio.Import.csproj" />
-    <ProjectReference Include="..\ManualStudio.Translation\ManualStudio.Translation.csproj" />
     <ProjectReference Include="..\ManualStudio.AI\ManualStudio.AI.csproj" />
     <ProjectReference Include="..\ManualStudio.Capture\ManualStudio.Capture.csproj" />
-    <ProjectReference Include="..\ManualStudio.Automation.Contracts\ManualStudio.Automation.Contracts.csproj" />
     <ProjectReference Include="..\ManualStudio.Export\ManualStudio.Export.csproj" />
   </ItemGroup>
 

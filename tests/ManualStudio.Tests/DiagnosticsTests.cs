@@ -148,8 +148,7 @@ public sealed class DiagnosticsTests : IDisposable
         _settings.SetSecret(AiSettingKeys.ApiKey, "sk-very-secret");
         _settings.Set(AiSettingKeys.Model, "deepseek-chat");
         _settings.Set(AiSettingKeys.Endpoint, "https://user:password@api.example.com/tenant/private?token=secret");
-        _settings.Set(TranslationSettingKeys.Proxy, "http://user:password@proxy.example.com:8080/private?token=secret");
-        _settings.Set(TranslationSettingKeys.Endpoint, "https://user:password@mirror.example.com/translate?key=secret");
+        _settings.Set("translation.endpoint", "https://user:password@mirror.example.com/translate?key=secret");
         _settings.Set("google.credentials", @"C:\Users\someone\keys\service-account.json");
         _settings.Set("google.project", "private-project");
         using (LogSetup.Start(_paths.LogsDir))
@@ -175,8 +174,7 @@ public sealed class DiagnosticsTests : IDisposable
         var info = reader.ReadToEnd();
         Assert.Contains("ai.model = deepseek-chat", info);
         Assert.Contains("ai.endpoint = https://api.example.com", info);
-        Assert.Contains("google.proxy = http://proxy.example.com:8080", info);
-        Assert.Contains("translation.endpoint = https://mirror.example.com", info);
+        Assert.Contains("translation.endpoint = （已废弃，不导出）", info);
         Assert.Contains("google.credentials = （已废弃，不导出）", info);
         Assert.Contains("google.project = （已废弃，不导出）", info);
         Assert.Contains("ai.key = （已设置，不导出）", info);

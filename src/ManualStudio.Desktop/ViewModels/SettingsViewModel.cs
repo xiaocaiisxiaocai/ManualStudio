@@ -7,7 +7,6 @@ using ManualStudio.Core.Text;
 using ManualStudio.Data;
 using ManualStudio.Data.Services;
 using ManualStudio.Desktop.Services;
-using ManualStudio.Translation;
 
 namespace ManualStudio.Desktop.ViewModels;
 
@@ -18,7 +17,6 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     public string DataFolder => services.Paths.Root;
 
     private string _snapshot = "";
-    private string _translationSnapshot = "";
 
     /// <summary>Built-in variables always exist; only a custom row can be removed from the page.</summary>
     private static readonly HashSet<string> BuiltinVariableKeys =
@@ -30,16 +28,6 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     [ObservableProperty] public partial Bitmap? LogoPreview { get; set; }
     [ObservableProperty] public partial string Status { get; set; } = "";
 
-    public IReadOnlyList<Choice> Routes { get; } =
-    [
-        new("中文直接译成各语言", nameof(TranslationRoute.Direct)),
-        new("先译英文，再由英文译泰文、越南文", nameof(TranslationRoute.EnglishPivot)),
-    ];
-
-    [ObservableProperty] public partial string GoogleProxy { get; set; } = "";
-    [ObservableProperty] public partial string TranslationEndpoint { get; set; } = "";
-    [ObservableProperty] public partial Choice? Route { get; set; }
-    [ObservableProperty] public partial string GoogleStatus { get; set; } = "";
     [ObservableProperty] public partial bool IsTesting { get; set; }
 
     [ObservableProperty] public partial string AiEndpoint { get; set; } = "";
@@ -93,11 +81,6 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
 
     public void Activate()
     {
-        GoogleProxy = services.Translation.WebOptions().Proxy;
-        TranslationEndpoint = services.Settings.Get(TranslationSettingKeys.Endpoint) ?? "";
-        Route = Routes.First(r => (string)r.Value == services.Translation.Route().ToString());
-        GoogleStatus = services.Translation.ProviderProblem() ?? "";
-
         var ai = services.Ai.Options();
         AiEndpoint = ai.Endpoint;
         AiKey = ai.ApiKey;
@@ -124,19 +107,15 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
         }
         Status = "";
         _snapshot = Snapshot();
-        _translationSnapshot = TranslationSnapshot();
     }
 
-    /// <summary>Every non-translation editable setting, so "anything changed?" needs no per-property tracking.</summary>
+    /// <summary>Every editable setting, so "anything changed?" needs no per-property tracking.</summary>
     private string Snapshot() => string.Join('\u0001',
         Author, TemplatePath, LogoAsset,
         AiEndpoint, AiKey, AiModel, AiJsonMode, RecordAiTranscripts,
         string.Join('\u0002', GlobalVariables.Select(v => v.Key + "\u0003" + v.Value)));
 
-    /// <summary>The translation settings have their own snapshot, because "保存并测试连接" saves them alone.</summary>
-    private string TranslationSnapshot() => string.Join('\u0001', GoogleProxy, TranslationEndpoint, Route?.Value);
-
-    public bool HasUnsavedChanges => Snapshot() != _snapshot || TranslationSnapshot() != _translationSnapshot;
+    public bool HasUnsavedChanges => Snapshot() != _snapshot;
 
     public Task<bool> TrySavePendingAsync()
     {
@@ -279,39 +258,6 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
         }
     }
 
-    /// <summary>Saves the translation settings and translates one sentence.</summary>
-    [RelayCommand]
-    private async Task TestGoogle()
-    {
-        SaveTranslationSettings();
-        if (services.Translation.ProviderProblem() is { } problem)
-        {
-            GoogleStatus = problem;
-            return;
-        }
-        IsTesting = true;
-        GoogleStatus = "测试中…";
-        try
-        {
-            var result = await services.Translation.TestProviderAsync();
-            GoogleStatus = "连接成功：「按此鍵可使輸送馬達反轉。」→「" + HtmlProtection.FromHtml(result) + "」\n" + GoogleWebTranslationProvider.Limitation;
-        }
-        catch (OperationCanceledException ex)
-        {
-            UiLog.Failure(ex);
-            GoogleStatus = "连接失败：请求超时或已取消。请检查代理是否可用。";
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException)
-        {
-            UiLog.Failure(ex);
-            GoogleStatus = "连接失败：" + ex.Message;
-        }
-        finally
-        {
-            IsTesting = false;
-        }
-    }
-
     /// <summary>Saves the AI settings and sends one short request with them.</summary>
     [RelayCommand]
     private async Task TestAi()
@@ -322,7 +268,6 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
             return;
         }
         _snapshot = Snapshot();
-        _translationSnapshot = TranslationSnapshot();
         if (services.Ai.Problem is { } problem)
         {
             AiStatus = problem;
@@ -353,11 +298,7 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     {
         if (!SaveCore())
             return;
-        // A connection test result is still valid after saving; Activate would otherwise clear it.
-        var tested = GoogleStatus.StartsWith("连接成功", StringComparison.Ordinal) ? GoogleStatus : null;
         Activate();
-        if (tested is not null)
-            GoogleStatus = tested;
         Status = "设置已保存。";
     }
 
@@ -396,9 +337,6 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
         services.Ai.RecordTranscripts = RecordAiTranscripts;
         services.Settings.SetMany(new Dictionary<string, string?>
         {
-            [TranslationSettingKeys.Proxy] = GoogleProxy.Trim(),
-            [TranslationSettingKeys.Endpoint] = TranslationEndpoint.Trim(),
-            [TranslationSettingKeys.Route] = Route?.Value as string,
             [SettingKeys.Author] = Author.Trim(),
             [SettingKeys.WordTemplate] = TemplatePath.Trim(),
             [SettingKeys.CoverLogo] = LogoAsset,
@@ -406,16 +344,4 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
         return true;
     }
 
-    /// <summary>Persists only the translation settings, so testing the connection does not save unrelated edits.</summary>
-    private void SaveTranslationSettings()
-    {
-        services.Settings.SetMany(new Dictionary<string, string?>
-        {
-            [TranslationSettingKeys.Proxy] = GoogleProxy.Trim(),
-            [TranslationSettingKeys.Endpoint] = TranslationEndpoint.Trim(),
-            [TranslationSettingKeys.Route] = Route?.Value as string,
-        });
-        // What "保存并测试连接" wrote is saved; the rest of the page keeps its own dirty state.
-        _translationSnapshot = TranslationSnapshot();
-    }
 }

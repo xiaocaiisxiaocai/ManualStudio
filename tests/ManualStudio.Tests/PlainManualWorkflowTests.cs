@@ -91,9 +91,14 @@ public sealed class PlainManualWorkflowTests
                 await workbench.SaveEditorCommand.ExecuteAsync(null);
                 Assert.False(workbench.HasUnsavedChanges);
                 Assert.Contains("{型號}", services.Manuals.Load(legacy.Id)!.Title);
+                // Shared content opens in the module library with this manual's machine as preview.
                 var section = workbench.ManualPreview.Single(item => item.Section.ModuleId == shared.Id);
+                Assert.True(section.IsShared);
                 await section.AdjustCommand.ExecuteAsync(null);
-                var editor = Assert.IsType<ModuleEditorViewModel>(section.Editor);
+                Assert.IsType<MaintenanceViewModel>(main.CurrentPage);
+                Assert.True(main.Library.CanReturn);
+                Assert.True(main.Library.IsEditingContent);
+                var editor = main.Library.Editor!;
                 Assert.DoesNotContain("{", editor.Title);
                 Assert.Equal(4, editor.DisplayBlocks.Count());
                 var paragraphs = editor.Blocks.OfType<ParagraphBlockViewModel>().ToList();
@@ -105,15 +110,18 @@ public sealed class PlainManualWorkflowTests
                     new List<IReadOnlyList<string>> { new[] { "电源", "380V" }, new[] { "备注", "改后的备注" } });
                 Dispatcher.UIThread.RunJobs();
                 Snap(window, output, "plain-adjustment.png");
-                await section.SaveCommand.ExecuteAsync(null);
-                var reloaded = services.Manuals.Load(legacy.Id)!;
-                var node = reloaded.Nodes.Single(item => services.Manuals.LoadNodeContent(item)?.Title == "{型號} 动作说明");
-                var saved = services.Manuals.LoadNodeContent(node)!;
+                await main.Library.SaveCommand.ExecuteAsync(null);
+                // Saving goes back to the manual, which shows the new shared version.
+                Assert.Same(workbench, main.CurrentPage);
+                Assert.False(main.Library.CanReturn);
+                var saved = services.Library.Get(shared.Id)!;
                 Assert.Equal("{型號} 动作说明", saved.Title);
                 Assert.Contains("{電源}", saved.Blocks.OfType<ParagraphBlock>().First().Text);
                 Assert.Contains(saved.Blocks, block => block.Condition?.AllOf.Contains("NotInstalled") == true);
                 Assert.Equal("{電源}", saved.Blocks.OfType<TableBlock>().Single().Rows[0][1]);
-                Assert.Equal("原说明", services.Library.Get(shared.Id)!.Blocks.OfType<ParagraphBlock>().ElementAt(1).Text);
+                Assert.Equal("员工直接填写的新说明", saved.Blocks.OfType<ParagraphBlock>().ElementAt(1).Text);
+                Assert.Contains(workbench.ManualPreview.SelectMany(item => item.Section.Blocks).OfType<ParagraphBlock>(),
+                    paragraph => paragraph.Text == "员工直接填写的新说明");
 
                 machine.Variables["電源"] = "220V";
                 services.Machines.Save(machine);

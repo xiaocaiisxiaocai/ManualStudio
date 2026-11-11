@@ -392,11 +392,6 @@ public sealed class UiSmokeTests : IDisposable
             Assert.Empty(import.Rows);
             Assert.Equal(assetsBeforeImportRead, Directory.EnumerateFiles(services.Paths.AssetsDir).Count());
 
-            // Thai drafts for the translation page (no Google in tests), one sentence reviewed.
-            var manual = services.Manuals.Load(services.Manuals.List().Single().Id)!;
-            await services.Translation.TranslateMissingAsync(manual, ["th"], Translation.TranslationRoute.Direct, new FakeProvider(), "tester");
-            services.Translation.SetStatus(["安全與預防"], "th", Core.Model.TranslationStatus.Reviewed, "tester");
-
             foreach (var (index, name) in new[] { (0, "08-machines"), (2, "09-library"), (3, "10-labels"), (4, "13-settings"), (5, "14-ocr-accuracy") })
             {
                 main.PageIndex = 1;
@@ -488,7 +483,7 @@ public sealed class UiSmokeTests : IDisposable
     }
 
     [Fact]
-    public async Task Pending_edits_cover_translation_switches_label_tools_and_hmi_settings()
+    public async Task Pending_edits_cover_label_tools_and_hmi_settings()
     {
         Environment.SetEnvironmentVariable(AppPaths.RootVariable, _data);
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
@@ -499,42 +494,6 @@ public sealed class UiSmokeTests : IDisposable
             var dialogs = new AutoDialogs(new DialogService(window));
             services.Dialogs = dialogs;
 
-            var machine = services.Machines.List().Single();
-            var template = services.Manuals.Templates().Single();
-            services.Manuals.Create(machine.Id, template.Id, "第一本", "No-1");
-            services.Manuals.Create(machine.Id, template.Id, "第二本", "No-2");
-            services.Manuals.Create(machine.Id, template.Id, "第三本", "No-3");
-
-            var translation = new TranslationViewModel(services);
-            translation.Activate();
-            var original = translation.SelectedManual!;
-            var originalRow = translation.Rows.First();
-            originalRow.En.Text = "unsaved";
-            var prompts = new[]
-            {
-                new TaskCompletionSource<SaveDecision>(TaskCreationOptions.RunContinuationsAsynchronously),
-                new TaskCompletionSource<SaveDecision>(TaskCreationOptions.RunContinuationsAsynchronously),
-            };
-            var prompt = 0;
-            dialogs.AskSaveHandler = (_, _) => prompts[prompt++].Task;
-
-            translation.SelectedManual = translation.Manuals.First(m => m.Id != original.Id);
-            await Task.Yield();
-            var latestTarget = translation.Manuals.Last(m => m.Id != original.Id);
-            translation.SelectedManual = latestTarget;
-            await Task.Yield();
-            Assert.Equal(2, prompt);
-
-            prompts[0].SetResult(SaveDecision.Cancel);
-            await Task.Yield();
-            Assert.Equal(latestTarget.Id, translation.SelectedManual!.Id);
-            prompts[1].SetResult(SaveDecision.Cancel);
-            await Task.Yield();
-            Assert.Equal(original.Id, translation.SelectedManual!.Id);
-            Assert.Same(originalRow, translation.Rows.First());
-            Assert.True(translation.HasUnsavedChanges);
-
-            dialogs.AskSaveHandler = null;
             var labels = new LabelsViewModel(services);
             labels.Activate();
             var patternCount = labels.Patterns.Count;
@@ -643,28 +602,18 @@ public sealed class UiSmokeTests : IDisposable
             dialogs.NextChoice = "all";
             dialogs.NextFolder = folder;
 
-            string FileName(string language)
-            {
-                var rendered = services.Manuals.Render(manual, language).Manual;
-                var name = $"{rendered.Title} v{manual.Version}"
-                    + (language == ManualLanguages.Source ? "" : $"（{ManualLanguages.NameOf(language)}）")
-                    + "（草稿）.docx";
-                foreach (var c in Path.GetInvalidFileNameChars())
-                    name = name.Replace(c, '_');
-                return Path.Combine(folder, name);
-            }
-
-            var first = FileName(ManualLanguages.Source);
-            var second = FileName(ManualLanguages.All[1]);
+            var rendered = services.Manuals.Render(manual).Manual;
+            var name = $"{rendered.Title} v{manual.Version}（草稿）.docx";
+            foreach (var c in Path.GetInvalidFileNameChars())
+                name = name.Replace(c, '_');
+            var first = Path.Combine(folder, name);
             Directory.CreateDirectory(first);
             await File.WriteAllTextAsync(Path.Combine(first, "keep.txt"), "old file");
-            Directory.CreateDirectory(second);
             dialogs.NextWordPath = first;
 
             await workbench.ExportDraftCommand.ExecuteAsync(null);
 
             Assert.Equal("old file", await File.ReadAllTextAsync(Path.Combine(first, "keep.txt")));
-            Assert.True(Directory.Exists(second));
             Assert.Contains("没有发布新文件", workbench.Status);
             Assert.Contains(dialogs.Messages, m => m.StartsWith("导出未完成", StringComparison.Ordinal));
             Assert.Empty(Directory.EnumerateDirectories(folder, ".manualstudio-export-*"));

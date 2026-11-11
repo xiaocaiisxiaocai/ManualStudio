@@ -53,6 +53,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     private Manual _manual;
     private readonly MachineLineage _lineage;
     private Dictionary<int, Module> _modules = [];
+    private IReadOnlySet<int> _shared = new HashSet<int>();
     private Dictionary<int, RenderedSection> _sections = [];
     private ManualNode? _editorNode;
     private List<AiFinding> _aiFindings = [];
@@ -113,6 +114,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     {
         var target = Roots.SelectMany(n => n.SelfAndDescendants()).FirstOrDefault(n => n.Node.Id == nodeId);
         if (target is null) return;
+        // Shared content is maintained once, in the module library; this manual (and every other one) then shows it.
+        if (target.Node.ModuleId is int moduleId && _shared.Contains(moduleId))
+        {
+            if (!await EnsureEditorSavedAsync("修改共用内容前，要保存当前修改吗？")) return;
+            if (_main.EditSharedSection(this, moduleId, nodeId)) return;
+        }
         _suppressSelection = true;
         SelectedNode = target;
         _suppressSelection = false;
@@ -121,6 +128,15 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         if (version != _switchVersion || _editorNode != target.Node) return;
         _inlineEditingNode = target.Node;
         RefreshInlineEditors();
+    }
+
+    public int MachineId => _manual.MachineId;
+
+    /// <summary>Back from editing shared content in the module library: show the new version where the user left off.</summary>
+    internal void ReloadAfterSharedEdit(int nodeId)
+    {
+        Rebuild(_manual.Nodes.FirstOrDefault(n => n.Id == nodeId));
+        Status = "共用内容已更新，所有使用它的手册都会显示新内容。";
     }
 
     internal void CancelPreviewEdit()
@@ -203,7 +219,9 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         if (_checkedFingerprint != SixChapterConflictChecks.Fingerprint(render.Manual)) _aiFindings = [];
         foreach (var item in ManualPreview) { item.IsAdjusting = false; item.Editor = null; }
         ManualPreview.Clear();
-        foreach (var root in render.Manual.AllSections()) ManualPreview.Add(new PreviewSectionViewModel(this, root));
+        _shared = _services.Manuals.SharedModuleIds(_manual);
+        foreach (var root in render.Manual.AllSections())
+            ManualPreview.Add(new PreviewSectionViewModel(this, root) { IsShared = root.ModuleId is int id && _shared.Contains(id) });
         _sections = render.Manual.AllSections().ToDictionary(s => s.NodeId);
         _modules = _services.Library.GetMany(_manual.Nodes.Where(n => n.ModuleId is not null).Select(n => n.ModuleId!.Value));
         // Only what stops the Word from being generated is marked in the contents; reminders stay in the issue list.
@@ -274,11 +292,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     private string ModuleBadge(ManualNode node, Module module)
     {
         if (module.Scope != ModuleScope.Machine)
-        {
-            var shown = node.PinnedVersion ?? module.Version;
-            var label = $"{Labels.Of(module.Scope)} v{shown}";
-            return shown < module.Version ? $"{label}（有 v{module.Version}）" : label;
-        }
+            return $"{Labels.Of(module.Scope)} v{module.Version}";
         if (module.MachineId != _lineage.Machine.Id)
             return "继承";
         return module.BaseModuleId is null ? "本机型" : "本机型覆盖";
@@ -926,9 +940,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             return;
 
         var manual = ManualService.ReadSnapshot(release);
-        var name = $"{manual.Title} v{release.Version}"
-            + (manual.Language == ManualLanguages.Source ? "" : $"（{ManualLanguages.NameOf(manual.Language)}）")
-            + $"（{release.CreatedAt:yyyyMMdd} 发行）.docx";
+        var name = $"{manual.Title} v{release.Version}（{release.CreatedAt:yyyyMMdd} 发行）.docx";
         foreach (var c in Path.GetInvalidFileNameChars())
             name = name.Replace(c, '_');
         if (await _services.Dialogs.SaveWordAsync(name, _services.Paths.ExportsDir) is not { } path)
@@ -937,7 +949,6 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         var logo = _services.Settings.Get(SettingKeys.CoverLogo);
         var options = new ExportOptions
         {
-            Language = manual.Language,
             TemplatePath = _services.Settings.Get(SettingKeys.WordTemplate),
             CoverLogoPath = assets.Exists(logo) ? assets.GetPath(logo!) : null,
             ResolveAsset = asset => assets.Exists(asset) ? assets.GetPath(asset) : null,
@@ -967,7 +978,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
 
         var kind = formal ? "正式版" : "草稿";
         IReadOnlyList<string> languages = [ManualLanguages.Source];
-        var renders = languages.ToDictionary(l => l, l => _services.Manuals.Render(_manual, l));
+        var renders = languages.ToDictionary(l => l, _ => _services.Manuals.Render(_manual));
         var issues = renders.Values.SelectMany(r => r.Issues).ToList();
         issues.AddRange(SixChapterConflictChecks.Check(renders[ManualLanguages.Source].Manual)
             .Where(f => f.Severity == IssueSeverity.Error)
@@ -1004,7 +1015,6 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         string FileName(string language)
         {
             var name = $"{renders[language].Manual.Title} v{_manual.Version}"
-                + (language == ManualLanguages.Source ? "" : $"（{ManualLanguages.NameOf(language)}）")
                 + (formal ? "" : "（草稿）") + ".docx";
             foreach (var c in Path.GetInvalidFileNameChars())
                 name = name.Replace(c, '_');
@@ -1038,7 +1048,6 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 var staged = Path.Combine(stagingDirectory, $"{i:D2}-{Path.GetFileName(finalPaths[i])}");
                 var options = new ExportOptions
                 {
-                    Language = language,
                     TemplatePath = _services.Settings.Get(SettingKeys.WordTemplate),
                     CoverLogoPath = assets.Exists(logo) ? assets.GetPath(logo!) : null,
                     ResolveAsset = name => assets.Exists(name) ? assets.GetPath(name) : null,

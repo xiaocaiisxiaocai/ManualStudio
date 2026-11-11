@@ -26,6 +26,7 @@ public static class DataBootstrap
             db.Database.Migrate();
             RemoveObsoleteSettings(db, log);
             LegacyTitleUpgrade.Run(db, log);
+            FollowLatestLibrary(db, log);
             needsLibrary = !db.Modules.Any();
             partialLibrary = needsLibrary && (db.Series.Any() || db.Machines.Any() || db.Templates.Any()
                 || db.Manuals.Any() || db.ManualNodes.Any() || db.Snapshots.Any());
@@ -55,19 +56,31 @@ public static class DataBootstrap
     }
 
     /// <summary>
-    /// Google Cloud Translation v3 was removed, but its settings rows stay in databases upgraded from an older
-    /// version. They are dead configuration and one of them held an absolute service-account path, so they are deleted
-    /// rather than carried along (and exported in diagnostics packages).
+    /// Translation was removed (the Google Cloud engine first, the free web channel on 2026-11-10), but its settings rows
+    /// stay in databases upgraded from an older version. They are dead configuration and one of them held an absolute
+    /// service-account path, so they are deleted rather than carried along (and exported in diagnostics packages).
     /// </summary>
+    /// <summary>
+    /// Since 2026-11-10 a manual always shows the latest version of shared content: maintaining it in the library updates
+    /// every manual, and released versions stay in their snapshots. Nodes pinned under the earlier rule are unpinned once.
+    /// </summary>
+    private static void FollowLatestLibrary(ManualStudioDbContext db, ILogger log)
+    {
+        var unpinned = db.ManualNodes.Where(n => n.PinnedVersion != null)
+            .ExecuteUpdate(s => s.SetProperty(n => n.PinnedVersion, (int?)null));
+        if (unpinned > 0)
+            log.LogInformation("共用内容改为跟随最新版：解除 {Count} 个手册节点的版本锁定", unpinned);
+    }
+
     private static void RemoveObsoleteSettings(ManualStudioDbContext db, ILogger log)
     {
         var obsolete = db.Settings
-            .Where(s => s.Key.StartsWith("google.") && s.Key != TranslationSettingKeys.Proxy)
+            .Where(s => s.Key.StartsWith("google.") || s.Key.StartsWith("translation."))
             .ToList();
         if (obsolete.Count == 0)
             return;
         db.Settings.RemoveRange(obsolete);
         db.SaveChanges();
-        log.LogInformation("清理已废弃的 Google Cloud 设置：{Keys}", string.Join("、", obsolete.Select(s => s.Key)));
+        log.LogInformation("清理已废弃的翻译设置：{Keys}", string.Join("、", obsolete.Select(s => s.Key)));
     }
 }

@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
-using ManualStudio.Automation.Contracts.Common;
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Json;
 using Microsoft.Data.Sqlite;
@@ -12,7 +11,9 @@ namespace ManualStudio.Data;
 
 /// <summary>Describes a backup; written as <c>backup.json</c>.</summary>
 public sealed record BackupInfo(int Format, string AppVersion, DateTime CreatedAt, string? LastMigration,
-    int Machines, int Manuals, int Modules, int Pictures, bool HasPictures, int WorkflowFiles = 0);
+    int Machines, int Manuals, int Modules, int Pictures, bool HasPictures,
+    // Backups made while the retired automation workflow existed may carry workflow files; restore skips them.
+    int WorkflowFiles = 0);
 
 public sealed record BackupManifestFile(string Path, long Length, string Sha256, string Category);
 public sealed record BackupManifest(int SchemaVersion, List<BackupManifestFile> Files);
@@ -139,18 +140,6 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
                 if (File.Exists(paths.DatabasePath + suffix))
                     File.Delete(paths.DatabasePath + suffix);
 
-            // The legacy format has no workflow payload: preserve the old directory as a safety copy and start explicitly empty.
-            try
-            {
-                if (Directory.Exists(paths.WorkflowDir))
-                    Directory.Move(paths.WorkflowDir, Path.Combine(paths.Root, $"manualstudio.before-restore-workflow-{stamp}"));
-                paths.EnsureCreated();
-            }
-            catch (Exception ex)
-            {
-                Log.LogWarning(ex, "旧版备份恢复后整理工作流目录失败");
-            }
-            PauseWorkflowTasksAfterRestore();
             Log.LogInformation("已从 {File} 恢复（{Date} 的备份，ManualStudio {Version}），补回图片 {Pictures} 张",
                 Path.GetFileName(zipPath), info.CreatedAt, info.AppVersion, assetSwaps.Count);
             return info;
@@ -269,12 +258,7 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
         {
             Copy(paths.DatabasePath, temp);
             var pictures = includePictures && Directory.Exists(paths.AssetsDir) ? Directory.GetFiles(paths.AssetsDir) : [];
-            var workflowFiles = includePictures && Directory.Exists(paths.WorkflowDir)
-                ? Directory.GetFiles(paths.WorkflowDir, "*", SearchOption.AllDirectories)
-                    .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}framework-checkpoints{Path.DirectorySeparatorChar}"))
-                    .ToList()
-                : [];
-            var info = Describe(temp, pictures.Length, includePictures, workflowFiles.Count);
+            var info = Describe(temp, pictures.Length, includePictures);
             // Build the zip beside the target and swap it in, so a failure mid-way cannot destroy the previous backup.
             var building = zipPath + ".building";
             if (File.Exists(building))
@@ -293,14 +277,7 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
                     var entryName = "assets/" + Path.GetFileName(picture);
                     zip.CreateEntryFromFile(picture, entryName, CompressionLevel.NoCompression);
                     manifest.Files.Add(new BackupManifestFile(entryName, new FileInfo(picture).Length,
-                        ByteHash.Sha256File(picture), "asset"));
-                }
-                foreach (var file in workflowFiles)
-                {
-                    var relative = Path.GetRelativePath(paths.Root, file).Replace('\\', '/');
-                    zip.CreateEntryFromFile(file, relative, CompressionLevel.Optimal);
-                    manifest.Files.Add(new BackupManifestFile(relative, new FileInfo(file).Length,
-                        ByteHash.Sha256File(file), "workflow"));
+                        Sha256File(picture), "asset"));
                 }
                 using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open(), new UTF8Encoding(false)))
                     writer.Write(ManualJson.Serialize(manifest, indented: true));
@@ -329,7 +306,13 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
     }
 
     /// <summary>Counts read straight from the copy, so an old schema (before migrations) works too.</summary>
-    private BackupInfo Describe(string database, int pictures, bool hasPictures, int workflowFiles = 0)
+    internal static string Sha256File(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+    }
+
+    private BackupInfo Describe(string database, int pictures, bool hasPictures)
     {
         using var connection = new SqliteConnection($"Data Source={database};Pooling=False");
         connection.Open();
@@ -356,6 +339,6 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
         catch (SqliteException)
         {
         }
-        return new BackupInfo(Format, appVersion, DateTime.Now, last, Count("Machines"), Count("Manuals"), Count("Modules"), pictures, hasPictures, workflowFiles);
+        return new BackupInfo(Format, appVersion, DateTime.Now, last, Count("Machines"), Count("Manuals"), Count("Modules"), pictures, hasPictures);
     }
 }

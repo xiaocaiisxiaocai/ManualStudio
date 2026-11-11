@@ -14,13 +14,6 @@ public sealed class AppPaths(string root)
     /// <summary>Automatic daily database backups.</summary>
     public string BackupsDir => Path.Combine(Root, "backups");
 
-    /// <summary>Durable automation sources, staging, review artifacts and publication recovery material.</summary>
-    public string WorkflowDir => Path.Combine(Root, "workflow");
-    public string SourcesDir => Path.Combine(WorkflowDir, "sources");
-    public string StagingDir => Path.Combine(WorkflowDir, "staging");
-    public string PublicationsDir => Path.Combine(WorkflowDir, "publications");
-    public string BlobsDir => Path.Combine(WorkflowDir, "blobs");
-
     /// <summary>Full AI requests and replies, one file per request, kept for <see cref="Diagnostics.AiTranscriptRecorder.RetainedDays"/> days.</summary>
     public string AiLogsDir => Path.Combine(LogsDir, "ai");
 
@@ -38,9 +31,5 @@ public sealed class AppPaths(string root)
         Directory.CreateDirectory(AssetsDir);
         Directory.CreateDirectory(ExportsDir);
         Directory.CreateDirectory(LogsDir);
-        Directory.CreateDirectory(SourcesDir);
-        Directory.CreateDirectory(StagingDir);
-        Directory.CreateDirectory(PublicationsDir);
-        Directory.CreateDirectory(BlobsDir);
     }
 }

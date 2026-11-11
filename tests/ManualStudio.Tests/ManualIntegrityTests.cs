@@ -48,45 +48,38 @@ public sealed class ManualIntegrityTests : IDisposable
         return manual;
     }
 
-    [Theory]
-    [InlineData("en", "Start")]
-    [InlineData("th", "เริ่มต้น")]
-    [InlineData("vi", "Khởi động")]
-    public void Released_screen_labels_survive_database_snapshot_and_word_reexport(string language, string label)
+    [Fact]
+    public void Released_manual_survives_database_snapshot_and_word_reexport()
     {
         var module = _library.Create(new Module
         {
             Key = "screen", Title = "Screen", Type = ModuleType.Screen,
-            Blocks = [new ScreenBlock { Elements = [new ScreenElement { Label = "啟動", Description = "說明" }] }],
+            Blocks = [new ScreenBlock { Elements = [new ScreenElement { Label = "啟動", Description = "按此鍵啟動設備。" }] }],
         }, null);
         var manual = NewManual(module);
-        var rendered = new ManualRenderer(new MemorySource(module)).Render(manual, new MachineLineage([_machine]),
-            new RenderOptions { Translations = new Lookup(language, text => new TranslationHit(text == "啟動" ? label : "Description", true, 0)) }).Manual;
-        _manuals.CreateSnapshot(manual, rendered, "正式版 " + language);
+        var rendered = new ManualRenderer(new MemorySource(module)).Render(manual, new MachineLineage([_machine])).Manual;
+        _manuals.CreateSnapshot(manual, rendered, "正式版 zh-TW");
         var restored = ManualService.ReadSnapshot(Assert.Single(_manuals.Releases(manual.Id)));
         var screen = Assert.IsType<ScreenBlock>(Assert.Single(restored.Sections).Blocks.Single());
-        Assert.Equal(label, Assert.Single(screen.Elements).TranslatedLabel);
-        // Snapshot metadata must not turn a translated label into reusable source content.
-        Assert.DoesNotContain("translatedLabel", ManualJson.Serialize(rendered.Sections[0].Blocks));
-        Assert.Null(((ScreenBlock)_library.Get(module.Id)!.Blocks[0]).Elements[0].TranslatedLabel);
+        Assert.Equal("按此鍵啟動設備。", Assert.Single(screen.Elements).Description);
 
-        var path = Path.Combine(_root, language + ".docx");
+        var path = Path.Combine(_root, "release.docx");
         DocxExporter.Export(restored, path, new ExportOptions());
         using var document = WordprocessingDocument.Open(path, false);
-        Assert.Contains(label, document.MainDocumentPart!.Document!.Body!.InnerText);
+        Assert.Contains("按此鍵啟動設備。", document.MainDocumentPart!.Document!.Body!.InnerText);
     }
 
+    /// <summary>Snapshots written while translation existed carry <c>screenLabels</c>; they still read, the field is ignored.</summary>
     [Fact]
-    public void Legacy_snapshot_remains_readable_without_fabricating_missing_translation()
+    public void Snapshots_from_the_translation_era_remain_readable()
     {
-        var released = new RenderedManual
-        {
-            Title = "Old manual", Language = "th",
-            Sections = [new RenderedSection { Blocks = [new ScreenBlock { Elements = [new ScreenElement { Label = "啟動" }] }] }],
-        };
-        var restored = ManualService.ReadSnapshot(new ManualSnapshot { Content = ManualJson.Serialize(released) });
+        const string json = """
+            {"language":"th","title":"Old manual","sections":[{"blocks":[{"type":"screen","elements":[{"label":"啟動"}]}]}],
+             "snapshotFormat":2,"screenLabels":[{"nodeId":1,"blockId":"00000000-0000-0000-0000-000000000000","elementId":"00000000-0000-0000-0000-000000000000","text":"เริ่มต้น"}]}
+            """;
+        var restored = ManualService.ReadSnapshot(new ManualSnapshot { Content = json });
         Assert.Equal("Old manual", restored.Title);
-        Assert.Null(((ScreenBlock)restored.Sections[0].Blocks[0]).Elements[0].TranslatedLabel);
+        Assert.Equal("啟動", Assert.IsType<ScreenBlock>(restored.Sections[0].Blocks[0]).Elements[0].Label);
     }
 
     [Fact]
@@ -150,36 +143,6 @@ public sealed class ManualIntegrityTests : IDisposable
         Assert.Equal(3, result.Issues.Count(issue => issue.Code == "content.pending"));
         Assert.All(result.Issues.Where(issue => issue.Code is "variable.missing" or "content.pending"),
             issue => Assert.True(ReleaseRules.Blocks(issue)));
-    }
-
-    [Fact]
-    public void Manual_title_translation_is_reported_even_when_there_are_no_sections()
-    {
-        var manual = new Manual { Title = "手冊名稱", ManualNo = "X" };
-        var result = new ManualRenderer(new MemorySource()).Render(manual, new MachineLineage([_machine]),
-            new RenderOptions { Translations = new Lookup("en", _ => null) });
-        Assert.Contains(result.Issues, issue => issue.Code == "translation.missing" && issue.NodeId is null && ReleaseRules.Blocks(issue));
-    }
-
-    [Fact]
-    public void Unreviewed_variable_and_title_translations_require_release_confirmation()
-    {
-        var manual = new Manual { Title = "手冊名稱", ManualNo = "X" };
-        var result = new ManualRenderer(new MemorySource()).Render(manual, new MachineLineage([_machine]), new RenderOptions
-        {
-            GlobalVariables = new Dictionary<string, string> { ["公司名稱"] = "公司" },
-            Translations = new Lookup("en", _ => new TranslationHit("Draft", false, 1)),
-        });
-        Assert.Contains(result.Issues, issue => issue.Code == "translation.draft" && issue.Message.Contains("機型與公司變數"));
-        Assert.Contains(result.Issues, issue => issue.Code == "translation.draft" && issue.Message.Contains("手冊名稱"));
-        Assert.All(result.Issues.Where(issue => issue.Code is "translation.draft" or "translation.term"),
-            issue => Assert.True(ReleaseRules.NeedsConfirmation(issue)));
-    }
-
-    private sealed class Lookup(string language, Func<string, TranslationHit?> find) : ITranslationLookup
-    {
-        public string Language => language;
-        public TranslationHit? Find(string source, SegmentKind kind) => find(source);
     }
 
     private sealed class MemorySource(params Module[] modules) : IModuleSource

@@ -97,7 +97,7 @@ public sealed class SixChapterWorkflowTests
             var manual = service.Create(machine.Id, "CSU-713B 操作说明书", "CSU-713B-001").Manual;
             Assert.Equal(6, manual.Roots.Count());
             var second = service.Create(machine.Id, "复用验收", "002").Manual;
-            Assert.Contains(second.Nodes, n => n.ModuleId == action.Id && n.PinnedVersion == action.Version);
+            Assert.Contains(second.Nodes, n => n.ModuleId == action.Id && n.PinnedVersion is null);
 
             var importer = new ManualChapterImportService(factory);
             var rootsBeforeRename = manual.Roots.ToList();

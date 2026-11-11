@@ -4,7 +4,6 @@ using ManualStudio.Data;
 using ManualStudio.Data.Diagnostics;
 using ManualStudio.Data.Seed;
 using ManualStudio.Data.Services;
-using ManualStudio.Data.Translation;
 using ManualStudio.Ocr;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -30,12 +29,7 @@ public sealed class AppServices
         ChapterImports = new ManualChapterImportService(factory);
         Import = new ImportService(factory, Assets, Library);
         Terms = new TermService(factory);
-        Translation = new TranslationService(factory, Settings);
         Ai = new AiService(factory, Settings, Manuals, chatClients, paths.AiLogsDir);
-        // 整份翻译作业：一次提交一个作业、单一输出；合规检查未配置模型时明确记 Unavailable。
-        TranslationJobs = new TranslationJobService(factory, Manuals, Translation,
-            new ServiceTranslationRunner(Translation), new AiTranslationSafetyChecker(Ai));
-        // 已发布的知识版本是释义查询的唯一权威，兼容表只在没有活动版本时使用（见 LabelService.Matcher）。
         Labels = new LabelService(factory);
         Hmi = new HmiService(factory, Settings, Manuals, Labels, Assets);
         SeedDirectory = SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory);
@@ -78,8 +72,6 @@ public sealed class AppServices
     public LabelService Labels { get; }
     public ImportService Import { get; }
     public TermService Terms { get; }
-    public TranslationService Translation { get; }
-    public TranslationJobService TranslationJobs { get; }
     public AiService Ai { get; }
     public HmiService Hmi { get; }
     public DiagnosticsService Diagnostics { get; }

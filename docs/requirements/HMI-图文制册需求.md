@@ -1,8 +1,10 @@
 # HMI 图文制册需求规格
 
+> **2026-11-10 起为历史文档**：R3 整份翻译与合规检查、翻译作业、自动制册（M6）及其实施报告已随功能删除。当前只制作繁体中文手册，范围以根目录 README 为准。
+
 - 状态：已确认（2026-11-03）；M0–M4 与 M2b 已完成，AI 合规已完成真实端点联调。遗留：Word 缩略图列版式需在 Word 中人工过目；EXIF 去除为开放项。
 - 适用产品：ManualStudio 桌面端（Avalonia / .NET 10，Windows x64）
-- 关联文档：`docs/implementation/IMPLEMENTATION-REPORT.md`、`docs/implementation/FINAL-REPORT.md`
+- 关联文档：（实施报告已删除，见 Git 历史）
 - 本文替代口头需求；后续变更直接修改本文件，不另建版本副本。
 
 ---

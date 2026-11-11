@@ -58,7 +58,18 @@ public sealed class PreviewWorkbenchTests
                 window.CaptureRenderedFrame()!.Save(Path.Combine(output, "preview-dark.png"), new PngBitmapEncoderOptions());
                 Application.Current.RequestedThemeVariant = priorTheme;
                 Dispatcher.UIThread.RunJobs();
-                var section = workbench.ManualPreview.First(s => s.Section.Blocks.OfType<ParagraphBlock>().Any());
+                // Shared content opens in the module library and returns to the manual when the edit is cancelled.
+                var sharedSection = workbench.ManualPreview.First(s => s.IsShared && s.Section.Blocks.OfType<ParagraphBlock>().Any());
+                await sharedSection.AdjustCommand.ExecuteAsync(null);
+                Assert.IsType<MaintenanceViewModel>(main.CurrentPage);
+                Assert.True(main.Library.CanReturn);
+                await main.Library.CancelContentCommand.ExecuteAsync(null);
+                Assert.Same(workbench, main.CurrentPage);
+                // This manual's own text is adjusted in place.
+                await workbench.ManualPreview.First(s => s.IsEmptyChapter).WriteCommand.ExecuteAsync(null);
+                Assert.IsType<ModuleEditorViewModel>(workbench.Editor).Blocks.OfType<ParagraphBlockViewModel>().First().Text = "本册自己的段落。";
+                await workbench.ManualPreview.Single(s => s.IsAdjusting).SaveCommand.ExecuteAsync(null);
+                var section = workbench.ManualPreview.First(s => !s.IsShared && s.Section.Blocks.OfType<ParagraphBlock>().Any());
                 var sourceText = section.Section.Blocks.OfType<ParagraphBlock>().First().Text;
                 var originalId = section.Section.NodeId;
                 await section.AdjustCommand.ExecuteAsync(null);

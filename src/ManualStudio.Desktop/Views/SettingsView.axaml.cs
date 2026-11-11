@@ -19,7 +19,7 @@ public partial class SettingsView : UserControl
 
     /// <summary>
     /// Wide windows show the cards two per row, narrow ones one per row. Only existing controls move, so typed input survives
-    /// a resize. The everyday cards and the collapsed translation/AI section are arranged the same way.
+    /// a resize.
     /// </summary>
     private void ArrangeCards(bool twoColumns)
     {
@@ -28,7 +28,6 @@ public partial class SettingsView : UserControl
 
         _isTwoColumn = twoColumns;
         Arrange(SettingsSections, [BasicInfoCard, CompanyInfoCard, BackupCard, DiagnosticsCard], twoColumns);
-        Arrange(AdvancedSections, [GoogleCard, AiCard], twoColumns);
     }
 
     private static void Arrange(Grid grid, Control[] cards, bool twoColumns)

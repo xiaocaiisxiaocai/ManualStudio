@@ -54,6 +54,7 @@
 
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                                             VerticalAlignment="Top">
+                                    <Button Content="← 返回手册" Command="{Binding ReturnToManualCommand}" IsVisible="{Binding CanReturn}" />
                                     <ContentControl IsVisible="{Binding IsPreviewing}">
                                         <Button Content="修改内容" Command="{Binding EditContentCommand}" Classes="accent"
                                                 IsVisible="{Binding CanEditContent}" />

@@ -344,15 +344,6 @@ public sealed class ImportTests : IDisposable
         _labels.AddAlias(entry.Id, "空載收Tray產量", "tester");
         Assert.Equal(LabelSourceOf("空載收Tray產量"), Language.LabelSource.Library);
 
-        // A compatibility row projected from a knowledge release is read-only through the legacy label page.
-        var projected = _labels.Save(new LabelEntry
-        {
-            Label = "知識投影測試", Description = "由知識發布維護", Notes = "知识发布投影 ctx:generic",
-        }, "tester");
-        projected.Description = "人工改寫";
-        Assert.True(LabelService.IsProjected(projected));
-        Assert.Throws<InvalidOperationException>(() => _labels.Save(projected, "tester"));
-
         // Databases created before the label library existed receive it on the next start.
         using (var db = _factory.Create())
         {

@@ -1,30 +1,24 @@
 using ManualStudio.Data;
 using ManualStudio.Data.Services;
-using ManualStudio.Translation;
 using Microsoft.Data.Sqlite;
 
 namespace ManualStudio.Tests;
 
-/// <summary>
-/// Translation settings after the Cloud engine was removed: one web channel, an optional endpoint override, and the
-/// route fallback. Also covers the atomic save used by the settings page.
-/// </summary>
-public sealed class TranslationSettingsTests : IDisposable
+/// <summary>The atomic save used by the settings page, and the startup cleanup of settings of removed features.</summary>
+public sealed class SettingsTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("ms-settings-").FullName;
     private readonly AppPaths _paths;
     private readonly DataContextFactory _factory;
     private readonly AssetStore _assets;
     private readonly SettingsService _settings;
-    private readonly TranslationService _translation;
 
-    public TranslationSettingsTests()
+    public SettingsTests()
     {
         _paths = new AppPaths(_root);
         _factory = new DataContextFactory(_paths);
         _assets = new AssetStore(_paths);
         _settings = new SettingsService(_factory);
-        _translation = new TranslationService(_factory, _settings);
         DataBootstrap.Initialize(_paths, _factory, _assets, null);
     }
 
@@ -32,44 +26,6 @@ public sealed class TranslationSettingsTests : IDisposable
     {
         SqliteConnection.ClearAllPools();
         Directory.Delete(_root, recursive: true);
-    }
-
-    [Fact]
-    public void An_empty_proxy_is_valid_and_the_endpoint_defaults_to_the_official_one()
-    {
-        Assert.Null(_translation.ProviderProblem());
-        Assert.Equal(GoogleWebOptions.DefaultEndpoint, _translation.WebOptions().Endpoint);
-    }
-
-    [Fact]
-    public void A_bad_proxy_and_a_bad_endpoint_are_reported_separately()
-    {
-        _settings.Set(TranslationSettingKeys.Proxy, "socks5://127.0.0.1:1080");
-        Assert.Contains("HTTP 代理", _translation.ProviderProblem());
-
-        _settings.Set(TranslationSettingKeys.Proxy, "http://127.0.0.1:7890");
-        Assert.Null(_translation.ProviderProblem());
-
-        _settings.Set(TranslationSettingKeys.Endpoint, "translate.googleapis.com/translate_a/single");
-        Assert.Contains("接口地址", _translation.ProviderProblem());
-    }
-
-    [Fact]
-    public void An_endpoint_override_reaches_the_provider_options()
-    {
-        _settings.Set(TranslationSettingKeys.Endpoint, " https://mirror.example.com/translate_a/single ");
-
-        Assert.Equal("https://mirror.example.com/translate_a/single", _translation.WebOptions().Endpoint);
-        Assert.Null(_translation.ProviderProblem());
-    }
-
-    [Fact]
-    public void The_route_falls_back_to_direct_and_round_trips()
-    {
-        Assert.Equal(TranslationRoute.Direct, _translation.Route());
-
-        _settings.Set(TranslationSettingKeys.Route, nameof(TranslationRoute.EnglishPivot));
-        Assert.Equal(TranslationRoute.EnglishPivot, _translation.Route());
     }
 
     [Fact]
@@ -90,18 +46,20 @@ public sealed class TranslationSettingsTests : IDisposable
     }
 
     [Fact]
-    public void Obsolete_google_rows_are_removed_on_startup_while_the_proxy_stays()
+    public void Settings_of_the_removed_translation_feature_are_deleted_on_startup()
     {
         _settings.Set("google.credentials", @"C:\Users\someone\service-account.json");
-        _settings.Set("google.engine", "Cloud");
-        _settings.Set("google.project", "manualstudio-terms");
-        _settings.Set(TranslationSettingKeys.Proxy, "http://127.0.0.1:7890");
+        _settings.Set("google.proxy", "http://127.0.0.1:7890");
+        _settings.Set("translation.endpoint", "https://mirror.example.com/translate_a/single");
+        _settings.Set("translation.route", "EnglishPivot");
+        _settings.Set(SettingKeys.Author, "作者");
 
         DataBootstrap.Initialize(_paths, _factory, _assets, null);
 
         Assert.Null(_settings.Get("google.credentials"));
-        Assert.Null(_settings.Get("google.engine"));
-        Assert.Null(_settings.Get("google.project"));
-        Assert.Equal("http://127.0.0.1:7890", _settings.Get(TranslationSettingKeys.Proxy));
+        Assert.Null(_settings.Get("google.proxy"));
+        Assert.Null(_settings.Get("translation.endpoint"));
+        Assert.Null(_settings.Get("translation.route"));
+        Assert.Equal("作者", _settings.Get(SettingKeys.Author));
     }
 }

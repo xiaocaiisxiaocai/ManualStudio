@@ -23,20 +23,24 @@ public class MachineDocument
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
 
-/// <summary>Manual languages. Content is written in <see cref="Source"/> and translated into <see cref="Targets"/>.</summary>
+/// <summary>Manuals are written and exported in Traditional Chinese only; translation was removed on 2026-11-10.</summary>
 public static class ManualLanguages
 {
     public const string Source = "zh-TW";
+}
+
+/// <summary>Languages the term base still stores names and explanations for (data kept from the translation era).</summary>
+public static class TermLanguages
+{
     public const string English = "en";
     public const string Thai = "th";
     public const string Vietnamese = "vi";
 
     public static IReadOnlyList<string> Targets { get; } = [English, Thai, Vietnamese];
-    public static IReadOnlyList<string> All { get; } = [Source, English, Thai, Vietnamese];
 
     public static string NameOf(string code) => code switch
     {
-        Source => "台灣繁體",
+        ManualLanguages.Source => "台灣繁體",
         English => "English",
         Thai => "ภาษาไทย",
         Vietnamese => "Tiếng Việt",
@@ -81,62 +85,3 @@ public class Term
         : null;
 }
 
-public enum TranslationStatus
-{
-    /// <summary>Machine translation or unreviewed edit.</summary>
-    Draft,
-
-    /// <summary>Checked by a person who reads the language.</summary>
-    Reviewed,
-}
-
-/// <summary>
-/// Translation memory: one translation of one source text into one language. Keyed by the exact source text, so a changed
-/// source automatically needs a new translation, and identical sentences across manuals are translated once.
-/// </summary>
-public class TranslationEntry
-{
-    public int Id { get; set; }
-    public string SourceHash { get; set; } = "";
-    public string Source { get; set; } = "";
-    public string Language { get; set; } = "";
-    public string Text { get; set; } = "";
-    public TranslationStatus Status { get; set; }
-
-    /// <summary>Where the text came from: "Google", "Google（經英文）", "人工", "Excel 審核".</summary>
-    public string? Origin { get; set; }
-
-    public DateTime UpdatedAt { get; set; } = DateTime.Now;
-    public string? UpdatedBy { get; set; }
-
-    public static string HashOf(string source) =>
-        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)))[..32];
-}
-
-/// <summary>A translation looked up while rendering a manual in another language.</summary>
-public sealed record TranslationHit(string Text, bool Reviewed, int TermMismatches);
-
-public enum SegmentKind
-{
-    Title,
-    Text,
-
-    /// <summary>Screen text; never replaced in the manual, its translation is shown as the "translated name" column.</summary>
-    ScreenLabel,
-
-    /// <summary>Value of a machine or company variable, e.g. 機型名稱.</summary>
-    Variable,
-}
-
-/// <summary>Source text → translation in the language being rendered.</summary>
-public interface ITranslationLookup
-{
-    string Language { get; }
-    TranslationHit? Find(string source, SegmentKind kind);
-}
-
-/// <summary>Optionally implemented by lookups that want to know where each text comes from (e.g. to list segments).</summary>
-public interface ITranslationContext
-{
-    void Enter(string location, int? nodeId);
-}

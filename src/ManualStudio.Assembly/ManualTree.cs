@@ -5,10 +5,6 @@ namespace ManualStudio.Assembly;
 /// <summary>Structural edits on a manual's node tree. Keeps <see cref="Manual.Nodes"/> and the parent/child links in sync.</summary>
 public static class ManualTree
 {
-    /// <summary>Library modules are pinned so a library change never silently alters a manual; machine modules follow edits.</summary>
-    public static int? DefaultPin(Module module) =>
-        module.Scope == ModuleScope.Machine ? null : module.Version;
-
     public static IReadOnlyList<ManualNode> Siblings(Manual manual, ManualNode? parent) =>
         (parent is null ? manual.Roots : parent.OrderedChildren).ToList();
 
@@ -21,7 +17,6 @@ public static class ManualTree
             Kind = NodeKind.Module,
             ModuleId = module.Id,
             Mode = NodeMode.Reference,
-            PinnedVersion = DefaultPin(module),
             Numbered = numbered,
         });
 

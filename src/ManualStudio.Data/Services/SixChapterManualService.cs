@@ -223,8 +223,7 @@ public sealed class SixChapterManualService(DataContextFactory factory)
                 warnings.Add($"模块「{module.Title}」的适用条件不符合当前机型，已从第 {(int)section} 章略过。");
                 continue;
             }
-            var node = ManualTree.AddModule(manual, chapter, module);
-            node.PinnedVersion = module.Version;
+            ManualTree.AddModule(manual, chapter, module);
         }
     }
 

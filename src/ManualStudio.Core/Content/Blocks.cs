@@ -194,10 +194,6 @@ public sealed class ScreenElement
     /// <summary>Content-addressed crop of this element taken from the screenshot, when an illustration could be produced.</summary>
     public string? ImageAsset { get; set; }
 
-    /// <summary>Set only on rendered copies for other languages: the label's translation, shown next to the screen text.</summary>
-    [JsonIgnore]
-    public string? TranslatedLabel { get; set; }
-
     public ScreenElement Clone() => new()
     {
         Id = Id,

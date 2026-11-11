@@ -279,38 +279,6 @@ public class AiAssistantTests
     }
 
     [Fact]
-    public async Task Translation_safety_check_sends_both_source_and_translated_text()
-    {
-        var client = new FakeChatClient("""{"findings":[]}""");
-
-        await new ManualAssistant(client, Options).CheckTranslationSafetyAsync("en", [("原句 A", "Target A")]);
-
-        var prompt = client.Prompt(0);
-        Assert.Contains("原句 A", prompt);
-        Assert.Contains("Target A", prompt);
-    }
-
-    [Fact]
-    public async Task Translation_check_batches_pairs_and_ignores_out_of_range_indexes()
-    {
-        var pairs = Enumerable.Range(0, 45).Select(i => ($"原文{i}", $"text {i}")).ToList();
-        var client = new FakeChatClient((_, call) => call == 1
-            ? """{"findings":[{"index":3,"problem":"漏譯","suggestion":"t"},{"index":44,"problem":"不在本批","suggestion":""}]}"""
-            : """{"findings":[{"index":44,"problem":"數值錯誤","suggestion":"u"}]}""");
-        Term[] terms = [new() { Source = "伺服", Translations = { ["th"] = "เซอร์โว" } }, new() { Source = "原點" }];
-
-        var findings = await new ManualAssistant(client, Options).CheckTranslationsAsync("th", pairs, terms);
-
-        Assert.Equal([3, 44], findings.Select(f => f.Index));
-        Assert.Equal(2, client.Requests.Count);
-        Assert.Contains("伺服 → เซอร์โว", client.Prompt(0));
-        Assert.DoesNotContain("原點 →", client.Prompt(0));
-        Assert.Contains("ภาษาไทย", client.Prompt(0));
-        Assert.Contains("[39] 原文：原文39", client.Prompt(0));
-        Assert.DoesNotContain("[40]", client.Prompt(0));
-    }
-
-    [Fact]
     public async Task Long_documents_are_rejected_instead_of_silently_truncated()
     {
         var client = new FakeChatClient("""{"blocks":[{"type":"paragraph","text":"x"}]}""");
@@ -617,68 +585,31 @@ public sealed class AiServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Task_sources_title_and_instruction_reach_the_prompt_and_sections_differ()
+    public async Task Machine_documents_title_and_instruction_reach_the_prompt_and_sections_differ()
     {
         var service = Service();
         service.SaveOptions(new AiOptions { Endpoint = "http://localhost:11434/v1", Model = "qwen" });
-        // The machine page holds old material; the task carries its own newer spec, which must win.
-        service.AddDocument(_manual.MachineId, "舊規格書.docx", "機型頁舊內容 OLDSPEC-111");
+        service.AddDocument(_manual.MachineId, "規格書.docx", "機型規格 SPEC-111");
         _client = new FakeChatClient("""{"blocks":[{"type":"paragraph","text":"內容"}],"sources":[],"missing":[]}""");
 
-        var taskSources = new List<SourceDocument> { new("任務規格.txt", "Spec", "任務專屬資料 NEWTASK-222") };
         var draft = await service.DraftSectionAsync(_manual.MachineId, ModuleType.Text, [], moduleKey: "flow.motion",
-            taskSources: taskSources, sectionTitle: "維護保養", instruction: "只寫保養週期 CHECK-INSTR-333");
+            sectionTitle: "維護保養", instruction: "只寫保養週期 CHECK-INSTR-333");
         Assert.NotEmpty(draft.Blocks);
 
         var prompt = _client.Prompt();
-        Assert.Contains("NEWTASK-222", prompt);       // the task's own material enters the prompt
-        Assert.Contains("任務規格.txt", prompt);
-        Assert.DoesNotContain("OLDSPEC-111", prompt); // machine page material is not mixed in
+        Assert.Contains("SPEC-111", prompt);           // the machine's reference document enters the prompt
+        Assert.Contains("規格書.docx", prompt);
         Assert.Contains("維護保養", prompt);           // the section title is the drafting target
         Assert.Contains("CHECK-INSTR-333", prompt);   // the rewrite instruction
 
         // A different section drafts with a different prompt and without the other instruction.
         _client = new FakeChatClient("""{"blocks":[{"type":"paragraph","text":"內容"}],"sources":[],"missing":[]}""");
         await service.DraftSectionAsync(_manual.MachineId, ModuleType.Text, [], moduleKey: "flow.motion",
-            taskSources: taskSources, sectionTitle: "故障排除", instruction: null);
+            sectionTitle: "故障排除", instruction: null);
         var otherPrompt = _client.Prompt();
         Assert.Contains("故障排除", otherPrompt);
         Assert.DoesNotContain("維護保養", otherPrompt);
         Assert.DoesNotContain("CHECK-INSTR-333", otherPrompt);
-    }
-
-    [Fact]
-    public async Task Pending_answer_suggestions_use_task_sources_and_are_parsed()
-    {
-        var service = Service();
-        service.SaveOptions(new AiOptions { Endpoint = "http://localhost:11434/v1", Model = "qwen" });
-        service.AddDocument(_manual.MachineId, "舊規格書.docx", "機型頁舊內容 OLDSPEC-111");
-        _client = new FakeChatClient(
-            """{"answers":[{"pending":"下降【待確認】","answer":"下降速度 300mm/s","basis":"規格書第2節"}]}""");
-
-        var suggestions = await service.SuggestPendingAnswersAsync(_manual.MachineId, "flow.motion",
-            ["下降【待確認】"], [new SourceDocument("任務規格.txt", "Spec", "任務資料 NEWTASK-999")]);
-
-        var suggestion = Assert.Single(suggestions);
-        Assert.Equal("下降【待確認】", suggestion.Pending);
-        Assert.Equal("下降速度 300mm/s", suggestion.Answer);
-        Assert.Equal("規格書第2節", suggestion.Basis);
-        var prompt = _client.Prompt();
-        Assert.Contains("NEWTASK-999", prompt);      // the task's own evidence reaches the suggestion prompt
-        Assert.DoesNotContain("OLDSPEC-111", prompt); // machine page material does not mix in
-        Assert.Contains("下降【待確認】", prompt);
-    }
-
-    [Fact]
-    public async Task Safety_modules_never_get_pending_suggestions()
-    {
-        var service = Service();
-        service.SaveOptions(new AiOptions { Endpoint = "http://localhost:11434/v1", Model = "qwen" });
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.SuggestPendingAnswersAsync(_manual.MachineId, "safety.basic", ["上升【待確認】"]));
-
-        Assert.Empty(_client.Requests);
     }
 
     [Fact]
