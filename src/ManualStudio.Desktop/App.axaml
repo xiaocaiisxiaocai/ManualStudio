@@ -12,6 +12,10 @@
     <!-- 自定义表面跟随主题：写死浅色会让 Semi 的暗色文字落在白卡上不可读（2026-11-03 暗色截图发现） -->
     <Application.Resources>
         <ResourceDictionary>
+            <!-- AvaloniaEdit's Fluent theme expects these Fluent resources, which Semi does not define. -->
+            <x:Double x:Key="ControlContentThemeFontSize">14</x:Double>
+            <FontFamily x:Key="ContentControlThemeFontFamily">Microsoft JhengHei UI, Microsoft YaHei UI, Segoe UI</FontFamily>
+            <Thickness x:Key="ToolTipBorderThemeThickness">1</Thickness>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="PageCanvas">#F5F6F8</SolidColorBrush>
@@ -49,6 +53,7 @@
     <Application.Styles>
         <semi:SemiTheme Locale="zh-CN" />
         <semi:DataGridSemiTheme />
+        <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
 
         <Style Selector="TextBlock.h1">
             <Setter Property="FontSize" Value="20" />

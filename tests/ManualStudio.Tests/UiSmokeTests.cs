@@ -299,7 +299,8 @@ public sealed class UiSmokeTests : IDisposable
             Assert.True(motionEditor.CanDraftWithAi);
             await motionEditor.DraftWithAiCommand.ExecuteAsync(null);
             Assert.Equal(["AI 起草：動作說明"], dialogs.Drafts);
-            Assert.Equal("提示框", motionEditor.Blocks[0].Kind);
+            // The draft opens with its 【待確認】 notice, now part of the text box.
+            Assert.StartsWith("> ", Assert.IsType<TextRunBlockViewModel>(motionEditor.Blocks[0]).Markdown);
             Assert.True(motionEditor.IsDirty);
             Snap("05a-ai-draft");
             workbench.DiscardEditorCommand.Execute(null);

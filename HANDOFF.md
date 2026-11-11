@@ -8,6 +8,7 @@
 - 删除翻译后 `ManualLanguages` 只剩 `Source`。术语库与 Word 末尾的术语表随后也删除（迁移 `RemoveTermBase`）；旧模块库包里的 `terms.json` 导入时忽略。
 - 删除迁移 `RemoveTranslationAndAutomation` 只删表；用户真实库中这些表全是空的（2026-11-10 核对）。数据文件夹里旧的 `workflow/` 目录不再使用，未删除。
 - 用户反馈一段一个无边框小框看不出换行，要求所有地方用同一种傻瓜式编辑器：正文改为一节一个 Markdown 文字框（`TextRunBlockViewModel`/`MarkdownTextBox`），底层块与 Word 不变。带显示条件的文字块不并入文字框，否则会被隐藏规则一起藏掉或丢失条件。
+- 用户要求编辑时直接看到粗体等效果、看不到 Markdown 符号：用 AvaloniaEdit 的元素生成器隐藏符号、着色器画效果。其 Fluent 主题引用 Semi 没有的资源，缺了会在打开编辑器时抛 `Static resource ... not found`，已在 App.axaml 补上。无头截图里中文字边缘的蓝色是缩放后的子像素反锯齿，不是着色错误。中文输入法在真实窗口中尚需人工确认。
 - `dotnet run x.cs` 单文件脚本默认开启 NativeAOT，引用 EF Core 时报 "Model building is not supported when publishing with NativeAOT"；脚本开头加 `#:property PublishAot=false`。
 - 测试用 `AutoDialogs.AskAsync` 在初始文字为空时回答 "test"；需要空标题时设 `dialogs.NextText = ""`。
 - AI 校对实测（deepseek-flash，CSB-503 docx 导入到真实数据副本）：75 秒 19 项，找出「帶帽→戴帽」「原定→原點」「緊釘→緊定」「能特點」缺字、步骤引用(a)失效、两个「清除」按键同名等；机型/电压不符类意见是因为测试借用了示范机型 CSZR-103C 的资料。
