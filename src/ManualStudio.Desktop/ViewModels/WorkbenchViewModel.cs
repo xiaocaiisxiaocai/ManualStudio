@@ -243,6 +243,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             var errors = render.Issues.Count(i => i.Severity == IssueSeverity.Error);
             var warnings = render.Issues.Count(i => i.Severity == IssueSeverity.Warning);
             IssueSummary = $"检查结果：{Issues.Count} 项，错误 {errors}，完整性警告 {warnings}";
+            HasSimplifiedText = render.Issues.Any(i => i.Code == "review.simplified");
 
             // Node ids change when the structure is saved, so AI findings are re-linked by section heading.
             var byHeading = render.Manual.AllSections().GroupBy(s => s.Heading).ToDictionary(g => g.Key, g => g.First().NodeId);
@@ -317,6 +318,27 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             for (var p = target.Parent; p is not null; p = p.Parent)
                 p.IsExpanded = true;
             SelectedNode = target;
+        }
+    }
+
+    /// <summary>Shown while the check results list Simplified characters.</summary>
+    [ObservableProperty] public partial bool HasSimplifiedText { get; set; }
+
+    [RelayCommand]
+    private async Task ConvertToTraditional()
+    {
+        if (!await _services.Dialogs.ConfirmAsync("全部转为繁体",
+                "把本手册的标题、章名和正文中的简体字转为繁体（人机画面文字和清单品名保持原样）。共用内容会一起转换，所有手册都显示繁体。继续？",
+                "转换"))
+            return;
+        if (!await EnsureEditorSavedAsync("转换前，要保存当前修改吗？"))
+            return;
+        var changed = 0;
+        if (await TryAsync(() => changed = _services.Manuals.ConvertToTraditional(_manual, _services.Author)))
+        {
+            ManualTitle = _manual.Title;
+            Rebuild(SelectedNode?.Node);
+            Status = changed == 0 ? "没有需要转换的内容。" : $"已转为繁体：{changed} 节内容。";
         }
     }
 

@@ -178,7 +178,8 @@ public static partial class StructureBuilder
             return text;
         }
 
-        string Literal(string text) => options.ConvertToTaiwan ? ChineseConverter.Shared.ToTraditional(text) : text;
+        // HMI labels and part lists are kept exactly as printed on the screen or in the ERP, even in Simplified.
+        static string Literal(string text) => text;
 
         var minimumElements = IsScreenContext(section, document) ? 1 : 3;
         var i = 0;

@@ -121,7 +121,10 @@
   </Grid>
   <Expander Grid.Row="2" Header="{Binding IssueSummary}" Margin="12,0,12,8" IsExpanded="{Binding IsIssuesExpanded, Mode=TwoWay}">
    <DockPanel MaxHeight="220">
-    <Button DockPanel.Dock="Top" Content="清除 AI 意见" Command="{Binding ClearAiFindingsCommand}" HorizontalAlignment="Right" Classes="small"/>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+     <Button Content="全部转为繁体" Command="{Binding ConvertToTraditionalCommand}" IsVisible="{Binding HasSimplifiedText}" Classes="small"/>
+     <Button Content="清除 AI 意见" Command="{Binding ClearAiFindingsCommand}" Classes="small"/>
+    </StackPanel>
     <ListBox ItemsSource="{Binding Issues}" SelectedItem="{Binding SelectedIssue}">
      <ListBox.ItemTemplate><DataTemplate x:DataType="vm:IssueViewModel">
       <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Color}"/>

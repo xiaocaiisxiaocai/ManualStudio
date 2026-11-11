@@ -145,6 +145,37 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         db.SaveChanges();
     }
 
+    /// <summary>
+    /// 全部转为繁体: converts the manual title, chapter titles and the text of every section the manual shows with OpenCC
+    /// (<see cref="LegacyTitleUpgrade.Convert"/>, which keeps <c>{變數}</c> and 「…」). Shared sections are converted too:
+    /// every manual is Traditional Chinese. HMI labels and parts lists stay exactly as printed. Returns the number of
+    /// sections that changed; each change is a new content version.
+    /// </summary>
+    public int ConvertToTraditional(Manual manual, string? author)
+    {
+        using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
+        var moduleIds = manual.Nodes.Where(n => n.ModuleId is not null).Select(n => n.ModuleId!.Value).Distinct().ToList();
+        var changed = 0;
+        foreach (var module in db.Modules.Where(m => moduleIds.Contains(m.Id)).ToList())
+        {
+            var blocks = module.CloneBlocks();
+            if (module.Type != ModuleType.Bom)
+                foreach (var block in blocks)
+                    block.MapTexts(LegacyTitleUpgrade.Convert);
+            if (DataHelpers.ApplyContent(db, module, LegacyTitleUpgrade.Convert(module.Title), blocks, module.Condition, author, "转为繁体"))
+                changed++;
+        }
+        db.SaveChanges();
+        manual.Title = LegacyTitleUpgrade.Convert(manual.Title);
+        foreach (var chapter in manual.Nodes.Where(n => n.Kind == NodeKind.Chapter && n.Title is not null))
+            chapter.Title = LegacyTitleUpgrade.Convert(chapter.Title!);
+        SaveStructureCore(db, manual);
+        transaction.Commit();
+        AppLog.For("Data").LogInformation("手册「{Title}」转为繁体：{Count} 节内容有改动", manual.Title, changed);
+        return changed;
+    }
+
     public void Delete(int manualId)
     {
         using var db = factory.Create();

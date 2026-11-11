@@ -61,7 +61,13 @@ public static partial class Proofreader
                 Add(IssueSeverity.Warning, "review.model-residue",
                     $"「{section.Title}」提到其他機型「{string.Join("、", leftovers)}」，請確認是否為改機型時遺留的內容。");
 
-            var simplified = texts.SelectMany(t => ChineseConverter.Shared.SimplifiedCharacters(t)).Distinct().Take(8).ToList();
+            // Screen labels are copied from the HMI exactly as shown, so only the prose around them must be Traditional.
+            var prose = section.Blocks.SelectMany(b => b is ScreenBlock screen
+                    ? (screen.Caption is null ? [] : new[] { screen.Caption })
+                        .Concat(screen.Elements.SelectMany(e => new[] { e.Group ?? "", e.Description }))
+                    : b.Texts())
+                .Prepend(section.Title);
+            var simplified = prose.SelectMany(t => ChineseConverter.Shared.SimplifiedCharacters(t)).Distinct().Take(8).ToList();
             if (simplified.Count > 0)
                 Add(IssueSeverity.Warning, "review.simplified",
                     $"「{section.Title}」含有簡體字：{string.Join("、", simplified)}，請改為繁體。");

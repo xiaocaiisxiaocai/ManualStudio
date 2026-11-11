@@ -44,7 +44,6 @@
                 <TextBlock Grid.Row="1" Grid.Column="3" Classes="form-label" Text="手册编号" />
                 <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding ManualNo}" Margin="0,0,0,8" />
                 <WrapPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="4" Orientation="Horizontal">
-                    <CheckBox Content="简体转台湾繁体" IsChecked="{Binding ConvertToTaiwan}" IsEnabled="{Binding !IsBusy}" Margin="0,0,16,8" VerticalAlignment="Center" />
                     <CheckBox Content="检测型号／电源／气压" IsChecked="{Binding DetectVariables}" IsEnabled="{Binding !IsBusy}" Margin="0,0,16,8" VerticalAlignment="Center" />
                     <CheckBox Content="用旧手册补齐空白设备参数" IsChecked="{Binding FillVariables}" Margin="0,0,16,8" VerticalAlignment="Center" />
                     <Button Content="读取" Command="{Binding ReadCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}" Margin="0,0,0,8" VerticalAlignment="Center" />

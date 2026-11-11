@@ -182,22 +182,17 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Converts pasted Simplified Chinese to Taiwan Traditional. Screen labels and part lists only get character conversion,
-    /// because they must match what is printed on the HMI or in the ERP.
+    /// Converts pasted Simplified Chinese to Taiwan Traditional. Screen labels and part lists stay as printed on the HMI
+    /// or in the ERP.
     /// </summary>
     [RelayCommand]
     private void ConvertToTaiwan()
     {
         var converter = ChineseConverter.Shared;
-        var literal = Type == ModuleType.Bom;
         var blocks = BuildBlocks();
-        foreach (var block in blocks)
-        {
-            block.MapTexts(text => literal ? converter.ToTraditional(text) : converter.ToTaiwan(text));
-            if (block is ScreenBlock screen)
-                foreach (var element in screen.Elements)
-                    element.Label = converter.ToTraditional(element.Label);
-        }
+        if (Type != ModuleType.Bom)
+            foreach (var block in blocks)
+                block.MapTexts(converter.ToTaiwan);
         Title = converter.ToTaiwan(Title);
         Blocks.Clear();
         foreach (var block in blocks)
