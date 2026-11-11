@@ -782,7 +782,7 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
         try
         {
             var pack = services.LibraryPack.Export(path, services.Author);
-            Status = $"已导出模块库包：模块 {pack.Modules}，骨架 {pack.Templates}，释义 {pack.Labels}，句式 {pack.Patterns}，术语 {pack.Terms}，图片 {pack.Assets}。";
+            Status = $"已导出模块库包：模块 {pack.Modules}，骨架 {pack.Templates}，释义 {pack.Labels}，句式 {pack.Patterns}，图片 {pack.Assets}。";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -822,7 +822,7 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
         var source = preview.Manifest;
         if (!await services.Dialogs.ConfirmAsync("导入模块库包",
                 $"来自 {source.Author ?? "未署名"}，{source.CreatedAt:yyyy-MM-dd HH:mm}（ManualStudio {source.AppVersion}）。将会：\n{Describe(preview)}\n\n"
-                + "已有的模块会生成新版本（旧版本保留，可以回滚）；释义的旧说明保留在修改历史中；术语只补空白，不覆盖本机已有的译名；同名但内容不同的骨架以新名称导入。",
+                + "已有的模块会生成新版本（旧版本保留，可以回滚）；释义的旧说明保留在修改历史中；同名但内容不同的骨架以新名称导入。",
                 "导入"))
             return;
         var report = services.LibraryPack.Import(path, services.Author);

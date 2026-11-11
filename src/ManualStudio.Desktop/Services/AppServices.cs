@@ -28,7 +28,6 @@ public sealed class AppServices
         ChapterCatalog = new ManualChapterCatalogService(factory);
         ChapterImports = new ManualChapterImportService(factory);
         Import = new ImportService(factory, Assets, Library);
-        Terms = new TermService(factory);
         Ai = new AiService(factory, Settings, Manuals, chatClients, paths.AiLogsDir);
         Labels = new LabelService(factory);
         Hmi = new HmiService(factory, Settings, Manuals, Labels, Assets);
@@ -71,7 +70,6 @@ public sealed class AppServices
     public ManualChapterImportService ChapterImports { get; }
     public LabelService Labels { get; }
     public ImportService Import { get; }
-    public TermService Terms { get; }
     public AiService Ai { get; }
     public HmiService Hmi { get; }
     public DiagnosticsService Diagnostics { get; }

@@ -65,7 +65,7 @@ public sealed class DiagnosticsService(AppPaths paths, DataContextFactory factor
             lines.Add($"数据库：{(File.Exists(paths.DatabasePath) ? new FileInfo(paths.DatabasePath).Length / 1024 : 0):N0} KB，"
                 + $"已升级到 {db.Database.GetAppliedMigrations().LastOrDefault() ?? "（无）"}，待升级 {db.Database.GetPendingMigrations().Count()} 项");
             lines.Add($"内容：机型 {db.Machines.Count()}，模块 {db.Modules.Count()}，手册 {db.Manuals.Count()}，释义 {db.LabelEntries.Count()}，"
-                + $"术语 {db.Terms.Count()}，参考资料 {db.MachineDocuments.Count()}");
+                + $"参考资料 {db.MachineDocuments.Count()}");
         }
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or IOException)
         {

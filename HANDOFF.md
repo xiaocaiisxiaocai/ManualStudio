@@ -5,7 +5,7 @@
 - 维护者与制册者是同一个人。用户确认的六项决定：章下第一节标题留空（或与章名相同）即为本章正文（`RenderedSection.IsLead`，无标题无编号）；共用内容只在模块库维护，手册总是显示最新版（启动时 `FollowLatestLibrary` 解除旧锁定），上传旧 Word 的内容属于本册；手册里点共用节的「调整」直接打开模块库那一段并自动返回；统一繁体；翻译功能连同自动制册后台全部删除；AI 校对是独立按钮，不按不检查。
 - 用户的旧手册本来就是简繁混用：目录、章名、前言、第1章安全、2.3注意事项、第5章维护是简体（共用范本照抄下来），动作说明、画面、故障、清单多为繁体。人机画面文字和清单品名照原样，不转换、不报简体。
 - 「共用」判定是 `ManualService.SharedModuleIds`：内建/系列，或被其他手册使用的机型内容；`manual.`、`six.spec.`、`.local.` 键与只被本册使用的机型内容（导入、写正文新增）就地编辑。
-- 删除翻译后 `ManualLanguages` 只剩 `Source`；术语库仍存英泰越译名（`TermLanguages`），页面无入口，只有 zh-TW 说明进入手册术语表。是否连术语库一起删尚未决定。
+- 删除翻译后 `ManualLanguages` 只剩 `Source`。术语库与 Word 末尾的术语表随后也删除（迁移 `RemoveTermBase`）；旧模块库包里的 `terms.json` 导入时忽略。
 - 删除迁移 `RemoveTranslationAndAutomation` 只删表；用户真实库中这些表全是空的（2026-11-10 核对）。数据文件夹里旧的 `workflow/` 目录不再使用，未删除。
 - 用户反馈一段一个无边框小框看不出换行，要求所有地方用同一种傻瓜式编辑器：正文改为一节一个 Markdown 文字框（`TextRunBlockViewModel`/`MarkdownTextBox`），底层块与 Word 不变。带显示条件的文字块不并入文字框，否则会被隐藏规则一起藏掉或丢失条件。
 - `dotnet run x.cs` 单文件脚本默认开启 NativeAOT，引用 EF Core 时报 "Model building is not supported when publishing with NativeAOT"；脚本开头加 `#:property PublishAot=false`。

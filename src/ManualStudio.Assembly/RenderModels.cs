@@ -22,9 +22,6 @@ public sealed class RenderOptions
 
 }
 
-/// <summary>One row of the glossary appendix.</summary>
-public sealed record GlossaryRow(string Term, string? Definition);
-
 /// <summary>A manual with numbering assigned, conditions applied and variables substituted. Input to exporters and previews.</summary>
 public sealed class RenderedManual
 {
@@ -39,7 +36,6 @@ public sealed class RenderedManual
     public List<RenderedSection> Sections { get; init; } = [];
 
     /// <summary>Terms used in the manual, printed as an appendix; filled by the caller from the term base.</summary>
-    public List<GlossaryRow> Glossary { get; init; } = [];
 
     public IEnumerable<RenderedSection> AllSections() => Sections.SelectMany(s => s.SelfAndDescendants());
 }

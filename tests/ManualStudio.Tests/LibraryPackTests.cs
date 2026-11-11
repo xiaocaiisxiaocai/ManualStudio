@@ -42,7 +42,7 @@ public sealed class LibraryPackTests : IDisposable
     }
 
     private sealed record Site(AppPaths Paths, DataContextFactory Factory, AssetStore Assets, LibraryPackService Packs,
-        LibraryService Library, LabelService Labels, TermService Terms, ManualService Manuals);
+        LibraryService Library, LabelService Labels, ManualService Manuals);
 
     private Site NewSite(bool seeded)
     {
@@ -53,7 +53,7 @@ public sealed class LibraryPackTests : IDisposable
         var assets = new AssetStore(paths);
         DataBootstrap.Initialize(paths, factory, assets, seeded ? SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory) : null);
         return new Site(paths, factory, assets, new LibraryPackService(factory, assets, "1.0.0+test"), new LibraryService(factory),
-            new LabelService(factory), new TermService(factory), new ManualService(factory, new SettingsService(factory), assets));
+            new LabelService(factory), new ManualService(factory, new SettingsService(factory), assets));
     }
 
     private string Export(Site site)
@@ -95,7 +95,6 @@ public sealed class LibraryPackTests : IDisposable
         Assert.Equal(preview.Categories.Select(c => c.Added), report.Categories.Select(c => c.Added));
         Assert.Equal(shared.Count, report.Categories.Single(c => c.Name == "模块").Added);
         Assert.Equal(source.Labels.List().Count, target.Labels.List().Count);
-        Assert.Equal(29, target.Terms.List().Count);
         Assert.Single(target.Manuals.Templates());
         Assert.All(imported.SelectMany(m => m.Blocks).OfType<ImageBlock>(), image => Assert.True(target.Assets.Exists(image.Asset), image.Asset));
         Assert.Contains("由模块库包导入", target.Library.Revisions(imported[0].Id).Single().Note);
@@ -216,7 +215,7 @@ public sealed class LibraryPackTests : IDisposable
     }
 
     [Fact]
-    public void Merging_keeps_history_and_never_overwrites_term_translations()
+    public void Merging_keeps_history_and_imports_a_differing_skeleton_under_a_new_name()
     {
         var pack = Export(NewSite(seeded: true));
         var site = NewSite(seeded: true);
@@ -228,20 +227,6 @@ public sealed class LibraryPackTests : IDisposable
         var originalJog = jog.Description;
         jog.Description = "本機改寫的說明。";
         site.Labels.Save(jog, "local");
-        var terms = site.Terms.List().Where(t => t.Translations.GetValueOrDefault("en") is { Length: > 0 }).Take(2).ToList();
-        var cleared = terms[0];
-        var englishOfCleared = cleared.Translations["en"];
-        cleared.Translations.Remove("en");
-        site.Terms.Save(cleared, "local");
-        var changed = terms[1];
-        changed.Translations["en"] = "local wording";
-        site.Terms.Save(changed, "local");
-        var robot = site.Terms.List().Single(t => t.Source == "Robot");
-        robot.Aliases.Remove("ROBOT");
-        site.Terms.Save(robot, "local");
-        var jogTerm = site.Terms.List().Single(t => t.Source == "JOG");
-        jogTerm.Aliases.Add("ROBOT");
-        site.Terms.Save(jogTerm, "local");
         var template = site.Manuals.Templates().Single();
 
         using (var db = site.Factory.Create())
@@ -266,12 +251,7 @@ public sealed class LibraryPackTests : IDisposable
         Assert.Equal(originalJog, jogAfter.Description);
         Assert.Equal("本機改寫的說明。", jogAfter.History.Last().Description);
 
-        Assert.Equal(englishOfCleared, site.Terms.List().Single(t => t.Id == cleared.Id).Translations["en"]);
-        Assert.Equal("local wording", site.Terms.List().Single(t => t.Id == changed.Id).Translations["en"]);
-        Assert.Equal(2, report.Categories.Single(c => c.Name == "术语").Conflicts);
-        Assert.Contains(report.Notes, n => n.Contains(changed.Source) && n.Contains("local wording"));
-        Assert.Contains(report.Notes, n => n.Contains("ROBOT") && n.Contains("JOG"));
-        Assert.DoesNotContain("ROBOT", site.Terms.List().Single(t => t.Source == "Robot").Aliases);
+        Assert.DoesNotContain(report.Categories, c => c.Name == "术语");
 
         Assert.Equal(1, report.Categories.Single(c => c.Name == "骨架").Conflicts);
         Assert.Equal(2, site.Manuals.Templates().Count);

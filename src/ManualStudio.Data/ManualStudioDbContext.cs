@@ -20,7 +20,6 @@ public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioD
     public DbSet<AppSetting> Settings => Set<AppSetting>();
     public DbSet<LabelEntry> LabelEntries => Set<LabelEntry>();
     public DbSet<LabelPattern> LabelPatterns => Set<LabelPattern>();
-    public DbSet<Term> Terms => Set<Term>();
     public DbSet<MachineDocument> MachineDocuments => Set<MachineDocument>();
 
     public static DbContextOptions<ManualStudioDbContext> CreateOptions(string databasePath) =>
@@ -97,15 +96,6 @@ public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioD
         });
 
         model.Entity<LabelPattern>(e => e.Property(x => x.Kind).HasConversion<string>());
-
-        model.Entity<Term>(e =>
-        {
-            e.HasIndex(x => x.Source);
-            e.Property(x => x.Aliases).HasJson();
-            e.Property(x => x.Translations).HasJson();
-            e.Property(x => x.Definitions).HasJson();
-            e.Ignore(x => x.SourceForms);
-        });
 
         model.Entity<MachineDocument>(e =>
         {

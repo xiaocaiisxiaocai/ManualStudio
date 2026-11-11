@@ -183,8 +183,7 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     }
 
     /// <summary>
-    /// Renders the manual, adds the glossary appendix (terms used in the manual that have an explanation) and appends
-    /// the rule-based proofreading findings.
+    /// Renders the manual and appends the rule-based proofreading findings.
     /// </summary>
     public RenderResult Render(Manual manual)
     {
@@ -198,7 +197,6 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         };
         var result = new ManualRenderer(store).Render(manual, lineage, options);
 
-        result.Manual.Glossary.AddRange(Glossary(result.Manual, db.Terms.AsNoTracking().ToList()));
 
         var review = Proofreader.Check(result.Manual, lineage, new ProofreadOptions
         {
@@ -423,17 +421,6 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
             .Where(s => s.Note?.StartsWith(ReleaseRules.FormalNotePrefix, StringComparison.Ordinal) == true)
             .ToList();
 
-    /// <summary>Glossary appendix rows: terms that occur in the rendered manual and have an explanation.</summary>
-    internal static List<GlossaryRow> Glossary(RenderedManual manual, IEnumerable<Term> terms)
-    {
-        var text = string.Join("\n", ManualText.Sections(manual).Select(s => s.Heading + "\n" + s.Text).Prepend(manual.Title));
-        return terms
-            .Where(t => t.SourceForms.Any(f => text.Contains(f, StringComparison.Ordinal)))
-            .Select(t => (Term: t, Definition: t.Definitions.GetValueOrDefault(ManualLanguages.Source)))
-            .Where(t => !string.IsNullOrWhiteSpace(t.Definition))
-            .Select(t => new GlossaryRow(t.Term.Source, t.Definition))
-            .ToList();
-    }
 
     /// <summary>The manual exactly as it was released (numbering and variables of that day).</summary>
     public static RenderedManual ReadSnapshot(ManualSnapshot snapshot) => ManualSnapshotContent.Deserialize(snapshot.Content);

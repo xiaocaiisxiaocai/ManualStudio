@@ -89,22 +89,6 @@ public sealed class SeedImporter(DataContextFactory factory, AssetStore assets)
         db.SaveChanges();
     }
 
-    /// <summary>Loads <c>terms.json</c> (the starting term base); runs whenever the term table is empty.</summary>
-    public void ImportTerms(string seedDirectory)
-    {
-        var path = Path.Combine(seedDirectory, "terms.json");
-        if (!File.Exists(path))
-            return;
-        using var db = factory.Create();
-        foreach (var term in ManualJson.Deserialize<List<Term>>(File.ReadAllText(path)))
-        {
-            term.Id = 0;
-            term.UpdatedBy = "內建";
-            db.Terms.Add(term);
-        }
-        db.SaveChanges();
-    }
-
     public static string? LocateSeedDirectory(string startDirectory)
     {
         foreach (var candidate in new[] { Path.Combine(startDirectory, "seed") }

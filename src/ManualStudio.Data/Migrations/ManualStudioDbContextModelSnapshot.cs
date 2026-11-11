@@ -463,47 +463,6 @@ namespace ManualStudio.Data.Migrations
                     b.ToTable("Series");
                 });
 
-            modelBuilder.Entity("ManualStudio.Core.Model.Term", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Aliases")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Definitions")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("DoNotTranslate")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Notes")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Source")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Translations")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Source");
-
-                    b.ToTable("Terms");
-                });
-
             modelBuilder.Entity("ManualStudio.Core.Model.Machine", b =>
                 {
                     b.HasOne("ManualStudio.Core.Model.Machine", "BaseMachine")

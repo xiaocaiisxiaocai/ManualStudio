@@ -16,7 +16,7 @@ public static class DataBootstrap
     public static bool Initialize(AppPaths paths, DataContextFactory factory, AssetStore assets, string? seedDirectory)
     {
         paths.EnsureCreated();
-        bool needsLibrary, partialLibrary, needsLabels, needsTerms;
+        bool needsLibrary, partialLibrary, needsLabels;
         var log = AppLog.For("Data");
         using (var db = factory.Create())
         {
@@ -31,7 +31,6 @@ public static class DataBootstrap
             partialLibrary = needsLibrary && (db.Series.Any() || db.Machines.Any() || db.Templates.Any()
                 || db.Manuals.Any() || db.ManualNodes.Any() || db.Snapshots.Any());
             needsLabels = !db.LabelEntries.Any() && !db.LabelPatterns.Any();
-            needsTerms = !db.Terms.Any();
         }
         if (seedDirectory is null)
         {
@@ -47,9 +46,7 @@ public static class DataBootstrap
             importer.Import(seedDirectory);
         if (needsLabels)
             importer.ImportLabels(seedDirectory);
-        if (needsTerms)
-            importer.ImportTerms(seedDirectory);
-        var loaded = new[] { (needsLibrary, "模块库"), (needsLabels, "释义库"), (needsTerms, "术语库") }.Where(x => x.Item1).Select(x => x.Item2).ToList();
+        var loaded = new[] { (needsLibrary, "模块库"), (needsLabels, "释义库") }.Where(x => x.Item1).Select(x => x.Item2).ToList();
         if (loaded.Count > 0)
             log.LogInformation("载入内建数据：{Parts}（来自 {Seed}）", string.Join("、", loaded), seedDirectory);
         return needsLibrary;

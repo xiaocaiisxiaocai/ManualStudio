@@ -92,10 +92,9 @@ Projects (dependencies point down):
   - **Chapter's own text**: the first section of a chapter whose title is empty or equals the chapter title renders with `RenderedSection.IsLead` — no heading, no number — so 写正文 with a blank title prints 「2 動作概述」 followed directly by its text.
   - **Convert to local** always creates a new detached module with a unique key, including when the old module belongs to this machine. Other nodes/manuals keep their original module and library origin.
 
-### Language and glossary
+### Language
 - Manuals are written and exported in zh-TW only (`ManualLanguages.Source`). There is no translation memory, translation lookup or multi-language export any more.
-- **`ManualService.Render(manual)`** adds glossary appendix rows (terms used in the manual that have a zh-TW explanation, `ManualService.Glossary`) and runs the proofreader.
-- The term base (`Term`, 术语库) still stores en/th/vi names and explanations (`TermLanguages`) from the translation era; its page has no UI entry. Only the zh-TW explanation reaches the manual.
+- **`ManualService.Render(manual)`** renders and runs the proofreader. The term base (术语库) and the Word glossary appendix were removed on 2026-11-10 (migration `RemoveTermBase`); old packs' `terms.json` is ignored.
 
 ### Navigation and UI rules
 
@@ -124,9 +123,9 @@ Projects (dependencies point down):
 - **Reference documents**: `DocumentKind.HmiParts` (parts/address lists) and PLC comments are passed to AI label drafting.
 
 ### Library packs and version comparison
-- **`LibraryPackService`** (Data/Seed) exports the shared library as a zip in the seed layout: `pack.json`, `library.json`, `modules/library.json`, `labels.json`, `terms.json` and `assets/`.
-  - Included: builtin and series modules, skeletons, builtin labels, patterns, OCR ignore list, terms, and the pictures those use. Machines and manuals stay out.
-  - `Preview` and `Import` share one merge routine. Modules match on key, scope and series and are compared without block or element ids, and — because a screen module would otherwise look changed after every OCR run or on every other computer — without `OcrTexts` and element `Box` positions either; a changed one gets a new version via `ApplyContent`. Labels keep the old wording in `History`. Terms only get blanks filled and conflicts are reported. A differing skeleton is imported under a new name.
+- **`LibraryPackService`** (Data/Seed) exports the shared library as a zip in the seed layout: `pack.json`, `library.json`, `modules/library.json`, `labels.json` and `assets/`.
+  - Included: builtin and series modules, skeletons, builtin labels, patterns, OCR ignore list, and the pictures those use. Machines and manuals stay out.
+  - `Preview` and `Import` share one merge routine. Modules match on key, scope and series and are compared without block or element ids, and — because a screen module would otherwise look changed after every OCR run or on every other computer — without `OcrTexts` and element `Box` positions either; a changed one gets a new version via `ApplyContent`. Labels keep the old wording in `History`. A differing skeleton is imported under a new name.
 - **Version comparison**: `ManualService.LibraryOrigin(node)` gives an override's library module and the revision it was copied from. `TextDiff.Lines` with `ModuleLines` (built on `ManualText`, now in Assembly) drives the workbench's 与库版本对比.
 
 ### Logging and diagnostics
@@ -178,7 +177,7 @@ Reference import (`ImportService`) runs in three steps:
   - Full backups also hold every asset. An automatic database-only backup runs once a day in `AppServices`, before migrations, and the last 7 are kept in `<data>/backups`.
   - Restore validates/stages the complete archive, preserves a coherent old database with the SQLite backup API (including WAL commits), and keeps conflicting old images. It restores files with compensating rollback; a rollback failure retains the safety copies and reports an aggregate error. Database replacement alone uses `File.Replace`. The app restarts after success.
   - Full backups are format **2**: DB + assets + `manifest.json` with per-file length/SHA-256/category. Restore validates manifest, duplicate/unsafe paths, length/hash and DB migrations before switching. Archives from the M6 era may also hold `workflow/` files: they are verified and then discarded, never installed. v1 archives still restore DB/assets. The daily automatic backup is DB-only and is not cross-machine disaster recovery for attachments. An existing `<data>/workflow` folder is left alone; nothing reads it any more.
-- **Seed data**: `data/seed` holds `library.json`, `labels.json`, `terms.json`, `modules/*.json` and `assets/`. Labels are imported only when both label tables are empty, terms whenever the term table is empty. The seed directory is copied next to the exe and located by `SeedImporter.LocateSeedDirectory`. These JSON files are the source of truth for builtin content, the label library and the CSZR-103C sample; there is no generator in the repo.
+- **Seed data**: `data/seed` holds `library.json`, `labels.json`, `modules/*.json` and `assets/`. Labels are imported only when both label tables are empty. The seed directory is copied next to the exe and located by `SeedImporter.LocateSeedDirectory`. These JSON files are the source of truth for builtin content, the label library and the CSZR-103C sample; there is no generator in the repo.
 - **Test fixture**: `samples/CSZR-103C-sample.doc` is the user's original old manual, used by import and proofreading tests. Its known errors (old model code, NG產量 duplicate, 放/取 Tray, 置載/空載, simplified text) are test cases. The seed must stay free of `review.*` findings, and a test enforces this.
 
 ### Avalonia 12 notes
@@ -197,7 +196,7 @@ Reference import (`ImportService`) runs in three steps:
 Done so far:
 - **M1**: assembly core.
 - **M2**: OCR, label library, reference import, BOM import, proofreading, Taiwan conversion.
-- **M3**: term base, translation memory and workbench, Google free web channel, whole-document Word translation, translation jobs, four-language Word export — all translation parts removed on 2026-11-10 at the user's request (Chinese only for now). The term base and its glossary appendix remain.
+- **M3**: term base, translation memory and workbench, Google free web channel, whole-document Word translation, translation jobs, four-language Word export — all removed on 2026-11-10 at the user's request (Chinese only), the term base and glossary appendix included.
 - **M4**: machine reference documents, AI drafting (motion sections, fault tables, screen descriptions), semantic review, assembly suggestions, label-library patrol (the patrol code remains, but its page is no longer in the navigation).
 - **M5**: HMI screen capture from the GP-Pro EX simulator window (manual and automatic exploration), HMI screenshot import, comparison with and update of the manual's screens, multilingual text table import.
 

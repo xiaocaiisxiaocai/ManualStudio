@@ -12,7 +12,7 @@ namespace ManualStudio.Data.Seed;
 
 /// <summary>Describes a library pack; written as <c>pack.json</c>.</summary>
 public sealed record PackManifest(int Format, string AppVersion, DateTime CreatedAt, string? Author,
-    int Modules, int Templates, int Labels, int Patterns, int Terms, int Assets);
+    int Modules, int Templates, int Labels, int Patterns, int Assets);
 
 /// <summary>What importing a pack does (or did) to one kind of content.</summary>
 /// <param name="Conflicts">Items that were left as they are or imported under another name; see the report notes.</param>
@@ -25,12 +25,12 @@ public sealed record PackReport(PackManifest Manifest, IReadOnlyList<PackCategor
 
 /// <summary>
 /// Library packs: the shared library (builtin and series modules, skeletons, builtin screen-text descriptions, sentence
-/// templates, OCR ignore list, terms and their pictures) as a .zip in the seed layout, to move it to another computer or
+/// templates, OCR ignore list and their pictures) as a .zip in the seed layout, to move it to another computer or
 /// keep a copy. Machines, manuals and machine-specific content are not included.
 /// Importing merges: changed module content gets a new version (the old one stays in the history), module metadata is updated,
 /// descriptions keep their old wording in
-/// their history, terms only get blanks filled (differing translations are reported), and a skeleton that differs from one
-/// with the same name is imported under a new name.
+/// their history, and a skeleton that differs from one with the same name is imported under a new name. Packs from before
+/// 2026-11-10 may hold a <c>terms.json</c>; the term base was removed and it is ignored.
 /// </summary>
 public sealed class LibraryPackService(DataContextFactory factory, AssetStore assets, string appVersion)
 {
@@ -78,11 +78,10 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                 .Select(e => { e.Id = 0; e.History = []; return e; }).ToList(),
             Patterns = db.LabelPatterns.AsNoTracking().OrderBy(p => p.Priority).ToList().Select(p => { p.Id = 0; return p; }).ToList(),
         };
-        var terms = db.Terms.AsNoTracking().OrderBy(t => t.Id).ToList().Select(t => { t.Id = 0; return t; }).ToList();
         var pictures = modules.SelectMany(m => m.Blocks).SelectMany(Pictures).Where(assets.Exists).Distinct().ToList();
 
         var manifest = new PackManifest(Format, appVersion, DateTime.Now, author, modules.Count, library.Templates.Count,
-            labels.Labels.Count, labels.Patterns.Count, terms.Count, pictures.Count);
+            labels.Labels.Count, labels.Patterns.Count, pictures.Count);
         var building = zipPath + ".building";
         if (File.Exists(building))
             File.Delete(building);
@@ -94,7 +93,6 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                 Write(zip, "library.json", library);
                 Write(zip, ModulesEntry, modules);
                 Write(zip, "labels.json", labels);
-                Write(zip, "terms.json", terms);
                 foreach (var picture in pictures)
                     zip.CreateEntryFromFile(assets.GetPath(picture), "assets/" + picture);
             }
@@ -105,8 +103,8 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
             if (File.Exists(building))
                 File.Delete(building);
         }
-        Log.LogInformation("导出模块库包 {File}：模块 {Modules}，骨架 {Templates}，释义 {Labels}，句式 {Patterns}，术语 {Terms}，图片 {Assets}",
-            Path.GetFileName(zipPath), manifest.Modules, manifest.Templates, manifest.Labels, manifest.Patterns, manifest.Terms, manifest.Assets);
+        Log.LogInformation("导出模块库包 {File}：模块 {Modules}，骨架 {Templates}，释义 {Labels}，句式 {Patterns}，图片 {Assets}",
+            Path.GetFileName(zipPath), manifest.Modules, manifest.Templates, manifest.Labels, manifest.Patterns, manifest.Assets);
         return manifest;
     }
 
@@ -132,17 +130,10 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
         var library = Read<SeedImporter.SeedLibrary>("library.json") ?? new();
         var modules = Read<List<SeedImporter.SeedModule>>(ModulesEntry) ?? [];
         var labels = Read<SeedImporter.SeedLabels>("labels.json") ?? new();
-        var terms = Read<List<Term>>("terms.json") ?? [];
-        foreach (var term in terms)
-        {
-            term.Source = term.Source.Trim();
-            term.Aliases = term.Aliases.Select(a => a.Trim()).Where(a => a.Length > 0 && a != term.Source)
-                .Distinct(StringComparer.Ordinal).ToList();
-        }
         var note = $"由模块库包导入（{manifest.CreatedAt:yyyy-MM-dd}，{manifest.Author ?? "未署名"}）";
         var notes = new List<string>();
         var pictureEntries = zip.Entries.Where(e => e.FullName.StartsWith("assets/", StringComparison.Ordinal) && e.Name.Length > 0).ToList();
-        ValidatePack(manifest, library, modules, labels, terms, pictureEntries);
+        ValidatePack(manifest, library, modules, labels, pictureEntries);
         var picturePlans = pictureEntries.Select(entry =>
         {
             using var stream = entry.Open();
@@ -408,89 +399,6 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                 ignoreSetting.Value = value;
         }
 
-        // Terms: blanks are filled; a translation that differs from ours is reported, never overwritten.
-        int termAdded = 0, termUpdated = 0, termSame = 0, termConflicts = 0;
-        var localTerms = db.Terms.ToList();
-        foreach (var seed in terms)
-        {
-            var existing = localTerms.FirstOrDefault(t => t.Source == seed.Source);
-            if (existing is null)
-            {
-                var formConflict = localTerms.SelectMany(t => t.SourceForms.Select(form => (Term: t, Form: form)))
-                    .FirstOrDefault(x => seed.SourceForms.Contains(x.Form, StringComparer.Ordinal));
-                if (formConflict.Term is not null)
-                {
-                    termConflicts++;
-                    notes.Add($"术语或别名「{formConflict.Form}」已属于本机术语「{formConflict.Term.Source}」，未导入「{seed.Source}」。");
-                    continue;
-                }
-                termAdded++;
-                if (apply)
-                {
-                    seed.Id = 0;
-                    seed.UpdatedAt = DateTime.Now;
-                    seed.UpdatedBy = author;
-                    db.Terms.Add(seed);
-                }
-                continue;
-            }
-            var filled = false;
-            var conflict = false;
-            var translations = new Dictionary<string, string>(existing.Translations);
-            foreach (var (language, text) in seed.Translations.Where(t => !string.IsNullOrWhiteSpace(t.Value)))
-            {
-                if (!translations.TryGetValue(language, out var ours) || string.IsNullOrWhiteSpace(ours))
-                {
-                    translations[language] = text;
-                    filled = true;
-                }
-                else if (ours != text)
-                {
-                    conflict = true;
-                    notes.Add($"术语「{seed.Source}」的 {language} 译名不同：本机为「{ours}」，包中为「{text}」，保留本机的。");
-                }
-            }
-            var definitions = new Dictionary<string, string>(existing.Definitions);
-            foreach (var (language, text) in seed.Definitions.Where(t => !string.IsNullOrWhiteSpace(t.Value)))
-            {
-                if (!definitions.TryGetValue(language, out var ours) || string.IsNullOrWhiteSpace(ours))
-                {
-                    definitions[language] = text;
-                    filled = true;
-                }
-            }
-            var aliases = existing.Aliases.ToList();
-            foreach (var alias in seed.Aliases.Select(a => a.Trim()).Where(a => a.Length > 0 && a != existing.Source).Distinct(StringComparer.Ordinal))
-            {
-                if (aliases.Contains(alias, StringComparer.Ordinal))
-                    continue;
-                var aliasOwner = localTerms.Where(t => !ReferenceEquals(t, existing))
-                    .FirstOrDefault(t => t.SourceForms.Contains(alias, StringComparer.Ordinal));
-                if (aliasOwner is not null)
-                {
-                    conflict = true;
-                    notes.Add($"术语别名「{alias}」已属于本机术语「{aliasOwner.Source}」，未合并到「{existing.Source}」。");
-                    continue;
-                }
-                aliases.Add(alias);
-            }
-            filled |= aliases.Count != existing.Aliases.Count;
-            if (conflict)
-                termConflicts++;
-            if (filled)
-                termUpdated++;
-            else if (!conflict)
-                termSame++;
-            if (apply && filled)
-            {
-                existing.Translations = translations;
-                existing.Definitions = definitions;
-                existing.Aliases = aliases;
-                existing.UpdatedAt = DateTime.Now;
-                existing.UpdatedBy = author;
-            }
-        }
-
         if (apply)
         {
             db.SaveChanges();
@@ -504,7 +412,6 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                 new PackCategory("画面文字释义", labelAdded, labelUpdated, labelSame, 0),
                 new PackCategory("句式模板", patternAdded, patternUpdated, patternSame, 0),
                 new PackCategory("OCR 忽略文字", newIgnore.Count, 0, labels.OcrIgnore.Count - newIgnore.Count, 0),
-                new PackCategory("术语", termAdded, termUpdated, termSame, termConflicts),
                 seriesCategory,
                 new PackCategory("图片", newPictures, 0, pictureEntries.Count - newPictures, 0),
             ], notes);
@@ -566,12 +473,12 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
     }
 
     private static void ValidatePack(PackManifest manifest, SeedImporter.SeedLibrary library,
-        IReadOnlyList<SeedImporter.SeedModule> modules, SeedImporter.SeedLabels labels, IReadOnlyList<Term> terms,
+        IReadOnlyList<SeedImporter.SeedModule> modules, SeedImporter.SeedLabels labels,
         IReadOnlyList<ZipArchiveEntry> pictures)
     {
         if (manifest.Modules != modules.Count || manifest.Templates != library.Templates.Count
             || manifest.Labels != labels.Labels.Count || manifest.Patterns != labels.Patterns.Count
-            || manifest.Terms != terms.Count || manifest.Assets != pictures.Count)
+            || manifest.Assets != pictures.Count)
             throw new InvalidDataException("模块库包的清单数量与实际内容不一致，已拒绝导入。");
         if (modules.Any(m => m.Scope == ModuleScope.Machine))
             throw new InvalidDataException("模块库包不能包含机型专用模块。");
@@ -585,20 +492,13 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
         if (modules.Any(m => string.IsNullOrWhiteSpace(m.Key) || string.IsNullOrWhiteSpace(m.Title))
             || library.Templates.Any(t => string.IsNullOrWhiteSpace(t.Name))
             || labels.Labels.Any(l => string.IsNullOrWhiteSpace(l.Label))
-            || labels.Patterns.Any(p => string.IsNullOrWhiteSpace(p.Regex))
-            || terms.Any(t => string.IsNullOrWhiteSpace(t.Source)))
+            || labels.Patterns.Any(p => string.IsNullOrWhiteSpace(p.Regex)))
             throw new InvalidDataException("模块库包有必填名称为空的内容，已拒绝导入。");
         EnsureUnique(library.Series, s => s, "产品系列");
         EnsureUnique(modules, m => $"{m.Scope}\n{m.Series}\n{m.Key}", "模块");
         EnsureUnique(library.Templates, t => t.Name, "骨架");
         EnsureUnique(labels.Labels, l => l.Label, "画面文字释义");
         EnsureUnique(labels.Patterns, p => p.Regex, "句式模板");
-        EnsureUnique(terms, t => t.Source, "术语");
-        var duplicateTermForm = terms.SelectMany(t => t.SourceForms.Distinct(StringComparer.Ordinal).Select(form => (t.Source, Form: form)))
-            .GroupBy(x => x.Form, StringComparer.Ordinal)
-            .FirstOrDefault(g => g.Select(x => x.Source).Distinct(StringComparer.Ordinal).Count() > 1);
-        if (duplicateTermForm is not null)
-            throw new InvalidDataException($"模块库包内术语原文或别名「{duplicateTermForm.Key}」属于多个术语，已拒绝导入。");
         EnsureUnique(pictures, p => p.Name, "图片", StringComparer.OrdinalIgnoreCase);
         if (pictures.Any(p => p.FullName != "assets/" + p.Name || string.IsNullOrWhiteSpace(p.Name)))
             throw new InvalidDataException("模块库包的图片路径格式不正确。");

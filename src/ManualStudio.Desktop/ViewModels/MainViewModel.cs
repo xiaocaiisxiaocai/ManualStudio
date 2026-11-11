@@ -21,7 +21,6 @@ public sealed partial class MainViewModel : ViewModelBase
         Machines = new MachinesViewModel(services);
         Library = new LibraryViewModel(services, OpenMachineSettings);
         Labels = new LabelsViewModel(services);
-        Terms = new TermsViewModel(services);
         Hmi = new HmiCaptureViewModel(services);
         Settings = new SettingsViewModel(services, Library, OpenOcrTool);
         OcrAccuracy = new OcrAccuracyViewModel(services, ShowMaintenanceSettings);
@@ -34,7 +33,6 @@ public sealed partial class MainViewModel : ViewModelBase
     public MachinesViewModel Machines { get; }
     public LibraryViewModel Library { get; }
     public LabelsViewModel Labels { get; }
-    public TermsViewModel Terms { get; }
     public HmiCaptureViewModel Hmi { get; }
     public SettingsViewModel Settings { get; }
     public OcrAccuracyViewModel OcrAccuracy { get; }

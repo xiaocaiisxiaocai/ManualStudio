@@ -103,7 +103,6 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         WriteContents();
         foreach (var section in manual.Sections)
             WriteSection(section);
-        WriteGlossary();
 
         _body.Append(SectionProperties());
         _main.Document.Save();
@@ -430,17 +429,6 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             table.Append(row);
         }
         return table;
-    }
-
-    /// <summary>Terms used in the manual with their explanation.</summary>
-    private void WriteGlossary()
-    {
-        if (manual.Glossary.Count == 0)
-            return;
-        var text = _lang.Text;
-        _body.Append(Paragraph(text.GlossaryTitle, "Heading1"));
-        _body.Append(Table([text.GlossaryTerm, text.GlossaryDefinition],
-            manual.Glossary.Select(g => (IReadOnlyList<string>)[g.Term, g.Definition ?? ""]).ToList(), [25, 75]));
     }
 
     private Table Notice(NoticeBlock notice)
