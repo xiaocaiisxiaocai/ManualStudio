@@ -46,6 +46,7 @@ public sealed class EmptyChapterWritingTests
                 // 1) From the document: the empty chapter offers 写正文 instead of a dead 「暂无内容」.
                 var action = workbench.ManualPreview.Single(p => p.Section.Title == "動作概述");
                 Assert.True(action.IsEmptyChapter);
+                dialogs.NextText = "";
                 await action.WriteCommand.ExecuteAsync(null);
                 var section = Assert.IsType<ModuleEditorViewModel>(workbench.Editor);
                 var adjusting = Assert.Single(workbench.ManualPreview, p => p.IsAdjusting);
@@ -59,6 +60,21 @@ public sealed class EmptyChapterWritingTests
                 var child = Assert.Single(saved.Nodes, n => n.ParentId == chapter.Id);
                 Assert.Contains("本機由上料、輸送與下料三段組成。",
                     services.Manuals.LoadNodeContent(child)!.Blocks.OfType<ParagraphBlock>().Select(b => b.Text));
+                // Left untitled, the section is the chapter's own text: no 「2.1 動作概述」 under 「2 動作概述」.
+                var rendered = services.Manuals.Render(saved).Manual.AllSections().Single(s => s.NodeId == child.Id);
+                Assert.True(rendered.IsLead);
+                Assert.Null(rendered.Number);
+                var preview = workbench.ManualPreview.Single(p => p.Section.NodeId == child.Id);
+                Assert.Equal("", preview.Heading);
+                var word = Path.Combine(root, "lead.docx");
+                ManualStudio.Export.DocxExporter.Export(services.Manuals.Render(saved).Manual, word, new ManualStudio.Export.ExportOptions());
+                using (var document = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(word, false))
+                {
+                    var headings = document.MainDocumentPart!.Document!.Body!.Descendants<DocumentFormat.OpenXml.Wordprocessing.Paragraph>()
+                        .Where(p => p.ParagraphProperties?.ParagraphStyleId?.Val?.Value?.StartsWith("Heading") == true)
+                        .Select(p => p.InnerText).ToList();
+                    Assert.Single(headings, h => h.Contains("動作概述"));
+                }
 
                 // 2) From the chapter editor: 「调整」 on a chapter also leads to a section ready for text.
                 var fault = workbench.ManualPreview.Single(p => p.Section.Title == "故障訊息及排除方法");

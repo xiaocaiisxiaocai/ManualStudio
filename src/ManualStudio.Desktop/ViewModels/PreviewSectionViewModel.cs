@@ -8,6 +8,8 @@ namespace ManualStudio.Desktop.ViewModels;
 public sealed partial class PreviewSectionViewModel(WorkbenchViewModel owner, RenderedSection section) : ViewModelBase
 {
     public RenderedSection Section { get; } = section;
+    /// <summary>A chapter's own text shows no heading of its own, exactly like the Word.</summary>
+    public string Heading => Section.IsLead ? "" : Section.Heading;
     public double HeadingSize => Section.Level == 1 ? 22 : 17;
     public bool IsEmpty => Section.Blocks.Count == 0 && Section.Children.Count == 0;
     /// <summary>An empty chapter offers 写正文 in place of a dead 「暂无内容」.</summary>

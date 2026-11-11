@@ -63,6 +63,12 @@ public sealed class RenderedSection
     public ModuleScope? ModuleScope { get; init; }
     public NodeMode? Mode { get; init; }
 
+    /// <summary>
+    /// A chapter's own text: the first section of a chapter whose title is empty or repeats the chapter title. It has no
+    /// heading or number of its own, so the Word shows 「2 動作概述」 followed directly by its text.
+    /// </summary>
+    public bool IsLead { get; init; }
+
     public string Heading => Number is null ? Title : $"{Number} {Title}";
 
     public IEnumerable<RenderedSection> SelfAndDescendants()

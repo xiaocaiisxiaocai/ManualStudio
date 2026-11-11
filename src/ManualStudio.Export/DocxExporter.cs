@@ -152,7 +152,9 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
 
     private void WriteSection(RenderedSection section)
     {
-        _body.Append(Paragraph(section.Heading, $"Heading{Math.Min(section.Level, 4)}"));
+        // A chapter's own text follows the chapter heading directly.
+        if (!section.IsLead)
+            _body.Append(Paragraph(section.Heading, $"Heading{Math.Min(section.Level, 4)}"));
         foreach (var block in section.Blocks)
             WriteBlock(block);
         foreach (var child in section.Children)

@@ -45,6 +45,8 @@ public sealed class AutoDialogs(IDialogService inner) : IDialogService
     public string? NextFile { get; set; }
     public IReadOnlyList<string>? NextFiles { get; set; }
     public string? NextWordPath { get; set; }
+    /// <summary>Text the next form returns (used once); otherwise the initial text or "test".</summary>
+    public string? NextText { get; set; }
     public Func<string, string, Task<SaveDecision>>? AskSaveHandler { get; set; }
 
     public Task<string?> PickImageAsync() => inner.PickImageAsync();
@@ -85,7 +87,9 @@ public sealed class AutoDialogs(IDialogService inner) : IDialogService
     public Task<FormResult?> AskAsync(string title, string? textLabel, string initialText = "", string? choiceLabel = null, IReadOnlyList<Choice>? choices = null)
     {
         var choice = choices?.FirstOrDefault(c => Equals(c.Value, NextChoice)) ?? choices?.FirstOrDefault();
-        return Task.FromResult<FormResult?>(new FormResult(initialText.Length > 0 ? initialText : "test", choice?.Value));
+        var text = NextText ?? (initialText.Length > 0 ? initialText : "test");
+        NextText = null;
+        return Task.FromResult<FormResult?>(new FormResult(text, choice?.Value));
     }
 
     public Task<string?> EditTextAsync(string title, string? message, string text, bool readOnly = false) => Task.FromResult<string?>(null);

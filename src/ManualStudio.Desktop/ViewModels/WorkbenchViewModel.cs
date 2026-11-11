@@ -686,8 +686,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     {
         if (!await EnsureEditorSavedAsync("新增一节前，要保存当前修改吗？"))
             return;
-        // Starts empty: prefilling the chapter title would print 「2 動作概述」 followed by 「2.1 動作概述」.
-        if (await _services.Dialogs.AskAsync("新增一节", "节标题（留空则沿用章名）", "") is not { } form)
+        // Left blank, the section takes the chapter title and becomes the chapter's own text: no 「2.1」 heading of its own.
+        if (await _services.Dialogs.AskAsync("新增一节", "节标题（留空则直接作为本章正文）", "") is not { } form)
             return;
         var title = string.IsNullOrWhiteSpace(form.Text) ? parent?.Title ?? "新的一节" : form.Text.Trim();
         ManualNode? node = null;

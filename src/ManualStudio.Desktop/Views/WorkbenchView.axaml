@@ -94,7 +94,7 @@
        <Border Tag="{Binding}" Classes="section" Background="Transparent" Padding="8,8,8,16" Margin="0,0,0,8" BorderThickness="0,0,0,1" BorderBrush="#F1F5F9">
         <StackPanel Spacing="8">
          <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding !IsAdjusting}">
-          <TextBlock Text="{Binding Section.Heading}" FontWeight="SemiBold" FontSize="{Binding HeadingSize}" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="{Binding HeadingSize}" TextWrapping="Wrap"/>
           <TextBlock Grid.Column="1" Text="共用" Classes="muted" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"
                      IsVisible="{Binding IsShared}" ToolTip.Tip="在模块库中维护，所有使用它的手册一起更新"/>
           <Button Grid.Column="2" Content="调整" Command="{Binding AdjustCommand}" IsVisible="{Binding !IsAdjusting}" Classes="small adjust" Margin="8,0,0,0" VerticalAlignment="Center"/>

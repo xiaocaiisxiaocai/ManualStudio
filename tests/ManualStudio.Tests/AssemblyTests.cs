@@ -221,6 +221,30 @@ public class AssemblyTests
     }
 
     [Fact]
+    public void First_section_titled_like_its_chapter_is_the_chapters_own_text_without_heading_or_number()
+    {
+        var lineage = TestData.Lineage(TestData.Machine(1, "M"));
+        var lead = _store.Add(TestData.Text("action.lead", "動作概述", ModuleScope.Machine, "本機由三段組成。"));
+        lead.MachineId = 1;
+        var next = _store.Add(TestData.Text("action.next", "上料段", ModuleScope.Machine, "上料說明。"));
+        next.MachineId = 1;
+        var manual = new Manual { ManualNo = "X" };
+        var chapter = ManualTree.AddChapter(manual, null, "動作概述");
+        ManualTree.AddModule(manual, chapter, lead);
+        ManualTree.AddModule(manual, chapter, next);
+
+        var rendered = new ManualRenderer(_store).Render(manual, lineage).Manual;
+        var chapterSection = Assert.Single(rendered.Sections);
+        Assert.Equal("1", chapterSection.Number);
+        var own = chapterSection.Children[0];
+        Assert.True(own.IsLead);
+        Assert.Null(own.Number);
+        Assert.Equal("本機由三段組成。", ((ParagraphBlock)own.Blocks[0]).Text);
+        Assert.False(chapterSection.Children[1].IsLead);
+        Assert.Equal("1.1 上料段", chapterSection.Children[1].Heading);
+    }
+
+    [Fact]
     public void Render_reports_missing_modules_and_undescribed_screen_elements()
     {
         var lineage = TestData.Lineage(TestData.Machine(1, "M"));

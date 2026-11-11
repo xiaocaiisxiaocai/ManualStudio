@@ -74,7 +74,13 @@ public sealed class ManualRenderer(IModuleSource source)
 
     private sealed record ModuleContent(Module Module, int Version, string Title, List<Block> Blocks, Condition? Condition);
 
-    private List<RenderedSection> RenderLevel(IEnumerable<ManualNode> nodes, string? prefix, int level, bool numbered, Context context)
+    /// <summary>The first section of a chapter is the chapter's own text when it has no title of its own.</summary>
+    internal static bool IsLeadTitle(string sectionTitle, string? chapterTitle) =>
+        chapterTitle is not null
+        && (string.IsNullOrWhiteSpace(sectionTitle) || sectionTitle.Trim() == chapterTitle.Trim());
+
+    private List<RenderedSection> RenderLevel(IEnumerable<ManualNode> nodes, string? prefix, int level, bool numbered, Context context,
+        string? chapterTitle = null)
     {
         var sections = new List<RenderedSection>();
         var counter = 0;
@@ -88,7 +94,8 @@ public sealed class ManualRenderer(IModuleSource source)
                     continue;
             }
 
-            var isNumbered = numbered && node.Numbered;
+            var isLead = content is not null && sections.Count == 0 && IsLeadTitle(content.Title, chapterTitle);
+            var isNumbered = numbered && node.Numbered && !isLead;
             string? number = null;
             if (isNumbered)
             {
@@ -98,8 +105,9 @@ public sealed class ManualRenderer(IModuleSource source)
 
             var section = content is null
                 ? RenderChapter(node, number, level, context)
-                : RenderModule(node, content, number, level, context);
-            section.Children.AddRange(RenderLevel(node.OrderedChildren, number, level + 1, isNumbered, context));
+                : RenderModule(node, content, number, level, context, isLead);
+            section.Children.AddRange(RenderLevel(node.OrderedChildren, number, level + 1, isNumbered, context,
+                node.Kind == NodeKind.Chapter ? node.Title ?? "" : null));
 
             if (node.Kind == NodeKind.Chapter && section.Children.Count == 0 && section.Blocks.Count == 0)
                 context.Issues.Add(new Issue(IssueSeverity.Info, "chapter.empty", $"章節「{section.Title}」沒有內容。", node.Id));
@@ -165,7 +173,8 @@ public sealed class ManualRenderer(IModuleSource source)
         return content;
     }
 
-    private static RenderedSection RenderModule(ManualNode node, ModuleContent content, string? number, int level, Context context)
+    private static RenderedSection RenderModule(ManualNode node, ModuleContent content, string? number, int level, Context context,
+        bool isLead = false)
     {
         var lookup = Lookup(context.Variables);
         var missing = new List<string>();
@@ -207,6 +216,7 @@ public sealed class ManualRenderer(IModuleSource source)
             ModuleType = content.Module.Type,
             ModuleScope = content.Module.Scope,
             Mode = node.Mode,
+            IsLead = isLead,
         };
     }
 
