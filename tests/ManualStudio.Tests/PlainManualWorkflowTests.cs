@@ -100,12 +100,13 @@ public sealed class PlainManualWorkflowTests
                 Assert.True(main.Library.IsEditingContent);
                 var editor = main.Library.Editor!;
                 Assert.DoesNotContain("{", editor.Title);
-                Assert.Equal(4, editor.DisplayBlocks.Count());
-                var paragraphs = editor.Blocks.OfType<ParagraphBlockViewModel>().ToList();
-                Assert.Equal($"设备 {machine.Code}，电源 380V。", paragraphs[0].Text);
-                Assert.DoesNotContain("{", paragraphs.Last().Text);
+                // Text before the table is one box; the table keeps its own editor; the hidden option stays out of sight.
+                Assert.Equal(3, editor.DisplayBlocks.Count());
+                var texts = editor.Blocks.OfType<TextRunBlockViewModel>().ToList();
+                Assert.Equal($"设备 {machine.Code}，电源 380V。\n\n原说明", texts[0].Markdown);
+                Assert.DoesNotContain("{", texts.Last().Markdown);
                 Assert.Contains("{型號}", editor.BuildBlocks().OfType<ParagraphBlock>().First().Text);
-                paragraphs[1].Text = "员工直接填写的新说明";
+                texts[0].Markdown = $"设备 {machine.Code}，电源 380V。\n\n员工直接填写的新说明";
                 editor.Blocks.OfType<TableBlockViewModel>().Single().SetCells(["项目", "内容"],
                     new List<IReadOnlyList<string>> { new[] { "电源", "380V" }, new[] { "备注", "改后的备注" } });
                 Dispatcher.UIThread.RunJobs();

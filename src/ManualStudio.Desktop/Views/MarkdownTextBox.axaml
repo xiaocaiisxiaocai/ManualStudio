@@ -1,0 +1,17 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ManualStudio.Desktop.ViewModels"
+             x:Class="ManualStudio.Desktop.Views.MarkdownTextBox"
+             x:DataType="vm:TextRunBlockViewModel">
+    <!-- One box for a whole run of text: an empty line starts a new paragraph, the buttons add the marks. -->
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="0,0,0,4">
+            <Button x:Name="BoldButton" Content="B" FontWeight="Bold" Classes="small" Click="OnBold" ToolTip.Tip="选中文字后点：粗体" />
+            <Button x:Name="HeadingButton" Content="小标题" Classes="small" Click="OnHeading" />
+            <Button x:Name="ListButton" Content="列表" Classes="small" Click="OnList" />
+            <Button x:Name="NoticeButton" Content="注意提示" Classes="small" Click="OnNotice" />
+        </StackPanel>
+        <TextBox x:Name="Editor" Text="{Binding Markdown}" AcceptsReturn="True" TextWrapping="Wrap"
+                 MinHeight="120" PlaceholderText="直接输入正文，空一行开始新段落" />
+    </DockPanel>
+</UserControl>

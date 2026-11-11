@@ -67,7 +67,7 @@ public sealed class PreviewWorkbenchTests
                 Assert.Same(workbench, main.CurrentPage);
                 // This manual's own text is adjusted in place.
                 await workbench.ManualPreview.First(s => s.IsEmptyChapter).WriteCommand.ExecuteAsync(null);
-                Assert.IsType<ModuleEditorViewModel>(workbench.Editor).Blocks.OfType<ParagraphBlockViewModel>().First().Text = "本册自己的段落。";
+                Assert.IsType<ModuleEditorViewModel>(workbench.Editor).Blocks.OfType<TextRunBlockViewModel>().First().Markdown = "本册自己的段落。";
                 await workbench.ManualPreview.Single(s => s.IsAdjusting).SaveCommand.ExecuteAsync(null);
                 var section = workbench.ManualPreview.First(s => !s.IsShared && s.Section.Blocks.OfType<ParagraphBlock>().Any());
                 var sourceText = section.Section.Blocks.OfType<ParagraphBlock>().First().Text;
@@ -77,8 +77,8 @@ public sealed class PreviewWorkbenchTests
                 Assert.True(section.IsAdjusting);
                 var editor = Assert.IsType<ModuleEditorViewModel>(section.Editor);
                 Assert.Contains(window.GetVisualDescendants().OfType<InlineSectionEditorView>(), v => ReferenceEquals(v.DataContext, editor));
-                var paragraph = editor.Blocks.OfType<ParagraphBlockViewModel>().First();
-                paragraph.Text = "只调整当前预览中的段落。";
+                var paragraph = editor.Blocks.OfType<TextRunBlockViewModel>().First();
+                paragraph.Markdown = "只调整当前预览中的段落。";
                 var other = workbench.ManualPreview.First(s => s.Section.NodeId != originalId && s.Section.Blocks.Count > 0);
                 // Merely navigating the outline does not replace an active document edit.
                 workbench.SelectedNode = workbench.Roots.SelectMany(n => n.SelfAndDescendants()).First(n => n.Node.Id == other.Section.NodeId);
@@ -94,7 +94,7 @@ public sealed class PreviewWorkbenchTests
                 var saved = workbench.ManualPreview.Single(s => s.Section.Blocks.OfType<ParagraphBlock>().Any(p => p.Text == "只调整当前预览中的段落。"));
                 await saved.AdjustCommand.ExecuteAsync(null);
                 var reopened = Assert.IsType<ModuleEditorViewModel>(saved.Editor);
-                reopened.Blocks.OfType<ParagraphBlockViewModel>().First().Text = "取消的改动";
+                reopened.Blocks.OfType<TextRunBlockViewModel>().First().Markdown = "取消的改动";
                 saved.CancelCommand.Execute(null);
                 Assert.False(saved.IsAdjusting);
                 Assert.DoesNotContain(workbench.ManualPreview.SelectMany(s => s.Section.Blocks).OfType<ParagraphBlock>(),

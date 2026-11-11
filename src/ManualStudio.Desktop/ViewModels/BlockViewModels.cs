@@ -40,6 +40,9 @@ public abstract partial class BlockViewModel : ViewModelBase
 
     protected abstract Block Build();
 
+    /// <summary>The blocks this editor stands for; a text run stands for several.</summary>
+    public virtual IEnumerable<Block> ToBlocks() => [ToBlock()];
+
     /// <summary>Properties that only describe the editor's view state; changing them must not mark the module dirty.</summary>
     private static readonly HashSet<string> ViewOnlyProperties =
         ["Preview", "SelectedElement", "IsRecognizing", "OcrStatus", "HasCandidates", "Summary", "ImageWidth", "ImageHeight", "Located"];
@@ -88,6 +91,43 @@ public abstract partial class BlockViewModel : ViewModelBase
             return null;
         }
     }
+}
+
+/// <summary>
+/// Consecutive text blocks (paragraphs, subheadings, lists, notices) edited together as one text box in the small
+/// Markdown of <see cref="BlockMarkdown"/>. Blocks keep their ids by position and kind, so unchanged ones are recognised
+/// and their automatic fields restored.
+/// </summary>
+public sealed partial class TextRunBlockViewModel : BlockViewModel
+{
+    private readonly List<Block> _shown;
+    private readonly string _initial;
+
+    public TextRunBlockViewModel(ModuleEditorViewModel owner, IReadOnlyList<Block> shown, string? starter = null)
+        : base(owner, new ParagraphBlock())
+    {
+        _shown = shown.Select(b => b.Clone()).ToList();
+        _initial = BlockMarkdown.ToMarkdown(_shown);
+        Markdown = starter ?? _initial;
+    }
+
+    public override string Kind => "正文";
+
+    [ObservableProperty]
+    public partial string Markdown { get; set; }
+
+    public override IEnumerable<Block> ToBlocks()
+    {
+        if (Markdown == _initial)
+            return _shown.Select(b => b.Clone());
+        var parsed = BlockMarkdown.Parse(Markdown);
+        for (var i = 0; i < Math.Min(parsed.Count, _shown.Count); i++)
+            if (parsed[i].GetType() == _shown[i].GetType())
+                parsed[i].Id = _shown[i].Id;
+        return parsed;
+    }
+
+    protected override Block Build() => ToBlocks().FirstOrDefault() ?? new ParagraphBlock();
 }
 
 public sealed partial class ParagraphBlockViewModel(ModuleEditorViewModel owner, ParagraphBlock block) : BlockViewModel(owner, block)

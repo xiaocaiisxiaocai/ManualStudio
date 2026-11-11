@@ -39,11 +39,8 @@
                 <DockPanel>
                     <Button DockPanel.Dock="Bottom" Content="添加内容 ▾" HorizontalAlignment="Left" Margin="0,8,0,0">
                         <Button.Flyout><Flyout><StackPanel Spacing="4">
-                            <Button Content="正文段落" Command="{Binding AddParagraphCommand}"/>
-                            <Button Content="小标题" Command="{Binding AddSubheadingCommand}"/>
-                            <Button Content="列表" Command="{Binding AddListCommand}"/>
+                            <Button Content="文字" Command="{Binding AddParagraphCommand}"/>
                             <Button Content="表格" Command="{Binding AddTableCommand}"/>
-                            <Button Content="提示" Command="{Binding AddNoticeCommand}"/>
                             <Button Content="图片" Command="{Binding AddImageCommand}"/>
                             <Button Content="人机画面" Command="{Binding AddScreenCommand}"/>
                         </StackPanel></Flyout></Button.Flyout>
@@ -59,6 +56,15 @@
 
                         <ItemsControl ItemsSource="{Binding DisplayBlocks}">
                             <ItemsControl.DataTemplates>
+                                <DataTemplate DataType="vm:TextRunBlockViewModel" x:DataType="vm:TextRunBlockViewModel">
+                                    <Border Classes="block">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" VerticalAlignment="Top" Margin="8,0,0,0" />
+                                            <views:MarkdownTextBox />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+
                                 <DataTemplate DataType="vm:ParagraphBlockViewModel" x:DataType="vm:ParagraphBlockViewModel">
                                     <Border Padding="0,2" Margin="0,0,0,4">
                                         <Grid ColumnDefinitions="*,Auto">

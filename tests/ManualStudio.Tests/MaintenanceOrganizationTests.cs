@@ -96,8 +96,8 @@ public sealed class MaintenanceOrganizationTests
                 Assert.True(library.IsEditingContent);
                 Dispatcher.UIThread.RunJobs();
                 Snap(window, output, "content-adjustment.png");
-                var paragraph = library.Editor!.Blocks.OfType<ParagraphBlockViewModel>().FirstOrDefault();
-                if (paragraph is not null) paragraph.Text += "测试待保存内容";
+                var paragraph = library.Editor!.Blocks.OfType<TextRunBlockViewModel>().FirstOrDefault();
+                if (paragraph is not null) paragraph.Markdown += "测试待保存内容";
                 else library.Editor.Title += "测试待保存标题";
                 dialogs.NextSave = SaveDecision.Cancel;
                 library.ChapterFilter = library.ChapterFilters.Single(choice => (ManualChapter)choice.Value == ManualChapter.Safety);

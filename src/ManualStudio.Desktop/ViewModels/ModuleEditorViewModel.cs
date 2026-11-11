@@ -35,29 +35,66 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
         _displayValues = displayValues;
         _preserveAutomaticFields = preserveAutomaticFields;
         _displayFeatures = displayFeatures;
-        string Show(string text) => displayValues is null ? text : InlineText.Resolve(text, key => displayValues.GetValueOrDefault(key));
         _sourceTitle = title;
         _displayTitle = Show(title);
         Title = _displayTitle;
         ConditionText = condition?.ToString() ?? "";
         SourceInfo = sourceInfo;
-        foreach (var block in blocks)
-        {
-            var shown = block.Clone();
-            shown.MapTexts(Show);
-            var editor = BlockViewModel.From(this, shown);
-            Blocks.Add(editor);
-            if (displayValues is not null)
-            {
-                var display = editor.ToBlock();
-                _displaySources[editor.Id] = (block.Clone(), display, ManualJson.Serialize(display));
-            }
-        }
+        AddEditors(blocks);
         _loading = false;
         Blocks.CollectionChanged += (_, _) => RefreshDisplayBlocks();
     }
 
     public AppServices Services { get; }
+
+    private string Show(string text) => _displayValues is null ? text : InlineText.Resolve(text, key => _displayValues.GetValueOrDefault(key));
+
+    /// <summary>
+    /// Text blocks without a display condition are grouped into one text box per run; tables, pictures, screens and
+    /// conditional blocks keep their own editors. Remembers what each block showed, so unchanged blocks keep their source.
+    /// </summary>
+    private void AddEditors(IEnumerable<Block> sources)
+    {
+        var run = new List<(Block Source, Block Shown)>();
+        void FlushRun()
+        {
+            if (run.Count == 0) return;
+            Blocks.Add(new TextRunBlockViewModel(this, run.Select(r => r.Shown).ToList()));
+            if (_displayValues is not null)
+                foreach (var (source, shown) in run)
+                    _displaySources[shown.Id] = (source.Clone(), shown.Clone(), ManualJson.Serialize(shown));
+            run.Clear();
+        }
+        foreach (var block in sources)
+        {
+            var shown = block.Clone();
+            shown.MapTexts(Show);
+            if (BlockMarkdown.IsText(block) && block.Condition is null)
+            {
+                run.Add((block, shown));
+                continue;
+            }
+            FlushRun();
+            var editor = BlockViewModel.From(this, shown);
+            Blocks.Add(editor);
+            if (_displayValues is not null)
+            {
+                var display = editor.ToBlock();
+                _displaySources[editor.Id] = (block.Clone(), display, ManualJson.Serialize(display));
+            }
+        }
+        FlushRun();
+    }
+
+    /// <summary>Replaces the whole content (after a conversion or an AI draft) with freshly grouped editors.</summary>
+    private void ReplaceBlocks(IEnumerable<Block> blocks)
+    {
+        var list = blocks.ToList();
+        Blocks.Clear();
+        _displaySources.Clear();
+        AddEditors(list);
+        MarkDirty();
+    }
 
     /// <summary>The machine being edited for, when known; label library lookups then prefer its own entries.</summary>
     public MachineLineage? Lineage { get; }
@@ -109,10 +146,9 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     public string BuildTitle() => Title == _displayTitle ? _sourceTitle
         : _preserveAutomaticFields && _displayValues is not null ? AutomaticFieldText.Restore(_sourceTitle, Title.Trim(), _displayValues) : Title.Trim();
 
-    public List<Block> BuildBlocks() => Blocks.Select(editor =>
+    public List<Block> BuildBlocks() => Blocks.SelectMany(editor => editor.ToBlocks()).Select(block =>
     {
-        var block = editor.ToBlock();
-        if (!_displaySources.TryGetValue(editor.Id, out var original)) return block;
+        if (!_displaySources.TryGetValue(block.Id, out var original)) return block;
         if (ManualJson.Serialize(block) == original.Snapshot) return original.Source.Clone();
         if (_preserveAutomaticFields && _displayValues is not null)
         {
@@ -194,10 +230,7 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
             foreach (var block in blocks)
                 block.MapTexts(converter.ToTaiwan);
         Title = converter.ToTaiwan(Title);
-        Blocks.Clear();
-        foreach (var block in blocks)
-            Blocks.Add(BlockViewModel.From(this, block));
-        MarkDirty();
+        ReplaceBlocks(blocks);
     }
 
     /// <summary>Asks the model for a draft of this section and lets the user replace or append after previewing it.</summary>
@@ -220,11 +253,7 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
             var decision = await Services.Dialogs.ReviewDraftAsync($"AI 起草：{Title}", draft.Blocks, draft.Warnings, canAppend: Blocks.Count > 0);
             if (decision is null)
                 return;
-            if (decision == DraftDecision.Replace)
-                Blocks.Clear();
-            foreach (var block in draft.Blocks)
-                Blocks.Add(BlockViewModel.From(this, block));
-            MarkDirty();
+            ReplaceBlocks(decision == DraftDecision.Replace ? draft.Blocks : BuildBlocks().Concat(draft.Blocks));
             AiStatus = "已放入 AI 草稿（尚未保存）。请逐条核对，确认后删除【待確認】再保存。";
         }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
@@ -239,20 +268,30 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private void AddParagraph() => Add(new ParagraphBlock());
+    /// <summary>New text goes into the last text box when the section ends with one, otherwise into a new one.</summary>
+    private void AddText(string starter)
+    {
+        if (Blocks.LastOrDefault() is TextRunBlockViewModel last)
+            last.Markdown = last.Markdown.Trim().Length == 0 ? starter : last.Markdown.TrimEnd() + "\n\n" + starter;
+        else
+            Blocks.Add(new TextRunBlockViewModel(this, [], starter));
+        MarkDirty();
+    }
 
     [RelayCommand]
-    private void AddSubheading() => Add(new SubheadingBlock());
+    private void AddParagraph() => AddText("");
 
     [RelayCommand]
-    private void AddList() => Add(new ListBlock());
+    private void AddSubheading() => AddText("## ");
+
+    [RelayCommand]
+    private void AddList() => AddText("- ");
 
     [RelayCommand]
     private void AddTable() => Add(new TableBlock { Header = ["項目", "說明"] });
 
     [RelayCommand]
-    private void AddNotice() => Add(new NoticeBlock());
+    private void AddNotice() => AddText($"> {BlockMarkdown.NoticeWord(NoticeLevel.Caution)}：");
 
     [RelayCommand]
     private async Task AddImage()

@@ -51,8 +51,8 @@ public sealed class EmptyChapterWritingTests
                 var section = Assert.IsType<ModuleEditorViewModel>(workbench.Editor);
                 var adjusting = Assert.Single(workbench.ManualPreview, p => p.IsAdjusting);
                 Assert.Same(section, adjusting.Editor);
-                var paragraph = Assert.IsType<ParagraphBlockViewModel>(Assert.Single(section.Blocks));
-                paragraph.Text = "本機由上料、輸送與下料三段組成。";
+                var text = Assert.IsType<TextRunBlockViewModel>(Assert.Single(section.Blocks));
+                text.Markdown = "本機由上料、輸送與下料三段組成。";
                 await adjusting.SaveCommand.ExecuteAsync(null);
 
                 var saved = services.Manuals.Load(manual.Id)!;

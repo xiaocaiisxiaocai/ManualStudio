@@ -64,9 +64,9 @@ public sealed class SimplifiedMaintenanceTests
 
             library.EditContentCommand.Execute(null);
             var editor = library.Editor!;
-            var paragraph = editor.DisplayBlocks.OfType<ParagraphBlockViewModel>().Single();
-            Assert.DoesNotContain("{", paragraph.Text);
-            paragraph.Text += " 操作前先检查。";
+            var paragraph = editor.DisplayBlocks.OfType<TextRunBlockViewModel>().Single();
+            Assert.DoesNotContain("{", paragraph.Markdown);
+            paragraph.Markdown += " 操作前先检查。";
             await library.SaveCommand.ExecuteAsync(null);
             var saved = services.Library.Get(shared.Id)!;
             Assert.Equal("{型號} 动作说明", saved.Title);
@@ -78,7 +78,7 @@ public sealed class SimplifiedMaintenanceTests
             Assert.Contains("操作前先检查", services.Manuals.LoadNodeContent(oldNode)!.Blocks.OfType<ParagraphBlock>().First().Text);
 
             library.EditContentCommand.Execute(null);
-            library.Editor!.DisplayBlocks.OfType<ParagraphBlockViewModel>().Single().Text = "设备 SIMPLE-2 使用 110V 电源，按键启动。";
+            library.Editor!.DisplayBlocks.OfType<TextRunBlockViewModel>().Single().Markdown = "设备 SIMPLE-2 使用 110V 电源，按键启动。";
             await library.SaveCommand.ExecuteAsync(null);
             Assert.Equal(saved.Version, services.Library.Get(shared.Id)!.Version);
             Assert.True(library.HasUnsavedChanges);
