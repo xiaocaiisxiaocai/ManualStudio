@@ -345,17 +345,14 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     // ---------- AI review ----------
 
     [RelayCommand]
+    /// <summary>Rule checks only (missing content, Simplified text, other models…); the AI review is its own button.</summary>
     private async Task CheckManual()
     {
         if (!await EnsureEditorSavedAsync("检查手册前，要保存当前修改吗？")) return;
         RefreshLibrary();
         Rebuild();
-        if (_services.Ai.Problem is not null)
-        {
-            Status = IssueSummary + "。已完成资料检查，配置 AI 后可同时检查内容冲突。";
-            return;
-        }
-        await ReviewWithAi();
+        IsIssuesExpanded = true;
+        Status = IssueSummary + "。";
     }
 
     private static Issue AiIssue(AiFinding finding, int? nodeId)

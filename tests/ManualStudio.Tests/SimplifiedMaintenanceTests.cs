@@ -163,11 +163,13 @@ public sealed class SimplifiedMaintenanceTests
             var manual = services.SixChapterManuals.Create(machine.Id, "简化检查手册", "S-CHECK").Manual;
             main.OpenWorkbench(manual.Id);
             var workbench = Assert.IsType<WorkbenchViewModel>(main.CurrentPage);
-            await workbench.CheckManualCommand.ExecuteAsync(null);
-            Assert.Empty(client.Requests);
-            Assert.Contains("已完成资料检查", workbench.Status);
+            // 检查手册 runs the rule checks only; the model is called only by its own AI 校对 button.
             services.Ai.SaveOptions(new AiOptions { Endpoint = "https://example.test/v1", Model = "test" });
             await workbench.CheckManualCommand.ExecuteAsync(null);
+            Assert.Empty(client.Requests);
+            Assert.True(workbench.IsIssuesExpanded);
+            Assert.StartsWith("检查结果", workbench.Status);
+            await workbench.ReviewWithAiCommand.ExecuteAsync(null);
             Assert.NotEmpty(client.Requests);
             Assert.Contains("AI 检查完成", workbench.Status);
             Dispatcher.UIThread.RunJobs();

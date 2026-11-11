@@ -16,7 +16,7 @@
   <Style Selector="Border.section Button.adjust:focus-within"><Setter Property="Opacity" Value="1"/></Style>
  </UserControl.Styles>
  <Grid RowDefinitions="Auto,*,Auto" IsEnabled="{Binding !IsImportBusy}">
-  <!-- One row: where am I (back + title) on the left, the four daily steps on the right; saving happens inside each section. -->
+  <!-- One row: where am I (back + title) on the left, the daily steps on the right; saving happens inside each section. -->
   <Border Padding="16,12" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,0,1">
    <Grid RowDefinitions="Auto,Auto">
     <Grid ColumnDefinitions="Auto,*,Auto">
@@ -26,8 +26,10 @@
       <Button Content="上传画面" Command="{Binding UploadScreensCommand}"/>
       <Button Content="上传清单" Command="{Binding UploadPartsCommand}"/>
       <Button Content="检查手册" Command="{Binding CheckManualCommand}" IsEnabled="{Binding !IsAiBusy}"/>
+      <Button Content="AI 校对" Command="{Binding ReviewWithAiCommand}" IsEnabled="{Binding !IsAiBusy}"
+              ToolTip.Tip="用大模型通读全文，找错别字和前后矛盾；不按不检查"/>
       <Button Content="生成 Word" Command="{Binding ExportFormalCommand}" Classes="accent"/>
-      <!-- Draft export is offered when a formal one is refused; chapter defaults live on the maintenance page. -->
+      <!-- Manual details and releases; there is no draft export. -->
       <Button Content="手册信息 ▾"><Button.Flyout><Flyout><StackPanel Spacing="8" Width="240">
        <TextBlock Text="手册名称" Classes="form-label"/><TextBox Text="{Binding ManualTitle}"/>
        <TextBlock Text="手册编号" Classes="form-label"/><TextBox Text="{Binding ManualNo}"/>

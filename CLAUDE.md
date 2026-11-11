@@ -86,8 +86,10 @@ Projects (dependencies point down):
   - **slots**, which expand to every visible module of a type, excluding keys placed explicitly elsewhere in the template
 - **Conditions** on modules, template nodes and blocks are evaluated against `Machine.Features`.
 - **Manual** is a tree of `ManualNode`s, each a chapter or a module reference:
-  - **Library modules** (builtin and series) are pinned to a version through `ModuleRevision`. Machine modules follow the latest version.
-  - **Editing content the machine does not own** never changes it in place. `ManualService.SaveNodeContent` creates a machine-scope copy instead. The copy is an *override*, tracking its `BaseModuleId`, or a *local* copy, detached.
+  - **Every node follows the latest module version** (decided 2026-11-10): maintaining shared content updates every manual, and released versions stay in their snapshots. `ManualTree.AddModule` no longer pins; `DataBootstrap.FollowLatestLibrary` unpins nodes pinned under the old rule. The renderer still honours a `PinnedVersion` if one exists.
+  - **Shared content is edited in the module library**: `ManualService.SharedModuleIds` (builtin/series, or machine content another manual uses, excluding per-manual keys) marks sections 共用; their 调整 calls `MainViewModel.EditSharedSection`, which opens 维护与配置 → 章节内容 via `LibraryViewModel.OpenForEditing` and returns to the manual after 完成/取消 (`CanReturn`, 返回手册). Imported and newly written sections belong to the manual and are edited inline.
+  - **Editing content the machine does not own inline** (only the fallback when the library cannot show it) never changes it in place. `ManualService.SaveNodeContent` creates a machine-scope copy instead. The copy is an *override*, tracking its `BaseModuleId`, or a *local* copy, detached.
+  - **Chapter's own text**: the first section of a chapter whose title is empty or equals the chapter title renders with `RenderedSection.IsLead` — no heading, no number — so 写正文 with a blank title prints 「2 動作概述」 followed directly by its text.
   - **Convert to local** always creates a new detached module with a unique key, including when the old module belongs to this machine. Other nodes/manuals keep their original module and library origin.
 
 ### Language and glossary
@@ -100,7 +102,8 @@ Projects (dependencies point down):
 - On 2026-11-04 the user removed the desktop 制册任务, 统一审核, 知识源 and 待确认 pages; on 2026-11-10 the whole M6 backend (workflow runtime, knowledge releases, review/publication ledger, Agent Framework adapter) and translation followed, with a migration dropping their tables. Do not reintroduce them from historical plans (see Git history before `e70102d`).
 - Since the six-chapter workbench the sidebar has two entries, 手册 and 维护与配置 (`MainViewModel.Pages`). Maintenance tabs are 机型资料/机型常用章节/章节内容/标准释义/系统设置 (`MaintenanceViewModel.SelectedIndex` 0–4); OCR calibration opens through `MainViewModel.OpenOcrTool()` from settings. The HMI capture and term pages are still constructed but have no UI entry.
 - 2026-11-09 UI simplification (see HANDOFF.md): one-row workbench toolbar, per-section 完成 instead of a page-wide save, no draft export in the UI (the user does not want drafts), blocked Word generation opens the issue list (`IsIssuesExpanded`), fixed bottom save bars on long maintenance forms, label tools behind 进阶工具 (`LabelsViewModel.ShowTabCommand`). Shared styles live in App.axaml (`status`, `danger`, `save-bar`); font sizes 12/13/14/16/20 and spacing 4/8/12/16/24 only. Commands whose buttons were removed stay in the view models for tests and old data.
-- Manual titles and chapter titles are zh-TW content. Simplified↔Traditional conversion always goes through OpenCCDotNet via `ChineseConverter.ToTaiwan`; `LegacyTitleUpgrade` converts leftover Simplified titles on start, keeping `{變數}` and 「…」 untouched.
+- Manuals are Traditional Chinese only, although the user's old manuals mix Simplified boilerplate (front matter, chapter 1, notes, maintenance) with Traditional machine text. Simplified↔Traditional conversion always goes through OpenCCDotNet via `ChineseConverter.ToTaiwan`; `LegacyTitleUpgrade` converts leftover Simplified titles on start, keeping `{變數}` and 「…」 untouched. Reference import always converts prose; HMI labels and part lists stay as printed. The proofreader's `review.simplified` ignores screen labels, and the issue list offers 全部转为繁体 (`ManualService.ConvertToTraditional`, shared sections included, BOM and labels excluded).
+- 检查手册 runs rule checks only; AI 校对 is its own toolbar button (typos, contradictions…) and never runs unless pressed.
 
 ### AI model
 - **Reference documents**: `MachineDocument` rows (Spec, Timing, PlcComments, Alarms, Other) hold the plain text the AI may use. Motion drafts use everything but alarms; fault tables use alarms and PLC comments. Drafting refuses to run without documents.
@@ -117,7 +120,7 @@ Projects (dependencies point down):
   - `CreateScreen` adds a machine screen module next to the manual's other screens, with its content in the same write (no empty first version).
   - `ApplyTextTable` fills only empty `LabelEn`/`LabelZhCn` on elements and `LabelEn` in the label library. After import the page shows the detected language columns and three sample rows, because column detection is content-based and a wrong guess is otherwise only visible later in the manual.
   - Capture settings are `hmi.*` rows.
-  - The page warns before `UpdateScreen`/`ApplyTextTable` touches a screen whose node is **pinned to an older version** (`NodeContent.IsOutdated`), because such an edit would create a machine copy of the *old* content and silently skip the library's newer version. The workbench's 更新到最新版 is the fix.
+  - The page warns before `UpdateScreen`/`ApplyTextTable` touches a screen whose node is still **pinned to an older version** (`NodeContent.IsOutdated`); since 2026-11-10 nodes are unpinned on start, so this only guards old data.
 - **Reference documents**: `DocumentKind.HmiParts` (parts/address lists) and PLC comments are passed to AI label drafting.
 
 ### Library packs and version comparison
