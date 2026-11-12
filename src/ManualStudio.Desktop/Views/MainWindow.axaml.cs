@@ -17,7 +17,8 @@ public partial class MainWindow : Window
 
     private void OnNavPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (DataContext is MainViewModel viewModel && Nav.SelectedIndex == viewModel.PageIndex)
+        // Clicking 制册 while making a manual must not send the user back to the list.
+        if (DataContext is MainViewModel viewModel && Nav.SelectedIndex == viewModel.NavIndex && viewModel.NavIndex != 0)
             _ = viewModel.ReopenCurrentPageAsync();
     }
 }

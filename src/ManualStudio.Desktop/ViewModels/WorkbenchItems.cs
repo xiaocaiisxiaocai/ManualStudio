@@ -57,6 +57,37 @@ public sealed class IssueViewModel(Issue issue)
     public string Severity => IsAi ? "AI " + Labels.Of(Issue.Severity) : Labels.Of(Issue.Severity);
     public string Message => Issue.Message;
 
+    /// <summary>The short tag shown in the 待检查 list.</summary>
+    public string Tag => Issue.Code switch
+    {
+        "content.pending" => "待确认",
+        "content.conflict" or "ai.review" => IsAi ? "AI 意见" : "不一致",
+        "variable.missing" or "asset.missing" or "screen.no-image" or "manual.no-number" => "缺资料",
+        "screen.element-undescribed" => "缺说明",
+        "module.empty" or "chapter.empty" => "无内容",
+        "review.simplified" => "简体字",
+        var code when code.StartsWith("review.ocr", StringComparison.Ordinal) => "新文字",
+        var code when code.StartsWith("review.", StringComparison.Ordinal) => "校对",
+        _ => Issue.Severity == IssueSeverity.Error ? "错误" : "提醒",
+    };
+
+    public string TagColor => Issue.Code switch
+    {
+        "content.pending" => "#B45309",
+        "content.conflict" or "ai.review" => "#B91C1C",
+        _ => Issue.Severity == IssueSeverity.Error ? "#B91C1C" : "#2563EB",
+    };
+
+    public string TagBackground => Issue.Code switch
+    {
+        "content.pending" => "#FEF3C7",
+        "content.conflict" or "ai.review" => "#FEE2E2",
+        _ => Issue.Severity == IssueSeverity.Error ? "#FEE2E2" : "#DBEAFE",
+    };
+
+    /// <summary>Where it is: the section heading when the issue belongs to one.</summary>
+    public string Where { get; init; } = "";
+
     public string Color => IsAi ? "#7C3AED" : Issue.Severity switch
     {
         IssueSeverity.Error => "#B91C1C",
@@ -84,4 +115,11 @@ public sealed partial class ChapterEditorViewModel(ManualNode node, string? disp
     /// so adjusting an empty chapter does not end at a title box.
     /// </summary>
     public CommunityToolkit.Mvvm.Input.IAsyncRelayCommand? AddSectionCommand { get; init; }
+}
+
+/// <summary>One step of the progress row: done steps are green with a check mark.</summary>
+public sealed class StepViewModel(string text, bool done)
+{
+    public string Text { get; } = (done ? "✓ " : "") + text;
+    public bool Done { get; } = done;
 }

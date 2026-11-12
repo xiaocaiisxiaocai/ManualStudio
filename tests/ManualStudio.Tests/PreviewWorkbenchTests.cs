@@ -45,7 +45,7 @@ public sealed class PreviewWorkbenchTests
                 Assert.All(workbench.ManualPreview, s => Assert.False(s.IsAdjusting));
                 var document = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>(),
                     c => c.Name == "DocumentSections");
-                Assert.True(document.Bounds.Width > 650);
+                Assert.True(document.Bounds.Width > 550);
                 Assert.True(window.GetVisualDescendants().OfType<TablePreviewView>().Any());
                 var output = Path.Combine(RepoRoot(), "out", "preview-workbench-acceptance");
                 Directory.CreateDirectory(output);

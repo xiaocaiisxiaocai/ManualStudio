@@ -36,6 +36,16 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IActivatable, 
 
     [ObservableProperty] public partial int SelectedIndex { get; set; }
 
+    /// <summary>The sidebar picks the group; the tab strip only shows the tabs of that group (机型资料 has two).</summary>
+    public bool ShowMachineTabs => SelectedIndex is 0 or 1;
+    public bool ShowLibraryTab => SelectedIndex == 2;
+    public bool ShowLabelsTab => SelectedIndex == 3;
+    public bool ShowSettingsTab => SelectedIndex == 4;
+    public bool ShowTabStrip => SelectedIndex is 0 or 1;
+
+    /// <summary>Raised when the tab changes, so the sidebar can follow.</summary>
+    public event Action? SelectionChanged;
+
     private ViewModelBase CurrentSection => _sections[Math.Clamp(SelectedIndex, 0, _sections.Count - 1)];
 
     public bool HasUnsavedChanges => CurrentSection is IUnsavedWork { HasUnsavedChanges: true };
@@ -48,6 +58,9 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IActivatable, 
 
     partial void OnSelectedIndexChanged(int oldValue, int newValue)
     {
+        foreach (var name in new[] { nameof(ShowMachineTabs), nameof(ShowLibraryTab), nameof(ShowLabelsTab), nameof(ShowSettingsTab), nameof(ShowTabStrip) })
+            OnPropertyChanged(name);
+        SelectionChanged?.Invoke();
         if (!_settingIndex)
             _ = SwitchSafeAsync(oldValue, newValue, ++_switchVersion);
     }

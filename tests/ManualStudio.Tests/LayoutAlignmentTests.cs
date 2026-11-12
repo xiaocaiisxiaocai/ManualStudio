@@ -53,7 +53,7 @@ public sealed class LayoutAlignmentTests
                     Capture("manual-list");
                     main.OpenWorkbench(manual.Id);
                     Capture("workbench");
-                    Assert.True(window.GetVisualDescendants().OfType<WorkbenchView>().Single().FindControl<Border>("DocumentPaper")!.Bounds.Width > (width - 188 - 224) * .85,
+                    Assert.True(window.GetVisualDescendants().OfType<WorkbenchView>().Single().FindControl<Border>("DocumentPaper")!.Bounds.Width > (width - 188 - 240 - 300 - 40) * .85,
                         "Document preview should grow with the available work area.");
                     main.PageIndex = 1;
                     await Task.Yield();

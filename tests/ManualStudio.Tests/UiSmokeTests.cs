@@ -334,13 +334,10 @@ public sealed class UiSmokeTests : IDisposable
             Assert.False(safety.CanDraftWithAi);
             Snap("05-text-editor");
 
-            // Saving a library module creates this machine's copy, which can then be compared with the library version.
-            safety.Title = "基本安全知識（本機型）";
+            // Shared content is edited right here and saved into the library, where every manual picks it up.
+            safety.Title = "基本安全知識（修改後）";
             await workbench.SaveEditorCommand.ExecuteAsync(null);
-            await workbench.CompareWithLibraryCommand.ExecuteAsync(null);
-            var (_, diffLines) = Assert.Single(dialogs.Diffs);
-            Assert.Contains(diffLines, l => l is { Kind: Assembly.DiffKind.Removed, Text: "【標題】基本安全知識" });
-            Assert.Contains(diffLines, l => l is { Kind: Assembly.DiffKind.Added, Text: "【標題】基本安全知識（本機型）" });
+            Assert.Contains(services.Library.List(new ManualStudio.Data.Services.ModuleQuery()), m => m.Title == "基本安全知識（修改後）");
 
             Assert.Empty(window.GetVisualDescendantsOfType<TabControl>());
             Snap("06-preview");
@@ -546,7 +543,7 @@ public sealed class UiSmokeTests : IDisposable
             var main = new MainViewModel(services);
             window.DataContext = main;
             window.Show();
-            Assert.Equal(new[] { "手册", "维护与配置" }, main.Pages);
+            Assert.Equal(new[] { "制册", "手册列表", "章节库", "机型资料", "标准释义", "系统设置" }, main.Pages);
             main.PageIndex = 1;
             await Task.Yield();
             Assert.IsType<MaintenanceViewModel>(main.CurrentPage);

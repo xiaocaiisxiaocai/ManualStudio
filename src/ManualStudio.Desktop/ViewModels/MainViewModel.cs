@@ -25,6 +25,7 @@ public sealed partial class MainViewModel : ViewModelBase
         Settings = new SettingsViewModel(services, Library, OpenOcrTool);
         OcrAccuracy = new OcrAccuracyViewModel(services, ShowMaintenanceSettings);
         Maintenance = new MaintenanceViewModel(services, Machines, Library, Labels, Settings, OcrAccuracy);
+        Maintenance.SelectionChanged += RefreshNav;
         CurrentPage = Manuals;
         Manuals.Activate();
     }
@@ -37,9 +38,73 @@ public sealed partial class MainViewModel : ViewModelBase
     public SettingsViewModel Settings { get; }
     public OcrAccuracyViewModel OcrAccuracy { get; }
     public MaintenanceViewModel Maintenance { get; }
-    public IReadOnlyList<string> Pages { get; } =
-        ["手册", "维护与配置"];
+    /// <summary>
+    /// The sidebar: making the manual, the list of manuals and the four places where shared things are kept. They are
+    /// views onto the same two pages (manuals, 维护与配置) that the code and tests navigate by <see cref="PageIndex"/>.
+    /// </summary>
+    public IReadOnlyList<string> Pages { get; } = ["制册", "手册列表", "章节库", "机型资料", "标准释义", "系统设置"];
     public string DataFolder => _services.Paths.Root;
+
+    private int? _lastManualId;
+    private bool _navSyncing;
+
+    /// <summary>Which sidebar entry matches what is on screen.</summary>
+    public int NavIndex
+    {
+        get => CurrentPage switch
+        {
+            WorkbenchViewModel => 0,
+            ManualListViewModel or ReferenceImportViewModel => 1,
+            _ => PageIndex == 0 ? 1 : Maintenance.SelectedIndex switch { 2 => 2, 0 or 1 => 3, 3 => 4, _ => 5 },
+        };
+        set
+        {
+            if (_navSyncing || value == NavIndex) return;
+            _ = GoToNavAsync(value);
+        }
+    }
+
+    private void RefreshNav()
+    {
+        _navSyncing = true;
+        OnPropertyChanged(nameof(NavIndex));
+        _navSyncing = false;
+    }
+
+    private async Task GoToNavAsync(int index)
+    {
+        try
+        {
+            if (CurrentPage is IUnsavedWork work
+                && !await PendingEdits.ResolveAsync(_services.Dialogs, work, "离开此页面前，要保存当前修改吗？"))
+            {
+                RefreshNav();
+                return;
+            }
+            switch (index)
+            {
+                case 0 when _lastManualId is int id && _services.Manuals.Load(id) is not null:
+                    OpenWorkbench(id);
+                    break;
+                case 0 or 1:
+                    ShowManuals();
+                    break;
+                default:
+                    SetIndexSilently(1);
+                    Maintenance.ShowSection(index switch { 2 => 2, 3 => 0, 4 => 3, _ => 4 });
+                    CurrentPage = Maintenance;
+                    Maintenance.Activate();
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+        }
+        RefreshNav();
+    }
+
+    partial void OnCurrentPageChanged(ViewModelBase value) => RefreshNav();
 
     [ObservableProperty]
     public partial ViewModelBase CurrentPage { get; set; }
@@ -124,11 +189,13 @@ public sealed partial class MainViewModel : ViewModelBase
         _navigating = true;
         PageIndex = index;
         _navigating = false;
+        RefreshNav();
     }
 
     public void OpenWorkbench(int manualId)
     {
         SetIndexSilently(0);
+        _lastManualId = manualId;
         CurrentPage = new WorkbenchViewModel(_services, this, manualId);
     }
 

@@ -276,9 +276,9 @@ public sealed class CaptureTests : IDisposable
             using var ocr = new PaddleOcrEngine();
             var source = new WindowScreenSource(window.Handle, null, mode);
             initial = await ObserveWindowAsync(source, ocr, "initial");
-            // The sidebar has two entries; 维护与配置 opens on its first tab, the machine editor.
+            // The sidebar's 机型资料 opens the machine editor.
             var maintenance = initial.Texts
-                .Where(t => TextMatching.Normalize(t.Text) is "维护与配置" or "維護與配置")
+                .Where(t => TextMatching.Normalize(t.Text) is "机型资料" or "機型資料")
                 .MinBy(t => t.Box.X);
             Assert.NotNull(maintenance);
             await source.ClickAsync(maintenance.Box.X + maintenance.Box.Width / 2, maintenance.Box.Y + maintenance.Box.Height / 2);
@@ -293,7 +293,7 @@ public sealed class CaptureTests : IDisposable
                 stableMatches = isMachinesPage ? stableMatches + 1 : 0;
             }
             Assert.True(stableMatches >= 2,
-                "点击一次「维护与配置」后，未连续两次观察到稳定的机型编辑页。" + Environment.NewLine + string.Join(Environment.NewLine, observations));
+                "点击一次「机型资料」后，未连续两次观察到稳定的机型编辑页。" + Environment.NewLine + string.Join(Environment.NewLine, observations));
 
             // The app writes its own log from the first moment.
             var logFile = Assert.Single(Directory.GetFiles(Path.Combine(data, "logs"), "manualstudio-*.log"));

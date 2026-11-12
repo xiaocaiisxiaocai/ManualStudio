@@ -3,23 +3,22 @@
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
              x:Class="ManualStudio.Desktop.Views.MaintenanceView"
              x:DataType="vm:MaintenanceViewModel">
-    <Grid RowDefinitions="Auto,*" Margin="16,12,0,0">
-        <TextBlock Classes="h1" Text="维护与配置" Margin="4,0,4,8" />
-
-        <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedIndex}">
-            <TabItem Header="机型资料">
+    <!-- The sidebar chooses the group; only 机型资料 has two tabs, so every other group shows no tab strip. -->
+    <Grid Margin="16,12,0,0">
+        <TabControl SelectedIndex="{Binding SelectedIndex}">
+            <TabItem Header="机型资料" IsVisible="{Binding ShowMachineTabs}">
                 <ContentControl Content="{Binding Machines}" />
             </TabItem>
-            <TabItem Header="机型常用章节">
+            <TabItem Header="机型常用章节" IsVisible="{Binding ShowMachineTabs}">
                 <ContentControl Content="{Binding ChapterDefaults}" />
             </TabItem>
-            <TabItem Header="章节内容">
+            <TabItem Header="章节库" IsVisible="{Binding ShowLibraryTab}">
                 <ContentControl Content="{Binding Library}" />
             </TabItem>
-            <TabItem Header="标准释义">
+            <TabItem Header="标准释义" IsVisible="{Binding ShowLabelsTab}">
                 <ContentControl Content="{Binding Labels}" />
             </TabItem>
-            <TabItem Header="系统设置">
+            <TabItem Header="系统设置" IsVisible="{Binding ShowSettingsTab}">
                 <ContentControl Content="{Binding Settings}" />
             </TabItem>
         </TabControl>

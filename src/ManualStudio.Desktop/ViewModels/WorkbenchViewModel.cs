@@ -84,6 +84,35 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     }
 
     public string MachineLabel { get; }
+
+    /// <summary>What the manual is made from, shown as chips under the title.</summary>
+    [ObservableProperty] public partial string ScreenCountText { get; set; } = "";
+    [ObservableProperty] public partial string PartsCountText { get; set; } = "";
+    [ObservableProperty] public partial string DocumentCountText { get; set; } = "";
+
+    /// <summary>The steps of making a manual, each done or still to do; they follow the real state of the manual.</summary>
+    public ObservableCollection<StepViewModel> Steps { get; } = [];
+
+    /// <summary>Languages other than Traditional Chinese are placeholders until translation comes back.</summary>
+    public IReadOnlyList<string> OtherLanguages { get; } = ["English", "ไทย", "Tiếng Việt"];
+
+    private void RefreshOverview(RenderedManual rendered, IReadOnlyList<Issue> issues)
+    {
+        var screens = _services.Hmi.Screens(_manual).Count;
+        var parts = rendered.AllSections().Where(s => s.ModuleType == ModuleType.Bom)
+            .SelectMany(s => s.Blocks).OfType<ManualStudio.Core.Content.TableBlock>().Sum(t => t.Rows.Count);
+        var documents = _services.Ai.Documents(_manual.MachineId).Count;
+        ScreenCountText = $"人机画面 {screens}";
+        PartsCountText = $"料件清单 {parts} 行";
+        DocumentCountText = $"规格/PLC/报警 {documents} 份";
+        var blocking = issues.Count(ReleaseRules.Blocks);
+        Steps.Clear();
+        Steps.Add(new StepViewModel("章节组装", true));
+        Steps.Add(new StepViewModel(screens > 0 ? $"人机画面 {screens} 张" : "人机画面", screens > 0));
+        Steps.Add(new StepViewModel(parts > 0 ? $"料件清单 {parts} 行" : "料件清单", parts > 0));
+        Steps.Add(new StepViewModel("检查", blocking == 0));
+        Steps.Add(new StepViewModel("生成 Word", false));
+    }
     public IReadOnlyList<Choice> LibraryTypes => Labels.AllModuleTypes;
     public ObservableCollection<LibraryItemViewModel> LibraryItems { get; } = [];
     public ObservableCollection<NodeViewModel> Roots { get; } = [];
@@ -95,6 +124,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [ObservableProperty] public partial string RenderedTitle { get; set; } = "";
     [ObservableProperty] public partial string Status { get; set; } = "";
     [ObservableProperty] public partial string IssueSummary { get; set; } = "";
+    [ObservableProperty] public partial string IssueHeader { get; set; } = "待检查";
     [ObservableProperty] public partial bool IsIssuesExpanded { get; set; }
     [ObservableProperty] public partial string LibrarySearch { get; set; } = "";
     [ObservableProperty] public partial Choice LibraryType { get; set; }
@@ -233,11 +263,15 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 Roots.Add(BuildNode(root, null, collapsed, flagged));
 
             Issues.Clear();
+            var whereById = render.Manual.AllSections().ToDictionary(s => s.NodeId, s => s.Heading);
+            string WhereOf(int? nodeId) => nodeId is int id && whereById.TryGetValue(id, out var heading) ? heading : "";
             foreach (var issue in render.Issues.OrderByDescending(i => i.Severity))
-                Issues.Add(new IssueViewModel(issue));
-            foreach (var conflict in SixChapterConflictChecks.Check(render.Manual))
+                Issues.Add(new IssueViewModel(issue) { Where = WhereOf(issue.NodeId) });
+            // An empty chapter is already listed by the renderer; the conflict check would only repeat it as 不一致.
+            foreach (var conflict in SixChapterConflictChecks.Check(render.Manual).Where(c => !c.Problem.StartsWith("章节尚无内容", StringComparison.Ordinal)))
                 Issues.Add(new IssueViewModel(new Issue(conflict.Severity, "content.conflict",
-                    conflict.Problem + "\n" + conflict.Quote + "\n" + conflict.Suggestion, conflict.NodeId)));
+                    conflict.Problem + "\n" + conflict.Quote + "\n" + conflict.Suggestion, conflict.NodeId))
+                { Where = WhereOf(conflict.NodeId) });
             var errors = render.Issues.Count(i => i.Severity == IssueSeverity.Error);
             var warnings = render.Issues.Count(i => i.Severity == IssueSeverity.Warning);
             IssueSummary = $"检查结果：{Issues.Count} 项，错误 {errors}，完整性警告 {warnings}";
@@ -246,7 +280,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             // Node ids change when the structure is saved, so AI findings are re-linked by section heading.
             var byHeading = render.Manual.AllSections().GroupBy(s => s.Heading).ToDictionary(g => g.Key, g => g.First().NodeId);
             foreach (var finding in _aiFindings)
-                Issues.Add(new IssueViewModel(AiIssue(finding, byHeading.TryGetValue(finding.Section, out var id) ? id : null)));
+            {
+                var issue = AiIssue(finding, byHeading.TryGetValue(finding.Section, out var id) ? id : null);
+                Issues.Add(new IssueViewModel(issue) { Where = WhereOf(issue.NodeId) });
+            }
+            IssueHeader = $"待检查  {Issues.Count} 项 · 点击定位";
+            RefreshOverview(render.Manual, render.Issues);
             if (_aiFindings.Count > 0)
                 IssueSummary += $"；AI 意见 {_aiFindings.Count} 条";
 
