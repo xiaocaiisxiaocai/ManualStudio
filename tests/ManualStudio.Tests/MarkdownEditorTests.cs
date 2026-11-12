@@ -1,4 +1,5 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -59,6 +60,27 @@ public sealed class MarkdownEditorTests
                 var first = view.GetOrConstructVisualLine(editor.Document.GetLineByNumber(1));
                 Assert.Contains(first.Elements, e => e.DocumentLength == 2 && e.VisualLength <= 1);
 
+                // The format bar floats over the selection, wherever it is in a long text, and works from there.
+                var box = Assert.Single(window.GetVisualDescendants().OfType<MarkdownTextBox>());
+                var bar = box.FindControl<Popup>("FormatBar")!;
+                Assert.False(bar.IsOpen);
+                var noticeLine = editor.Document.GetLineByNumber(editor.Document.LineCount);
+                editor.TextArea.Focus();
+                editor.Select(noticeLine.Offset + 2, 2);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(bar.IsOpen);
+                Assert.True(bar.PlacementRect!.Value.Y > 0);
+                var output = Path.Combine(ArchitectureTests.TestRoot(), "out", "markdown-editor");
+                Directory.CreateDirectory(output);
+                window.CaptureRenderedFrame()!.Save(Path.Combine(output, "format-bar.png"), new PngBitmapEncoderOptions());
+                box.FindControl<Button>("BoldButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Assert.Contains("**注意**", run.Markdown);
+                editor.Select(0, 0);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(bar.IsOpen);
+                run.Markdown = Text;
+                Dispatcher.UIThread.RunJobs();
+
                 // Typing in the box reaches the model; the save still produces the same blocks as before.
                 editor.Document.Insert(editor.Document.TextLength, "\n\n第二段。");
                 Assert.EndsWith("第二段。", run.Markdown);
@@ -72,8 +94,6 @@ public sealed class MarkdownEditorTests
                 await workbench.ManualPreview.First(p => p.Section.Blocks.OfType<ManualStudio.Core.Content.SubheadingBlock>().Any())
                     .AdjustCommand.ExecuteAsync(null);
                 Dispatcher.UIThread.RunJobs();
-                var output = Path.Combine(ArchitectureTests.TestRoot(), "out", "markdown-editor");
-                Directory.CreateDirectory(output);
                 window.CaptureRenderedFrame()!.Save(Path.Combine(output, "editor.png"), new PngBitmapEncoderOptions());
                 window.Close();
                 return true;

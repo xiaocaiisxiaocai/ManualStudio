@@ -4,19 +4,38 @@
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
              x:Class="ManualStudio.Desktop.Views.MarkdownTextBox"
              x:DataType="vm:TextRunBlockViewModel">
-    <!-- One box for a whole run of text, shown with its formatting: an empty line starts a new paragraph. -->
-    <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="0,0,0,4">
-            <Button x:Name="BoldButton" Content="B" FontWeight="Bold" Classes="small" Click="OnBold" ToolTip.Tip="选中文字后点：粗体" />
-            <Button x:Name="HeadingButton" Content="小标题" Classes="small" Click="OnHeading" />
-            <Button x:Name="ListButton" Content="列表" Classes="small" Click="OnList" />
-            <Button x:Name="NoticeButton" Content="注意提示" Classes="small" Click="OnNotice" />
-        </StackPanel>
+    <!-- One box for a whole run of text, shown with its formatting. The format bar floats over the selection,
+         so it is always next to the text being edited; right-click and Ctrl+B do the same. -->
+    <Panel>
         <Border BorderBrush="{DynamicResource InputBorder}" BorderThickness="1" CornerRadius="4" Background="White">
             <ae:TextEditor x:Name="Editor" WordWrap="True" ShowLineNumbers="False" MinHeight="120" Padding="8,6"
-                           FontSize="14" FontFamily="Microsoft JhengHei UI, Microsoft YaHei UI, Segoe UI"
+                           FontSize="14"
                            Foreground="#1F2937" Background="Transparent"
-                           HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled" />
+                           HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+                <ae:TextEditor.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="粗体" InputGesture="Ctrl+B" Click="OnBold" />
+                        <MenuItem Header="小标题" Click="OnHeading" />
+                        <MenuItem Header="列表" Click="OnList" />
+                        <MenuItem Header="注意提示" Click="OnNotice" />
+                        <Separator />
+                        <MenuItem Header="剪切" InputGesture="Ctrl+X" Click="OnCut" />
+                        <MenuItem Header="复制" InputGesture="Ctrl+C" Click="OnCopy" />
+                        <MenuItem Header="粘贴" InputGesture="Ctrl+V" Click="OnPaste" />
+                    </ContextMenu>
+                </ae:TextEditor.ContextMenu>
+            </ae:TextEditor>
         </Border>
-    </DockPanel>
+        <Popup x:Name="FormatBar" Placement="TopEdgeAlignedLeft" IsLightDismissEnabled="False" VerticalOffset="-4">
+            <Border Background="White" BorderBrush="{DynamicResource InputBorder}" BorderThickness="1" CornerRadius="6"
+                    Padding="4" BoxShadow="0 2 8 0 #33000000">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Button x:Name="BoldButton" Content="B" FontWeight="Bold" Classes="small" Focusable="False" Click="OnBold" />
+                    <Button x:Name="HeadingButton" Content="小标题" Classes="small" Focusable="False" Click="OnHeading" />
+                    <Button x:Name="ListButton" Content="列表" Classes="small" Focusable="False" Click="OnList" />
+                    <Button x:Name="NoticeButton" Content="注意提示" Classes="small" Focusable="False" Click="OnNotice" />
+                </StackPanel>
+            </Border>
+        </Popup>
+    </Panel>
 </UserControl>

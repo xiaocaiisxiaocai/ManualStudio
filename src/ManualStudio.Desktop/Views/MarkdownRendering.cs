@@ -72,10 +72,10 @@ internal sealed class MarkdownMarkGenerator : VisualLineElementGenerator
         var mark = MarksFrom(offset).FirstOrDefault(m => m.Start == offset);
         if (mark.Length == 0)
             return null;
-        Control shown = mark.Kind == MarkdownMarks.Kind.Bullet
-            ? new TextBlock { Text = "•  ", Foreground = Brushes.DimGray }
-            : new Border { Width = 0, Height = 0 };
-        return new InlineObjectElement(mark.Length, shown);
+        // The bullet is drawn as text of the line itself, so it does not change the line height.
+        return mark.Kind == MarkdownMarks.Kind.Bullet
+            ? new FormattedTextElement("•  ", mark.Length)
+            : new InlineObjectElement(mark.Length, new Border { Width = 0, Height = 0 });
     }
 }
 
