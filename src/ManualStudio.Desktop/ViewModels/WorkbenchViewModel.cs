@@ -110,34 +110,32 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [ObservableProperty] public partial bool IsImportBusy { get; set; }
     public ObservableCollection<PreviewSectionViewModel> ManualPreview { get; } = [];
 
+    /// <summary>
+    /// Clicking a section edits it where it is, like a document. The section left behind is saved on the way: there is no
+    /// 完成 and no prompt. Shared sections are edited here too and saved into the module library.
+    /// </summary>
     internal async Task BeginPreviewEditAsync(int nodeId)
     {
-        var target = Roots.SelectMany(n => n.SelfAndDescendants()).FirstOrDefault(n => n.Node.Id == nodeId);
-        if (target is null) return;
-        // Shared content is maintained once, in the module library; this manual (and every other one) then shows it.
-        if (target.Node.ModuleId is int moduleId && _shared.Contains(moduleId))
+        var node = _manual.Nodes.FirstOrDefault(n => n.Id == nodeId);
+        if (node is null || node == _inlineEditingNode) return;
+        if (HasPendingEdits)
         {
-            if (!await EnsureEditorSavedAsync("修改共用内容前，要保存当前修改吗？")) return;
-            if (_main.EditSharedSection(this, moduleId, nodeId)) return;
+            if (!await TryAsync(PersistEditor)) return;
+            Rebuild(node);
         }
+        var target = Roots.SelectMany(n => n.SelfAndDescendants()).FirstOrDefault(n => n.Node == node);
+        if (target is null) return;
         _suppressSelection = true;
         SelectedNode = target;
         _suppressSelection = false;
-        var version = ++_switchVersion;
-        await SwitchEditorAsync(target, version);
-        if (version != _switchVersion || _editorNode != target.Node) return;
+        ++_switchVersion;
+        LoadEditor(target);
         _inlineEditingNode = target.Node;
         RefreshInlineEditors();
     }
 
-    public int MachineId => _manual.MachineId;
-
-    /// <summary>Back from editing shared content in the module library: show the new version where the user left off.</summary>
-    internal void ReloadAfterSharedEdit(int nodeId)
-    {
-        Rebuild(_manual.Nodes.FirstOrDefault(n => n.Id == nodeId));
-        Status = "共用内容已更新，所有使用它的手册都会显示新内容。";
-    }
+    /// <summary>The workbench saves by itself when the user leaves a section or the page.</summary>
+    public bool SavesAutomatically => true;
 
     internal void CancelPreviewEdit()
     {
@@ -477,28 +475,17 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             return;
         if (HasPendingEdits)
         {
-            var decision = await _services.Dialogs.AskSaveAsync("未保存的修改",
-                "当前内容有未保存的修改，切换到别的节点前要保存吗？");
-            if (version != _switchVersion)
-                return; // a newer selection arrived while the prompt was open
-            if (decision == SaveDecision.Cancel)
+            // Leaving a section saves it; only a failed save keeps the user where they were.
+            if (!await TryAsync(PersistEditor))
             {
                 RestoreNodeSelection();
                 return;
             }
-            if (decision == SaveDecision.Save)
-            {
-                if (!await TryAsync(PersistEditor))
-                {
-                    RestoreNodeSelection();
-                    return;
-                }
-                if (version != _switchVersion)
-                    return;
-                // Saving a chapter rewrites the node rows, so the tree has to be rebuilt before showing the new node.
-                Rebuild(target?.Node);
+            if (version != _switchVersion)
                 return;
-            }
+            // Saving rewrites the node rows, so the tree has to be rebuilt before showing the new node.
+            Rebuild(target?.Node);
+            return;
         }
         if (version == _switchVersion)
             LoadEditor(target);
@@ -547,6 +534,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         }
 
         var module = content.Module;
+        var shared = _shared.Contains(module.Id);
         string info;
         if (ModuleResolver.RequiresCopyOnEdit(module, _lineage))
         {
@@ -563,8 +551,9 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         var values = ManualRenderer.BuildVariables(_manual, _lineage,
             new RenderOptions { GlobalVariables = _services.Settings.GlobalVariables() });
         values[VariableCatalog.ManualTitle] = _savedManualTitle;
+        // Shared text is saved into the library, so machine values shown in it must go back as their fields.
         Editor = new ModuleEditorViewModel(_services, module.Type, content.Title, content.Blocks.Select(b => b.Clone()),
-            content.Condition, info, _lineage, module.Key, values);
+            content.Condition, info, _lineage, module.Key, values, preserveAutomaticFields: shared);
     }
 
     /// <summary>Writes the open editor to the database without rebuilding. Returns true when something was saved.</summary>
@@ -591,7 +580,20 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 return true;
             case ModuleEditorViewModel module when module.IsDirty && _editorNode is not null:
                 _aiFindings = [];
-                _services.Manuals.SaveNodeContent(_manual, _editorNode, module.BuildTitle(), module.BuildBlocks(), module.BuildCondition(), _services.Author);
+                if (_editorNode.ModuleId is int sharedId && _shared.Contains(sharedId)
+                    && _services.Library.Get(sharedId) is { } library)
+                {
+                    // Shared content is maintained once: every manual using it shows the change.
+                    library.Title = module.BuildTitle();
+                    library.Blocks = module.BuildBlocks();
+                    library.Condition = module.BuildCondition();
+                    _services.Library.Save(library, _services.Author);
+                    Status = "共用内容已更新，所有使用它的手册都会显示新内容。";
+                }
+                else
+                {
+                    _services.Manuals.SaveNodeContent(_manual, _editorNode, module.BuildTitle(), module.BuildBlocks(), module.BuildCondition(), _services.Author);
+                }
                 module.IsDirty = false;
                 return true;
             default:
@@ -1224,11 +1226,11 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         PendingEdits.ResolveAsync(_services.Dialogs, this, "离开工作台前，要保存当前修改吗？");
 
     /// <summary>
-    /// Ask before an action that rebuilds the editor from the database (the rebuilder would otherwise throw the edits away).
-    /// False means the user cancelled and the caller must not continue.
+    /// Saves open edits before an action that rebuilds the editor from the database. No question is asked: the workbench
+    /// saves by itself. False means the save failed (the message was shown) and the caller must not continue.
     /// </summary>
-    private Task<bool> EnsureEditorSavedAsync(string question) =>
-        PendingEdits.ResolveAsync(_services.Dialogs, this, question);
+    private async Task<bool> EnsureEditorSavedAsync(string reason) =>
+        !HasUnsavedChanges || await TryAsync(PersistEditor);
 
     private async Task<bool> TryAsync(Action action)
     {

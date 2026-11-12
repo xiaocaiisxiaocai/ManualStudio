@@ -30,6 +30,8 @@ public partial class WorkbenchView : UserControl
         StructureTree.AddHandler(PointerPressedEvent, OnSourcePressed, RoutingStrategies.Tunnel);
         StructureTree.AddHandler(PointerMovedEvent, OnSourceMoved, RoutingStrategies.Tunnel);
 
+        DocumentSections.AddHandler(PointerPressedEvent, OnSectionPressed, RoutingStrategies.Bubble);
+        AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         DragDrop.SetAllowDrop(StructureTree, true);
         StructureTree.AddHandler(DragDrop.DragOverEvent, OnDragOver);
         StructureTree.AddHandler(DragDrop.DropEvent, OnDrop);
@@ -64,6 +66,31 @@ public partial class WorkbenchView : UserControl
     }
 
     private WorkbenchViewModel? ViewModel => DataContext as WorkbenchViewModel;
+
+    /// <summary>Clicking a section of the document edits it in place; the section left behind is saved by the view model.</summary>
+    private void OnSectionPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is not Visual source || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        // Clicks on buttons (写正文) and inside an open editor keep their own meaning.
+        if (source.GetSelfAndVisualAncestors().Any(v => v is Button or TextBox or AvaloniaEdit.TextEditor or DataGrid))
+            return;
+        var section = source.GetSelfAndVisualAncestors().OfType<Border>()
+            .Select(b => b.Tag).OfType<PreviewSectionViewModel>().FirstOrDefault();
+        if (section is { IsAdjusting: false, CanEdit: true })
+            section.AdjustCommand.Execute(null);
+    }
+
+    /// <summary>Esc abandons the open section's changes.</summary>
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || ViewModel is not { } vm) return;
+        if (vm.ManualPreview.FirstOrDefault(p => p.IsAdjusting) is { } open)
+        {
+            open.CancelCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
 
     private void OnSourcePressed(object? sender, PointerPressedEventArgs e)
     {

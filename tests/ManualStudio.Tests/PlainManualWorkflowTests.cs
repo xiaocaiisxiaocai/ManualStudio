@@ -91,14 +91,12 @@ public sealed class PlainManualWorkflowTests
                 await workbench.SaveEditorCommand.ExecuteAsync(null);
                 Assert.False(workbench.HasUnsavedChanges);
                 Assert.Contains("{型號}", services.Manuals.Load(legacy.Id)!.Title);
-                // Shared content opens in the module library with this manual's machine as preview.
+                // Shared content is edited right where it is, and saved into the library.
                 var section = workbench.ManualPreview.Single(item => item.Section.ModuleId == shared.Id);
                 Assert.True(section.IsShared);
                 await section.AdjustCommand.ExecuteAsync(null);
-                Assert.IsType<MaintenanceViewModel>(main.CurrentPage);
-                Assert.True(main.Library.CanReturn);
-                Assert.True(main.Library.IsEditingContent);
-                var editor = main.Library.Editor!;
+                Assert.Same(workbench, main.CurrentPage);
+                var editor = Assert.IsType<ModuleEditorViewModel>(section.Editor);
                 Assert.DoesNotContain("{", editor.Title);
                 // Text before the table is one box; the table keeps its own editor; the hidden option stays out of sight.
                 Assert.Equal(3, editor.DisplayBlocks.Count());
@@ -111,10 +109,8 @@ public sealed class PlainManualWorkflowTests
                     new List<IReadOnlyList<string>> { new[] { "电源", "380V" }, new[] { "备注", "改后的备注" } });
                 Dispatcher.UIThread.RunJobs();
                 Snap(window, output, "plain-adjustment.png");
-                await main.Library.SaveCommand.ExecuteAsync(null);
-                // Saving goes back to the manual, which shows the new shared version.
+                await section.SaveCommand.ExecuteAsync(null);
                 Assert.Same(workbench, main.CurrentPage);
-                Assert.False(main.Library.CanReturn);
                 var saved = services.Library.Get(shared.Id)!;
                 Assert.Equal("{型號} 动作说明", saved.Title);
                 Assert.Contains("{電源}", saved.Blocks.OfType<ParagraphBlock>().First().Text);

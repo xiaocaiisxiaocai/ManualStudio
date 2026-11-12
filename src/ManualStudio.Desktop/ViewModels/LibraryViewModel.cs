@@ -93,62 +93,8 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
     public bool HasMetadataChanges => _module is not null && (Snapshot() != _snapshot
         || Editor?.ConditionText != (_module.Condition?.ToString() ?? ""));
 
-    /// <summary>Set while a shared section is edited on behalf of a manual; saving or cancelling goes back there.</summary>
-    private Action? _returnTo;
-    public bool CanReturn => _returnTo is not null;
-
-    /// <summary>
-    /// Opens one module for editing on behalf of a manual: its chapter, the manual's machine as preview, the editor open.
-    /// Returns false when the module is not in this list (per-manual content) or the page holds unsaved edits.
-    /// </summary>
-    public bool OpenForEditing(int moduleId, int machineId, Action returnTo)
-    {
-        Activate();
-        if (HasUnsavedChanges)
-            return false;
-        if (_chapterByModule.TryGetValue(moduleId, out var chapter)
-            && Chapters.FirstOrDefault(c => (ManualChapter)c.Value == chapter) is { } chapterChoice)
-        {
-            RestoreChapterFilter(chapterChoice);
-            _activeChapterFilter = chapterChoice;
-        }
-        _suppressPreviewSelection = true;
-        PreviewMachine = MachineChoices.FirstOrDefault(c => (int)c.Value == machineId) ?? PreviewMachine;
-        _suppressPreviewSelection = false;
-        Search = "";
-        Refresh(moduleId);
-        if (Items.FirstOrDefault(i => i.Module.Id == moduleId) is not { } item)
-            return false;
-        SelectAndLoad(item);
-        IsEditingContent = CanEditContent;
-        _returnTo = returnTo;
-        OnPropertyChanged(nameof(CanReturn));
-        Status = "正在修改共用内容，保存后所有使用它的手册都会更新。";
-        return true;
-    }
-
-    private void ReturnIfRequested()
-    {
-        var back = _returnTo;
-        _returnTo = null;
-        OnPropertyChanged(nameof(CanReturn));
-        back?.Invoke();
-    }
-
-    [RelayCommand]
-    private async Task ReturnToManual()
-    {
-        if (await PendingEdits.ResolveAsync(services.Dialogs, this, "返回手册前，要保存当前修改吗？"))
-            ReturnIfRequested();
-    }
-
     public void Activate()
     {
-        if (_returnTo is not null)
-        {
-            _returnTo = null;
-            OnPropertyChanged(nameof(CanReturn));
-        }
         var hadUnsavedChanges = HasUnsavedChanges;
         var selectedId = SelectedItem?.Module.Id ?? _module?.Id;
         var machines = services.Machines.List();
@@ -582,7 +528,6 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
         if (!Editor.IsDirty)
         {
             IsEditingContent = false;
-            ReturnIfRequested();
             return;
         }
         var decision = await services.Dialogs.AskSaveAsync("正文尚未保存", $"要保存「{Editor.Title}」的正文修改吗？");
@@ -593,14 +538,12 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
             if (await SaveCoreAsync())
             {
                 IsEditingContent = false;
-                ReturnIfRequested();
             }
             return;
         }
         Editor = CreateEditor(_module);
         IsEditingContent = false;
         Status = "已放弃正文修改。";
-        ReturnIfRequested();
     }
 
     [RelayCommand]
@@ -657,7 +600,6 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
         {
             IsEditingContent = false;
             Status = "已保存。所有使用这段内容的手册都会显示新内容；已发行的版本不受影响。";
-            ReturnIfRequested();
         }
     }
 

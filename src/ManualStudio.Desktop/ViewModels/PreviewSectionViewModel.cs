@@ -17,6 +17,9 @@ public sealed partial class PreviewSectionViewModel(WorkbenchViewModel owner, Re
     public bool IsEmptySection => IsEmpty && Section.ModuleId is not null;
     /// <summary>Maintained in the module library; 调整 opens it there and every manual using it follows the change.</summary>
     public bool IsShared { get; init; }
+
+    /// <summary>Every section with content of its own can be clicked and edited; an empty chapter offers 写正文 instead.</summary>
+    public bool CanEdit => !IsEmptyChapter;
     [RelayCommand] private Task WriteAsync() => owner.AddSectionToChapterAsync(Section.NodeId);
     [ObservableProperty] public partial bool IsAdjusting { get; set; }
     [ObservableProperty] public partial ViewModelBase? Editor { get; set; }

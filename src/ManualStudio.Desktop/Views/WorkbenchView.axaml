@@ -10,10 +10,8 @@
    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
   </Style>
   <Style Selector="WrapPanel.workbench-tools > Button"><Setter Property="Margin" Value="8,0,0,0"/></Style>
-  <!-- 「调整」 stays visible but quiet, and becomes full strength on the section under the pointer. -->
-  <Style Selector="Border.section Button.adjust"><Setter Property="Opacity" Value="0.45"/></Style>
-  <Style Selector="Border.section:pointerover Button.adjust"><Setter Property="Opacity" Value="1"/></Style>
-  <Style Selector="Border.section Button.adjust:focus-within"><Setter Property="Opacity" Value="1"/></Style>
+  <!-- A section is edited where it is: clicking it opens its text, the one under the pointer is tinted. -->
+  <Style Selector="Border.section:pointerover"><Setter Property="Background" Value="#F8FAFC"/></Style>
  </UserControl.Styles>
  <Grid RowDefinitions="Auto,*,Auto" IsEnabled="{Binding !IsImportBusy}">
   <!-- One row: where am I (back + title) on the left, the daily steps on the right; saving happens inside each section. -->
@@ -95,22 +93,17 @@
       <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewSectionViewModel">
        <Border Tag="{Binding}" Classes="section" Background="Transparent" Padding="8,8,8,16" Margin="0,0,0,8" BorderThickness="0,0,0,1" BorderBrush="#F1F5F9">
         <StackPanel Spacing="8">
-         <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding !IsAdjusting}">
+         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="{Binding HeadingSize}" TextWrapping="Wrap"/>
           <TextBlock Grid.Column="1" Text="共用" Classes="muted" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"
-                     IsVisible="{Binding IsShared}" ToolTip.Tip="在模块库中维护，所有使用它的手册一起更新"/>
-          <Button Grid.Column="2" Content="调整" Command="{Binding AdjustCommand}" IsVisible="{Binding !IsAdjusting}" Classes="small adjust" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                     IsVisible="{Binding IsShared}" ToolTip.Tip="所有使用它的手册一起更新"/>
          </Grid>
          <StackPanel IsVisible="{Binding !IsAdjusting}">
           <views:BlocksPreview DataContext="{Binding Section.Blocks}"/>
           <TextBlock Text="暂无内容" Classes="muted" IsVisible="{Binding IsEmptySection}"/>
           <Button Content="＋ 写正文" Command="{Binding WriteCommand}" IsVisible="{Binding IsEmptyChapter}" HorizontalAlignment="Left"/>
          </StackPanel>
-         <StackPanel IsVisible="{Binding IsAdjusting}" Spacing="12">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-           <Button Content="完成" Command="{Binding SaveCommand}" Classes="accent"/>
-           <Button Content="取消" Command="{Binding CancelCommand}"/>
-          </StackPanel>
+         <StackPanel IsVisible="{Binding IsAdjusting}">
           <views:InlineSectionEditorView DataContext="{Binding Editor}"/>
          </StackPanel>
         </StackPanel>

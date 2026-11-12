@@ -21,6 +21,9 @@ public interface IUnsavedWork
     /// </summary>
     bool CanSave => true;
 
+    /// <summary>Pages that save by themselves (the workbench) are saved without asking when the user leaves them.</summary>
+    bool SavesAutomatically => false;
+
     /// <summary>
     /// Drops edits that cannot be saved. Called only after the user explicitly chose to leave, so a page whose state does
     /// not survive navigation (the review notes, the reference-import preview) stops asking on every later visit.
@@ -44,6 +47,8 @@ public static class PendingEdits
     {
         if (!work.HasUnsavedChanges)
             return true;
+        if (work.SavesAutomatically)
+            return await work.TrySavePendingAsync();
         if (!work.CanSave)
         {
             if (!await dialogs.ConfirmAsync("未保存的修改",

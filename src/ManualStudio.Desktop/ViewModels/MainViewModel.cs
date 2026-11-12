@@ -141,29 +141,6 @@ public sealed partial class MainViewModel : ViewModelBase
         Machines.SelectedMachine = Machines.Machines.FirstOrDefault(machine => machine.Id == machineId);
     }
 
-    /// <summary>
-    /// Opens shared content of a manual in 维护与配置 → 章节内容, ready to edit; saving or cancelling returns to the manual.
-    /// Returns false (the manual stays on screen) when the library cannot show that module.
-    /// </summary>
-    public bool EditSharedSection(WorkbenchViewModel workbench, int moduleId, int nodeId)
-    {
-        SetIndexSilently(1);
-        CurrentPage = Maintenance;
-        Maintenance.ShowSection(2);
-        if (Library.OpenForEditing(moduleId, workbench.MachineId, () => ReturnToWorkbench(workbench, nodeId)))
-            return true;
-        SetIndexSilently(0);
-        CurrentPage = workbench;
-        return false;
-    }
-
-    private void ReturnToWorkbench(WorkbenchViewModel workbench, int nodeId)
-    {
-        SetIndexSilently(0);
-        CurrentPage = workbench;
-        workbench.ReloadAfterSharedEdit(nodeId);
-    }
-
     public void OpenOcrTool()
     {
         SetIndexSilently(1);

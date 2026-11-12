@@ -58,12 +58,12 @@ public sealed class PreviewWorkbenchTests
                 window.CaptureRenderedFrame()!.Save(Path.Combine(output, "preview-dark.png"), new PngBitmapEncoderOptions());
                 Application.Current.RequestedThemeVariant = priorTheme;
                 Dispatcher.UIThread.RunJobs();
-                // Shared content opens in the module library and returns to the manual when the edit is cancelled.
+                // Shared content is edited in place too; Esc (cancel) leaves it untouched.
                 var sharedSection = workbench.ManualPreview.First(s => s.IsShared && s.Section.Blocks.OfType<ParagraphBlock>().Any());
                 await sharedSection.AdjustCommand.ExecuteAsync(null);
-                Assert.IsType<MaintenanceViewModel>(main.CurrentPage);
-                Assert.True(main.Library.CanReturn);
-                await main.Library.CancelContentCommand.ExecuteAsync(null);
+                Assert.True(sharedSection.IsAdjusting);
+                sharedSection.CancelCommand.Execute(null);
+                Assert.False(sharedSection.IsAdjusting);
                 Assert.Same(workbench, main.CurrentPage);
                 // This manual's own text is adjusted in place.
                 await workbench.ManualPreview.First(s => s.IsEmptyChapter).WriteCommand.ExecuteAsync(null);
@@ -83,12 +83,14 @@ public sealed class PreviewWorkbenchTests
                 // Merely navigating the outline does not replace an active document edit.
                 workbench.SelectedNode = workbench.Roots.SelectMany(n => n.SelfAndDescendants()).First(n => n.Node.Id == other.Section.NodeId);
                 Assert.Same(editor, workbench.Editor);
-                dialogs.NextSave = SaveDecision.Cancel;
+                // Clicking another section saves this one on the way, without a question, and opens the other.
                 await other.AdjustCommand.ExecuteAsync(null);
-                Assert.True(section.IsAdjusting);
-                Assert.False(other.IsAdjusting);
-                Assert.Same(editor, workbench.Editor);
-                await section.SaveCommand.ExecuteAsync(null);
+                Dispatcher.UIThread.RunJobs();
+                var afterSwitch = workbench.ManualPreview.Single(s => s.IsAdjusting);
+                Assert.Equal(other.Section.Title, afterSwitch.Section.Title); // node ids are rewritten by a save
+                Assert.Contains(workbench.ManualPreview.SelectMany(s => s.Section.Blocks).OfType<ParagraphBlock>(),
+                    p => p.Text == "只调整当前预览中的段落。");
+                afterSwitch.CancelCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 Assert.All(workbench.ManualPreview, s => Assert.False(s.IsAdjusting));
                 var saved = workbench.ManualPreview.Single(s => s.Section.Blocks.OfType<ParagraphBlock>().Any(p => p.Text == "只调整当前预览中的段落。"));
