@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
+using ManualStudio.Core.Content;
 
 namespace ManualStudio.Desktop.Views;
 
@@ -11,44 +12,20 @@ namespace ManualStudio.Desktop.Views;
 /// <c>**</c> are hidden, <c>- </c> becomes a bullet. Their effect (bold, large headings, tinted notices) is drawn by
 /// <see cref="MarkdownColorizer"/>, so employees see the result instead of the syntax.
 /// </summary>
-internal static partial class MarkdownMarks
+internal static class MarkdownMarks
 {
     public enum Kind { Hide, Bullet }
 
     public readonly record struct Mark(int Start, int Length, Kind Kind);
 
-    [GeneratedRegex(@"^\s*#{1,6}\s*")]
-    public static partial Regex Heading();
+    public static System.Text.RegularExpressions.Regex Notice() => MarkdownSyntax.Notice();
+    public static System.Text.RegularExpressions.Regex Bold() => MarkdownSyntax.Bold();
+    public static System.Text.RegularExpressions.Regex NoticeWord() => MarkdownSyntax.NoticeWord();
 
-    [GeneratedRegex(@"^\s*[-*•・]\s+")]
-    public static partial Regex Bullet();
-
-    [GeneratedRegex(@"^\s*>\s?")]
-    public static partial Regex Notice();
-
-    [GeneratedRegex(@"\*\*(?=\S)(.+?)(?<=\S)\*\*")]
-    public static partial Regex Bold();
-
-    [GeneratedRegex(@"^(說明|说明|注意|警告|危險|危险)[：:]")]
-    public static partial Regex NoticeWord();
-
-    /// <summary>Marks of one line, in document offsets, in order.</summary>
-    public static IEnumerable<Mark> Of(string text, int lineOffset)
-    {
-        var marks = new List<Mark>();
-        if (Heading().Match(text) is { Success: true, Length: > 0 } heading && text.TrimStart().StartsWith('#'))
-            marks.Add(new Mark(lineOffset, heading.Length, Kind.Hide));
-        else if (Bullet().Match(text) is { Success: true } bullet)
-            marks.Add(new Mark(lineOffset, bullet.Length, Kind.Bullet));
-        else if (Notice().Match(text) is { Success: true } notice)
-            marks.Add(new Mark(lineOffset, notice.Length, Kind.Hide));
-        foreach (Match bold in Bold().Matches(text))
-        {
-            marks.Add(new Mark(lineOffset + bold.Index, 2, Kind.Hide));
-            marks.Add(new Mark(lineOffset + bold.Index + bold.Length - 2, 2, Kind.Hide));
-        }
-        return marks.Where(m => m.Length > 0).OrderBy(m => m.Start);
-    }
+    /// <summary>Marks of one line, in document offsets, in order (the same list the keys use).</summary>
+    public static IEnumerable<Mark> Of(string text, int lineOffset) =>
+        MarkdownSyntax.OfLine(text, lineOffset)
+            .Select(m => new Mark(m.Start, m.Length, m.Kind == MarkdownSyntax.MarkKind.Bullet ? Kind.Bullet : Kind.Hide));
 }
 
 /// <summary>Replaces the marks with nothing (or a bullet) in the rendered line; the text itself is unchanged.</summary>

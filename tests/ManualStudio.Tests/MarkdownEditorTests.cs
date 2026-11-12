@@ -106,4 +106,67 @@ public sealed class MarkdownEditorTests
             Directory.Delete(root, true);
         }
     }
+
+    /// <summary>Opening a section puts the caret in its text box, and Enter in a list item goes on with the list.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task Opening_a_section_puts_the_caret_in_the_text_and_Enter_continues_a_list()
+    {
+        var root = Directory.CreateTempSubdirectory("markdown-keys-").FullName;
+        var prior = Environment.GetEnvironmentVariable(AppPaths.RootVariable);
+        Environment.SetEnvironmentVariable(AppPaths.RootVariable, root);
+        try
+        {
+            using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+            await session.Dispatch(async () =>
+            {
+                var services = AppServices.Create(_ => new FakeChatClient("{}"));
+                var window = new MainWindow { Width = 1200, Height = 800 };
+                services.Dialogs = new AutoDialogs(new DialogService(window));
+                var machine = services.Machines.List().Single();
+                var manual = services.SixChapterManuals.Create(machine.Id, "按键测试", "MD-2").Manual;
+                var main = new MainViewModel(services);
+                window.DataContext = main;
+                window.Show();
+                main.OpenWorkbench(manual.Id);
+                Dispatcher.UIThread.RunJobs();
+                var workbench = Assert.IsType<WorkbenchViewModel>(main.CurrentPage);
+                ((AutoDialogs)services.Dialogs).NextText = "";
+                await workbench.ManualPreview.First(p => p.IsEmptyChapter).WriteCommand.ExecuteAsync(null);
+                var run = Assert.IsType<TextRunBlockViewModel>(Assert.Single(Assert.IsType<ModuleEditorViewModel>(workbench.Editor).Blocks));
+                run.Markdown = "- 放入 Tray";
+                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+
+                // Typing can start at once: the caret is already in the text box, at the end.
+                var editor = Assert.Single(window.GetVisualDescendants().OfType<TextEditor>());
+                Assert.True(editor.TextArea.IsFocused, "the text box should have the focus when a section opens");
+                Assert.Equal(editor.Document.TextLength, editor.CaretOffset);
+
+                // Enter at the end of an item starts the next item; Enter on the empty item ends the list.
+                window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+                Assert.Equal("- 放入 Tray\n- ", run.Markdown);
+                window.KeyTextInput("取出");
+                Assert.Equal("- 放入 Tray\n- 取出", run.Markdown);
+                window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+                window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+                Assert.Equal("- 放入 Tray\n- 取出\n", run.Markdown);
+
+                // Backspace at the start of an item turns it into a paragraph instead of leaving a stray dash.
+                run.Markdown = "- 单项";
+                Dispatcher.UIThread.RunJobs();
+                editor.CaretOffset = 2;
+                window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Backspace, Avalonia.Input.RawInputModifiers.None);
+                Assert.Equal("单项", run.Markdown);
+                window.Close();
+                return true;
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppPaths.RootVariable, prior);
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(root, true);
+        }
+    }
 }

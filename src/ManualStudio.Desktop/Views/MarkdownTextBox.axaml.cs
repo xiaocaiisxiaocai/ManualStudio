@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Rendering;
 using ManualStudio.Core.Content;
@@ -21,6 +23,8 @@ public partial class MarkdownTextBox : UserControl
 {
     private TextRunBlockViewModel? _model;
     private bool _syncing;
+    private bool _snapping;
+    private int _lastCaret;
 
     public MarkdownTextBox()
     {
@@ -38,10 +42,55 @@ public partial class MarkdownTextBox : UserControl
                 _model.Markdown = Editor.Text;
         };
         Editor.TextArea.SelectionChanged += (_, _) => UpdateFormatBar();
+        Editor.TextArea.Caret.PositionChanged += (_, _) => SnapCaret();
         Editor.TextArea.LostFocus += (_, _) => FormatBar.IsOpen = false;
         Editor.TextArea.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         DataContextChanged += (_, _) => Attach(DataContext as TextRunBlockViewModel);
         DetachedFromVisualTree += (_, _) => FormatBar.IsOpen = false;
+    }
+
+    /// <summary>Opening a section for editing puts the caret in its first text box, at the end, so typing can start at once.</summary>
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        // A box that was hidden (collapsed editor area) gets its size when it appears.
+        if (change.Property == BoundsProperty && change.GetOldValue<Rect>().Height == 0 && change.GetNewValue<Rect>().Height > 0)
+            Dispatcher.UIThread.Post(FocusIfFirst, DispatcherPriority.Loaded);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Dispatcher.UIThread.Post(FocusIfFirst, DispatcherPriority.Loaded);
+    }
+
+    private void FocusIfFirst()
+    {
+        if (!IsEffectivelyVisible || this.FindAncestorOfType<InlineSectionEditorView>() is not { } owner
+            || owner.GetVisualDescendants().OfType<MarkdownTextBox>().FirstOrDefault() != this)
+            return;
+        Editor.TextArea.Focus();
+        Editor.CaretOffset = Editor.Document.TextLength;
+        _lastCaret = Editor.CaretOffset;
+    }
+
+    /// <summary>A caret that lands inside a hidden mark (mouse, Home, selection) is moved to its edge.</summary>
+    private void SnapCaret()
+    {
+        if (_snapping)
+            return;
+        var current = Editor.CaretOffset;
+        if (Editor.SelectionLength == 0)
+        {
+            var snapped = MarkdownKeys.Snap(Editor.Text, _lastCaret, current);
+            if (snapped != current)
+            {
+                _snapping = true;
+                Editor.CaretOffset = snapped;
+                _snapping = false;
+            }
+        }
+        _lastCaret = Editor.CaretOffset;
     }
 
     private void Attach(TextRunBlockViewModel? model)
@@ -99,15 +148,66 @@ public partial class MarkdownTextBox : UserControl
         {
             Apply(MarkdownEditing.Bold);
             e.Handled = true;
+            return;
         }
+        if (e.KeyModifiers != KeyModifiers.None || Editor.SelectionLength != 0)
+            return;
+        var text = Editor.Text;
+        var caret = Editor.CaretOffset;
+        switch (e.Key)
+        {
+            case Key.Enter:
+                Handle(e, MarkdownKeys.Enter(text, caret, text.Contains("\r\n") ? "\r\n" : "\n"));
+                break;
+            case Key.Back:
+                Handle(e, MarkdownKeys.Backspace(text, caret));
+                break;
+            case Key.Delete:
+                Handle(e, MarkdownKeys.Delete(text, caret));
+                break;
+            case Key.Left or Key.Right:
+                var moved = MarkdownKeys.Move(text, caret, e.Key == Key.Left ? -1 : 1);
+                if (moved != caret)
+                {
+                    Editor.CaretOffset = moved;
+                    _lastCaret = moved;
+                }
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void Handle(KeyEventArgs e, MarkdownEdit? edit)
+    {
+        if (edit is null)
+            return;
+        Replace(edit.Value.Text, edit.Value.Caret);
+        e.Handled = true;
+    }
+
+    /// <summary>Writes the new text into the document as one small change, so undo and the caret stay natural.</summary>
+    private void Replace(string text, int caret)
+    {
+        var old = Editor.Text;
+        var prefix = 0;
+        while (prefix < old.Length && prefix < text.Length && old[prefix] == text[prefix])
+            prefix++;
+        var suffix = 0;
+        while (suffix < old.Length - prefix && suffix < text.Length - prefix
+               && old[old.Length - 1 - suffix] == text[text.Length - 1 - suffix])
+            suffix++;
+        _snapping = true;
+        Editor.Document.Replace(prefix, old.Length - prefix - suffix, text[prefix..(text.Length - suffix)]);
+        Editor.CaretOffset = Math.Clamp(caret, 0, Editor.Document.TextLength);
+        _snapping = false;
+        _lastCaret = Editor.CaretOffset;
     }
 
     private void Apply(Func<string, int, int, MarkdownEditing.Result> edit)
     {
         var start = Editor.SelectionStart;
         var result = edit(Editor.Text, start, start + Editor.SelectionLength);
-        // Replacing through the document keeps the change in the undo history.
-        Editor.Document.Replace(0, Editor.Document.TextLength, result.Text);
+        Replace(result.Text, result.SelectionEnd);
         Editor.Select(result.SelectionStart, result.SelectionEnd - result.SelectionStart);
         Editor.TextArea.Focus();
         UpdateFormatBar();
