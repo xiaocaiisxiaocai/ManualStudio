@@ -8,6 +8,8 @@
  <UserControl.Styles>
   <Style Selector="Border.chip"><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="10,3"/><Setter Property="Background" Value="#EAF2FF"/><Setter Property="BorderBrush" Value="#BFD7FF"/><Setter Property="BorderThickness" Value="1"/></Style>
   <Style Selector="Border.chip.off"><Setter Property="Background" Value="#F3F4F6"/><Setter Property="BorderBrush" Value="#E5E7EB"/><Setter Property="Opacity" Value="0.7"/></Style>
+  <!-- Thai and Vietnamese need a font that has their letters; the window default is a Chinese font. -->
+  <Style Selector="Border.chip.off TextBlock"><Setter Property="FontFamily" Value="Leelawadee UI, Segoe UI, Microsoft YaHei UI"/></Style>
   <Style Selector="Border.chip.data"><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#CBD5E1"/></Style>
   <Style Selector="Border.step"><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="10,3"/><Setter Property="Background" Value="#F3F4F6"/></Style>
   <Style Selector="Border.step.done"><Setter Property="Background" Value="#DCFCE7"/></Style>
