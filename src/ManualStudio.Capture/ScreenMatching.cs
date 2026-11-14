@@ -48,7 +48,7 @@ public static class ScreenMatching
 
     /// <summary>Label-like texts of an OCR result (values, units, dates and low-confidence reads removed).</summary>
     public static IReadOnlyList<string> Labels(IEnumerable<OcrText> texts, IReadOnlyCollection<string>? ignore = null) =>
-        texts.Where(t => !ScreenText.IsNoise(t) && (ignore is null || !ScreenText.IsIgnored(t.Text, ignore)))
+        ScreenText.LabelTexts(texts.ToList(), ignore)
             .Select(t => t.Text.Trim())
             .DistinctBy(TextMatching.Normalize)
             .ToList();

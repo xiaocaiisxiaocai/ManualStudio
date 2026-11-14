@@ -556,6 +556,58 @@ public sealed class HmiServiceTests : IDisposable
     }
 
     [Fact]
+    public void An_uploaded_screenshot_replaces_the_matching_screen_and_keeps_known_descriptions()
+    {
+        var screens = _hmi.Screens(_manual);
+        var auto = screens.Single(s => s.Title == "自動畫面");
+        var described = auto.Block.Elements.Where(e => e.Description.Length > 0).ToList();
+        var gone = described[0];
+        var kept = described.Skip(1).ToList();
+        // A button another screen of the manual already explains, shown on a picture no manual screen matches.
+        var ignore = new SettingsService(new DataContextFactory(new AppPaths(_root))).OcrIgnore();
+        var borrowed = screens.Where(s => s != auto).SelectMany(s => s.Block.Elements)
+            .First(e => e.Description.Length > 0 && !ScreenText.IsIgnored(e.Label, ignore)
+                        && screens.SelectMany(s => s.Block.Elements).Where(o => o.Label == e.Label).All(o => o.Description == e.Description));
+        var shown = auto.Block.Elements.Where(e => e != gone).Select(e => e.Label);
+        var replacement = new ScreenUpload("自動畫面（新）", "new-auto.png", Capture("自動畫面", shown.Append("溫度監控")));
+        var extra = new ScreenUpload("溫度畫面", "temperature.png", Capture("溫度畫面", [borrowed.Label, "溫度設定XYZ"]));
+        // Same name, texts too different to match: the name alone pairs it (an old manual lists few buttons per screen).
+        var renamed = screens.First(s => s != auto && s.Block.Elements.Count > 0);
+        var sameTitle = new ScreenUpload(renamed.Title, "same-title.png", Capture("其他", ["全新按鈕甲", "全新按鈕乙"]));
+
+        var result = _hmi.ReplaceScreens(_manual, [replacement, extra, sameTitle], "tester");
+
+        Assert.Equal([auto.Node, renamed.Node], result.Replaced.Select(r => r.Node));
+        Assert.Equal(["全新按鈕甲", "全新按鈕乙"], _manuals.LoadNodeContent(renamed.Node)!.Blocks.OfType<ScreenBlock>().Single().Elements.Select(e => e.Label));
+        Assert.Equal(1 + renamed.Block.Elements.Count, result.DroppedElements);
+        var content = _manuals.LoadNodeContent(auto.Node)!;
+        Assert.Equal("自動畫面（新）", content.Title);
+        var block = content.Blocks.OfType<ScreenBlock>().Single();
+        Assert.Equal("new-auto.png", block.Asset);
+        Assert.DoesNotContain(block.Elements, e => e.Label == gone.Label);
+        Assert.All(kept, k => Assert.Equal(k.Description, block.Elements.Single(e => e.Label == k.Label).Description));
+        Assert.Contains(block.Elements, e => e.Label == "溫度監控");
+        Assert.All(block.Elements, e => Assert.NotNull(e.Box));
+
+        var (upload, elements) = Assert.Single(result.Added);
+        Assert.Same(extra, upload);
+        Assert.Equal(borrowed.Description, elements.Single(e => e.Label == borrowed.Label).Description);
+        Assert.Equal(screens.Count - 2, result.Unmatched.Count);
+        var chapter = auto.Node.Parent!;
+        Assert.Equal(result.Unmatched.Where(s => s.Node.Parent == chapter).Select(s => s.Node).Distinct(),
+            result.Stale.Where(s => s.Node.Parent == chapter).Select(s => s.Node));
+        Assert.DoesNotContain(result.Stale, s => s.Node == auto.Node || s.Node == renamed.Node);
+    }
+
+    [Theory]
+    [InlineData(@"C:\hmi\03 手動畫面二.png", "手動畫面二")]
+    [InlineData(@"C:\hmi\12-參數畫面.jpg", "參數畫面")]
+    [InlineData(@"C:\hmi\自動畫面.png", "自動畫面")]
+    [InlineData(@"C:\hmi\2024.png", "2024")]
+    public void Uploaded_screen_titles_drop_the_ordering_number(string path, string title) =>
+        Assert.Equal(title, ManualStudio.Desktop.ViewModels.WorkbenchViewModel.ScreenTitle(path));
+
+    [Fact]
     public void New_screens_become_machine_modules_next_to_the_other_screens()
     {
         var parent = _hmi.Screens(_manual).GroupBy(s => s.Node.Parent).OrderByDescending(g => g.Count()).First().Key;

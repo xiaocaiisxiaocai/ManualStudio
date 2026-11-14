@@ -188,7 +188,7 @@ public static partial class Proofreader
 
         if (screen.OcrTexts is not { Count: > 0 } ocr)
             return;
-        var recognized = ocr.Where(t => !ScreenText.IsNoise(t) && !ScreenText.IsIgnored(t.Text, options.OcrIgnore)).ToList();
+        var recognized = ScreenText.LabelTexts(ocr, options.OcrIgnore);
         var unexplained = recognized
             .Where(t => !elements.Any(e => ScreenText.SameLabel(t.Text, e.Label)))
             .Select(t => t.Text.Trim())

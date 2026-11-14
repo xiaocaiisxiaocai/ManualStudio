@@ -1,4 +1,7 @@
+using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.Input;
+using ManualStudio.Assembly;
+using ManualStudio.Capture;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Model;
 using ManualStudio.Data.Services;
@@ -46,16 +49,17 @@ public sealed partial class WorkbenchViewModel
     private async Task UploadScreens()
     {
         if (IsImportBusy || !await EnsureEditorSavedAsync("上传画面前保存当前修改？")) return;
-        var paths = await _services.Dialogs.PickFilesAsync("上传人机画面", "图片", ["*.png", "*.jpg", "*.jpeg", "*.bmp"]);
-        if (paths.Count == 0) return;
+        var picked = await _services.Dialogs.PickFilesAsync("上传人机画面", "图片", ["*.png", "*.jpg", "*.jpeg", "*.bmp"]);
+        if (picked.Count == 0) return;
+        var paths = picked.OrderBy(Path.GetFileName, new NaturalFileNameComparer()).ToList();
         IsImportBusy = true;
         try
         {
-            var screens = new List<(string Asset, string Title, IReadOnlyList<ScreenElement> Elements)>();
-            var matcher = _services.Labels.Matcher();
-            foreach (var path in paths)
+            var uploads = new List<ScreenUpload>();
+            for (var i = 0; i < paths.Count; i++)
             {
-                Status = "正在识别 " + Path.GetFileName(path);
+                var path = paths[i];
+                Status = $"正在识别 {Path.GetFileName(path)}（{i + 1}/{paths.Count}）";
                 IReadOnlyList<OcrText> texts;
                 if (_services.Ocr is PaddleOcrEngine enhanced)
                 {
@@ -64,21 +68,52 @@ public sealed partial class WorkbenchViewModel
                         ? recognition.Segments.SelectMany(s => s.Readings ?? []).ToList() : recognition.Texts;
                 }
                 else texts = await _services.Ocr.RecognizeAsync(path);
-                var merged = ScreenOcrMerger.Merge([], texts, matcher, _lineage, []);
-                var elements = merged.Candidates.Where(c => !c.Ignored).Select(c =>
+                var image = await File.ReadAllBytesAsync(path);
+                var title = ScreenTitle(path);
+                uploads.Add(new ScreenUpload(title, _services.Assets.Import(path), new CapturedScreen
                 {
-                    var element = ScreenOcrMerger.ToElement(c);
-                    element.OcrScore = c.Text.Score;
-                    element.NeedsReview = c.Text.Score < ElementArt.WarnConfidence;
-                    return element;
-                }).ToList();
-                screens.Add((_services.Assets.Import(path), Path.GetFileNameWithoutExtension(path), elements));
+                    Number = i + 1, Image = image, Signature = ImageSignature.Of(image), Texts = texts, Title = title, Origin = path,
+                }));
             }
-            _services.ChapterImports.AddScreens(_manual.Id, screens, _services.Author);
-            ReloadAfterImport($"已加入{screens.Count}张画面。请选择第3章中的画面核对元件和未匹配说明。");
+
+            var result = _services.Hmi.ReplaceScreens(_manual, uploads, _services.Author);
+            // Most likely the old machine's screens; offered only when something was replaced.
+            var stale = result.Stale;
+            var removed = 0;
+            if (stale.Count > 0 && await _services.Dialogs.ConfirmAsync("旧画面",
+                    $"以下 {stale.Count} 张画面没有对应的新截图，可能是参照的旧机型画面：\n"
+                    + string.Join("\n", stale.Take(12).Select(s => "· " + s.Title))
+                    + (stale.Count > 12 ? "\n……" : "") + "\n\n要从本册移除吗？", "移除"))
+            {
+                foreach (var screen in stale)
+                    ManualTree.Remove(_manual, screen.Node);
+                _services.Manuals.SaveStructure(_manual);
+                removed = stale.Count;
+            }
+            if (result.Added.Count > 0)
+                _services.ChapterImports.AddScreens(_manual.Id,
+                    result.Added.Select(a => (a.Upload.Asset, a.Upload.Title, a.Elements)).ToList(), _services.Author);
+            var parts = new List<string>();
+            if (result.Replaced.Count > 0) parts.Add($"替换{result.Replaced.Count}张旧画面（同名按钮沿用原说明）");
+            if (result.Added.Count > 0) parts.Add($"已加入{result.Added.Count}张新画面");
+            if (removed > 0) parts.Add($"移除{removed}张旧画面");
+            ReloadAfterImport(string.Join("，", parts) + "。请在待检查中补齐没有说明的按钮。");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Status = "画面未加入：" + ex.Message; }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            // Screens replaced before the failure are already saved; show the manual as it is now.
+            ReloadAfterImport("画面未全部加入：" + ex.Message);
+        }
         finally { IsImportBusy = false; }
+    }
+
+    /// <summary>The file name without the ordering number in front: 「03 手動畫面二.png」 → 「手動畫面二」.</summary>
+    public static string ScreenTitle(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path).Trim();
+        var trimmed = Regex.Replace(name, @"^\d+\s*[-_.、)）]?\s*", "");
+        return trimmed.Length > 0 ? trimmed : name;
     }
 
     [RelayCommand]

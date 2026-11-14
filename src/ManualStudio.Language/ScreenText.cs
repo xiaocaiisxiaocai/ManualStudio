@@ -14,7 +14,15 @@ public static partial class ScreenText
     [GeneratedRegex(@"^\d{1,4}[/\-.]\d{1,2}[/\-.]\d{1,4}$|^\d{1,2}:\d{2}(:\d{2})?$")]
     private static partial Regex DateOrTime();
 
-    /// <summary>Numbers, units, dates, times, single symbols and low-confidence reads.</summary>
+    /// <summary>The weekday next to the HMI clock: (Mon), Thu, (星期一), 週五.</summary>
+    [GeneratedRegex(@"^[(（]?(mon|tue|wed|thu|fri|sat|sun|星期[一二三四五六日天]|[週周][一二三四五六日])[)）]?$")]
+    private static partial Regex Weekday();
+
+    /// <summary>A bare PLC bit address on an I/O monitor (X0, X17, Y12, M100); OCR often reads the 0 as O.</summary>
+    [GeneratedRegex(@"^[xym][0-9o]{1,4}$")]
+    private static partial Regex PlcAddress();
+
+    /// <summary>Numbers, units, dates, times, weekdays, PLC addresses, single symbols and low-confidence reads.</summary>
     public static bool IsNoise(OcrText text)
     {
         var normalized = TextMatching.Normalize(text.Text);
@@ -24,7 +32,40 @@ public static partial class ScreenText
             return true;
         if (normalized.Length == 1 && !TextMatching.IsCjk(normalized[0]))
             return true;
-        return ValueOrUnit().IsMatch(normalized) || DateOrTime().IsMatch(normalized);
+        return ValueOrUnit().IsMatch(normalized) || DateOrTime().IsMatch(normalized)
+            || Weekday().IsMatch(normalized) || PlcAddress().IsMatch(normalized);
+    }
+
+    /// <summary>
+    /// A Latin-only word printed directly under or over a Chinese label on the same button (確認 / ACK, 上移 / UP): the
+    /// English caption of that button, not a button of its own.
+    /// </summary>
+    public static bool IsSecondaryCaption(OcrText text, IEnumerable<OcrText> others)
+    {
+        var normalized = TextMatching.Normalize(text.Text);
+        if (normalized.Length < 2 || !normalized.All(c => c is >= 'a' and <= 'z'))
+            return false;
+        var box = text.Box;
+        return others.Any(other => !ReferenceEquals(other, text)
+            && TextMatching.Normalize(other.Text).Any(TextMatching.IsCjk)
+            && Overlap(box.X, box.Width, other.Box.X, other.Box.Width) >= 0.5 * Math.Min(box.Width, other.Box.Width)
+            && Gap(box.Y, box.Height, other.Box.Y, other.Box.Height) <= 0.5 * Math.Max(box.Height, other.Box.Height));
+    }
+
+    private static int Overlap(int start1, int length1, int start2, int length2) =>
+        Math.Min(start1 + length1, start2 + length2) - Math.Max(start1, start2);
+
+    private static int Gap(int start1, int length1, int start2, int length2) =>
+        Math.Max(start1, start2) - Math.Min(start1 + length1, start2 + length2);
+
+    /// <summary>
+    /// The recognized texts that may be screen labels: no noise, nothing on the ignore list (logo, company name, tabs every
+    /// screen shows) and no English caption under a Chinese label. Used for elements, screen matching and proofreading alike.
+    /// </summary>
+    public static IReadOnlyList<OcrText> LabelTexts(IReadOnlyList<OcrText> texts, IReadOnlyCollection<string>? ignore)
+    {
+        var kept = texts.Where(t => !IsNoise(t)).ToList();
+        return kept.Where(t => (ignore is null || !IsIgnored(t.Text, ignore)) && !IsSecondaryCaption(t, kept)).ToList();
     }
 
     public static bool IsIgnored(string text, IEnumerable<string> ignore)

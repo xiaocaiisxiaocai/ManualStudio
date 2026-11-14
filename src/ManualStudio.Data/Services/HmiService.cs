@@ -35,6 +35,27 @@ public sealed record ScreenUpdateResult(int Located, int NotFound, int NewTexts)
 
 public sealed record TextTableResult(int Labels, int Elements, int Modules, int Unused);
 
+/// <summary>An HMI screenshot the user uploaded: its title (from the file name), the stored picture and what OCR read.</summary>
+public sealed record ScreenUpload(string Title, string Asset, CapturedScreen Capture);
+
+/// <summary>
+/// What <see cref="HmiService.ReplaceScreens"/> did: manual screens replaced by an upload, uploads that are new screens
+/// (with their proposed elements), manual screens no upload matched, and old buttons the new pictures no longer show.
+/// </summary>
+public sealed record ScreenUploadResult(
+    IReadOnlyList<ExistingScreen> Replaced,
+    IReadOnlyList<(ScreenUpload Upload, IReadOnlyList<ScreenElement> Elements)> Added,
+    IReadOnlyList<ExistingScreen> Unmatched,
+    int DroppedElements)
+{
+    /// <summary>
+    /// What the user may want to remove after the upload: the unmatched screens and the plain-picture sections named like a
+    /// screen (an old manual's screenshot without an element table is imported as a picture), in the chapters where
+    /// screens were just replaced. Empty when nothing was replaced, so adding one screen never asks.
+    /// </summary>
+    public IReadOnlyList<(ManualNode Node, string Title)> Stale { get; init; } = [];
+}
+
 /// <summary>
 /// HMI screens of a manual against screens captured from the simulator or the HMI's own screenshots: comparison,
 /// replacing screenshots (elements are located again), new screen modules, and multilingual text tables.
@@ -122,6 +143,131 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
         Log.LogInformation("更新画面「{Title}」：截图 {Asset}，{Located} 个元件已定位，{NotFound} 个找不到，{New} 处新文字", screen.Title, block.Asset,
             result.Located, result.NotFound, result.NewTexts);
         return result;
+    }
+
+    /// <summary>
+    /// Uploaded screenshots against the manual's screens. An upload that matches a manual screen (similar texts, same
+    /// title) replaces it, so a manual made from an old machine's manual does not keep the old screen next to the new
+    /// one: the elements are the texts on the new picture, a button that was already described keeps its description, and
+    /// buttons the new picture no longer shows are dropped. Uploads without a match come back as new screens with proposed
+    /// elements. A button left without a description takes the one the manual uses for that button on its other screens,
+    /// when they all agree.
+    /// </summary>
+    public ScreenUploadResult ReplaceScreens(Manual manual, IReadOnlyList<ScreenUpload> uploads, string? author)
+    {
+        var existing = Screens(manual);
+        var ignore = settings.OcrIgnore();
+        var matcher = labels.Matcher();
+        var lineage = Lineage(manual.MachineId);
+        var known = AgreedDescriptions(existing);
+        // The same title pairs first: a manual made from an old machine's manual often lists only a few buttons per
+        // screen, too few for the text similarity to reach its threshold, while the screen names stay the same.
+        var pairs = new Dictionary<CapturedScreen, ExistingScreen>();
+        foreach (var upload in uploads)
+        {
+            var key = TextMatching.Normalize(upload.Title);
+            var same = existing.Where(e => !pairs.ContainsValue(e) && TextMatching.Normalize(e.Title) == key).ToList();
+            if (same.Count == 1)
+                pairs[upload.Capture] = same[0];
+        }
+        var comparisons = ScreenMatching.Compare(uploads.Select(u => u.Capture).Where(c => !pairs.ContainsKey(c)).ToList(),
+            existing.Where(e => !pairs.ContainsValue(e)).ToList(), ignore);
+        foreach (var comparison in comparisons.Where(c => c.Existing is not null))
+            pairs[comparison.Capture] = comparison.Existing!;
+
+        List<ScreenElement> Elements(IReadOnlyList<ScreenElement> old, ScreenUpload upload, out int dropped)
+        {
+            var merge = ScreenOcrMerger.Merge(old, upload.Capture.Texts, matcher, lineage, ignore);
+            dropped = merge.Elements.Count(e => e.Box is null);
+            var elements = merge.Elements.Where(e => e.Box is not null)
+                .Concat(merge.Candidates.Where(c => !c.Ignored).Select(c =>
+                {
+                    var element = ScreenOcrMerger.ToElement(c);
+                    element.OcrScore = c.Text.Score;
+                    element.NeedsReview = c.Text.Score < ElementArt.WarnConfidence;
+                    return element;
+                }))
+                .ToList();
+            foreach (var element in elements.Where(e => string.IsNullOrWhiteSpace(e.Description)))
+                if (known.TryGetValue(TextMatching.Normalize(element.Label), out var description))
+                    element.Description = description;
+            return InReadingOrder(elements);
+        }
+
+        var replaced = new List<ExistingScreen>();
+        var added = new List<(ScreenUpload, IReadOnlyList<ScreenElement>)>();
+        var droppedTotal = 0;
+        foreach (var upload in uploads)
+        {
+            if (!pairs.TryGetValue(upload.Capture, out var screen))
+            {
+                added.Add((upload, Elements([], upload, out _)));
+                continue;
+            }
+            var content = manuals.LoadNodeContent(screen.Node) ?? throw new InvalidOperationException("画面模块已被删除。");
+            if (content.Blocks.FirstOrDefault(b => b.Id == screen.BlockId) is not ScreenBlock block)
+                throw new InvalidOperationException($"「{screen.Title}」的画面已被修改，请重新上传。");
+            var old = block.Elements.Select(e =>
+            {
+                var copy = e.Clone();
+                copy.Box = null;
+                return copy;
+            }).ToList();
+            block.Elements = Elements(old, upload, out var dropped);
+            block.Asset = upload.Asset;
+            block.OcrTexts = upload.Capture.Texts.ToList();
+            // The file name is the user's own name for the screen; a name without Chinese (IMG_0012) keeps the old title.
+            var title = upload.Title.Any(TextMatching.IsCjk) ? upload.Title.Trim() : content.Title;
+            if (block.Caption == content.Title)
+                block.Caption = title;
+            manuals.SaveNodeContent(manual, screen.Node, title, content.Blocks, content.Condition, author);
+            replaced.Add(screen);
+            droppedTotal += dropped;
+            Log.LogInformation("上传画面替换「{Old}」为「{Title}」：{Elements} 个元件，移除新画面上没有的 {Dropped} 个", screen.Title, title,
+                block.Elements.Count, dropped);
+        }
+        var unmatched = existing.Where(e => !pairs.ContainsValue(e)).ToList();
+        return new ScreenUploadResult(replaced, added, unmatched, droppedTotal) { Stale = Stale(replaced, unmatched) };
+    }
+
+    private List<(ManualNode Node, string Title)> Stale(IReadOnlyList<ExistingScreen> replaced, IReadOnlyList<ExistingScreen> unmatched)
+    {
+        var chapters = replaced.Select(s => s.Node.Parent).Where(p => p is not null).ToHashSet();
+        var kept = replaced.Select(s => s.Node).ToHashSet();
+        var stale = new List<(ManualNode, string)>();
+        foreach (var node in chapters.SelectMany(c => c!.Children).Where(n => n.ModuleId is not null && !kept.Contains(n)))
+        {
+            if (unmatched.FirstOrDefault(s => s.Node == node) is { } screen)
+                stale.Add((node, screen.Title));
+            else if (manuals.LoadNodeContent(node) is { } content && content.Blocks.Any(b => b is ImageBlock)
+                     && !content.Blocks.Any(b => b is ScreenBlock) && (content.Title.Contains("畫面") || content.Title.Contains("画面")))
+                stale.Add((node, content.Title));
+        }
+        return stale;
+    }
+
+    /// <summary>Label → description, for labels every described element of the manual explains the same way.</summary>
+    private static Dictionary<string, string> AgreedDescriptions(IReadOnlyList<ExistingScreen> screens) =>
+        screens.SelectMany(s => s.Block.Elements)
+            .Where(e => !string.IsNullOrWhiteSpace(e.Description) && !string.IsNullOrWhiteSpace(e.Label))
+            .GroupBy(e => TextMatching.Normalize(e.Label))
+            .Where(g => g.Select(e => e.Description.Trim()).Distinct().Count() == 1)
+            .ToDictionary(g => g.Key, g => g.First().Description.Trim());
+
+    /// <summary>Top to bottom, then left to right within a row, so the callout numbers follow the new picture.</summary>
+    private static List<ScreenElement> InReadingOrder(List<ScreenElement> elements)
+    {
+        var rows = new List<List<ScreenElement>>();
+        foreach (var element in elements.OrderBy(e => e.Box!.Value.CenterY))
+        {
+            var row = rows.LastOrDefault();
+            var first = row?[0].Box!.Value;
+            if (first is { } box && Math.Abs(box.CenterY - element.Box!.Value.CenterY) <= Math.Max(8, box.Height / 2))
+                row!.Add(element);
+            else
+                rows.Add([element]);
+        }
+        return rows.SelectMany(r => r.OrderBy(e => e.Box!.Value.X)).ToList();
     }
 
     /// <summary>

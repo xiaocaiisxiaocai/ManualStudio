@@ -94,6 +94,32 @@ public class ReviewAndOcrTests
         Assert.Contains(issues, i => i.Code == "review.ocr-missing" && i.Message.Contains("「清除」"));
     }
 
+    [Theory]
+    [InlineData("(Mon)", true)]
+    [InlineData("Thu", true)]
+    [InlineData("（星期一）", true)]
+    [InlineData("X10", true)]
+    [InlineData("XO", true)]
+    [InlineData("Y12", true)]
+    [InlineData("M100", true)]
+    [InlineData("JOG+", false)]
+    [InlineData("X軸原點", false)]
+    [InlineData("Monitor", false)]
+    public void Weekdays_and_bare_plc_addresses_are_noise(string text, bool noise) =>
+        Assert.Equal(noise, ScreenText.IsNoise(new OcrText(text, 0.95, new PixelBox(0, 0, 40, 20))));
+
+    [Fact]
+    public void An_english_caption_under_a_chinese_button_label_is_not_an_element()
+    {
+        OcrText T(string text, int x, int y) => new(text, 0.95, new PixelBox(x, y, 60, 20));
+        var ocr = new[] { T("確認", 100, 100), T("ACK", 105, 124), T("ROBOT", 300, 40), T("JOG+", 100, 200), T("原點", 100, 226) };
+        var matcher = new LabelMatcher([], []);
+
+        var result = ScreenOcrMerger.Merge([], ocr, matcher, null, []);
+
+        Assert.Equal(["ROBOT", "確認", "JOG+", "原點"], result.Candidates.Select(c => c.Label));
+    }
+
     [Fact]
     public void Ocr_merge_locates_elements_in_reading_order_and_suggests_new_ones()
     {
