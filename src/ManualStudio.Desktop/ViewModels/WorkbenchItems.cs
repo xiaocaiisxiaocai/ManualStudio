@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ManualStudio.Assembly;
 using ManualStudio.Core.Model;
+using ManualStudio.Import;
 
 namespace ManualStudio.Desktop.ViewModels;
 
@@ -59,6 +60,15 @@ public sealed class IssueViewModel(Issue issue)
 
     /// <summary>Missing data and the manual number are filled in right from the list.</summary>
     public bool CanFill => Issue.Code == "manual.no-number" || Issue.Code == "variable.missing" && Issue.Missing.Count > 0;
+
+    /// <summary>Supply, air pressure or model written differently in several places: unified from the list in one go.</summary>
+    public VariableDetector.Kind? UnifyKind => Issue.Code != "content.conflict" ? null
+        : Issue.Message.StartsWith("出现不同电压", StringComparison.Ordinal) ? VariableDetector.Kind.Power
+        : Issue.Message.StartsWith("出现不同气压", StringComparison.Ordinal) ? VariableDetector.Kind.Air
+        : Issue.Message.StartsWith("出现其他型号", StringComparison.Ordinal) ? VariableDetector.Kind.Model
+        : null;
+
+    public bool CanUnify => UnifyKind is not null;
 
     /// <summary>Buttons without a description: the AI drafts them for the whole manual.</summary>
     public bool CanDraft => Issue.Code == "screen.element-undescribed";

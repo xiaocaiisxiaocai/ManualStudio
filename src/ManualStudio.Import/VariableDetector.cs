@@ -31,6 +31,45 @@ public static partial class VariableDetector
     public static IReadOnlyList<string> FindModels(string text) =>
         Distinct(ModelCode().Matches(text).Cast<Match>().Select(m => m.Value), VariableCatalog.Model);
 
+    /// <summary>The machine values a reference manual can disagree on: supply, air pressure and model references.</summary>
+    public enum Kind { Power, Air, Model }
+
+    public static string VariableOf(Kind kind) => kind switch
+    {
+        Kind.Power => "電源",
+        Kind.Air => "氣壓",
+        _ => VariableCatalog.Model,
+    };
+
+    private static Regex PatternOf(Kind kind) => kind switch
+    {
+        Kind.Power => SupplyVoltage(),
+        Kind.Air => AirPressure(),
+        _ => ModelCode(),
+    };
+
+    /// <summary>Spellings of one kind in a text (DC voltages excluded), in order of appearance.</summary>
+    public static IReadOnlyList<string> FindValues(Kind kind, string text) =>
+        PatternOf(kind).Matches(text).Cast<Match>().Where(m => kind != Kind.Power || !IsDcVoltage(text, m)).Select(m => m.Value.Trim()).ToList();
+
+    /// <summary>Spellings that mean the same value (AC220V, 220 V, 220v) share a key.</summary>
+    public static string KeyOf(Kind kind, string value) => ValueKey(VariableOf(kind), value);
+
+    /// <summary>Replaces the values for which <paramref name="pick"/> is true (given the key) with the kind's variable.</summary>
+    public static string ReplaceValues(Kind kind, string text, Func<string, bool> pick) =>
+        PatternOf(kind).Replace(text, match =>
+            (kind != Kind.Power || !IsDcVoltage(text, match)) && pick(KeyOf(kind, match.Value.Trim()))
+                ? "{" + VariableOf(kind) + "}" : match.Value);
+
+    /// <summary>The 【待確認】 notice that the import puts into every section naming one of several values of this kind.</summary>
+    public static bool IsConflictNotice(Kind kind, Block block) =>
+        block is NoticeBlock notice && kind switch
+        {
+            Kind.Power => notice.Text.StartsWith("【待確認】整份參照手冊出現多個電源規格", StringComparison.Ordinal),
+            Kind.Air => notice.Text.StartsWith("【待確認】整份參照手冊出現多個氣壓值", StringComparison.Ordinal),
+            _ => false,
+        };
+
     /// <summary>Collects and safely applies model, supply-voltage and air-pressure variables to a structured import.</summary>
     public static void Apply(ImportedDocument document)
     {

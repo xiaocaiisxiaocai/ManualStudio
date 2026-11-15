@@ -30,6 +30,7 @@ public sealed class AppServices
         Import = new ImportService(factory, Assets, Library);
         Ai = new AiService(factory, Settings, Manuals, chatClients, paths.AiLogsDir);
         Labels = new LabelService(factory);
+        Profile = new ProfileValueService(Manuals, Library, Machines);
         Hmi = new HmiService(factory, Settings, Manuals, Labels, Assets);
         SeedDirectory = SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory);
         Backups = new BackupService(paths, factory, Desktop.AppInfo.Version);
@@ -69,6 +70,7 @@ public sealed class AppServices
     public ManualChapterCatalogService ChapterCatalog { get; }
     public ManualChapterImportService ChapterImports { get; }
     public LabelService Labels { get; }
+    public ProfileValueService Profile { get; }
     public ImportService Import { get; }
     public AiService Ai { get; }
     public HmiService Hmi { get; }

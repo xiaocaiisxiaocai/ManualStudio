@@ -799,6 +799,55 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         Status = $"已把 {string.Join("、", filled.Select(f => $"「{f.Key}」填为「{f.Value}」"))}，存入机型资料，所有用到的地方都已更新。";
     }
 
+    /// <summary>
+    /// Supply, air pressure or model written differently in several places: the person names the right value once, decides
+    /// per spelling whether it becomes the machine's variable or stays (another circuit, a part), and everything is changed
+    /// at once, shared sections included.
+    /// </summary>
+    [RelayCommand]
+    private async Task UnifyIssue(IssueViewModel? issue)
+    {
+        if (issue?.UnifyKind is not { } kind || !await EnsureEditorSavedAsync("统一前，要保存当前修改吗？"))
+            return;
+        if (_services.Machines.Get(_manual.MachineId) is not { } machine)
+            return;
+        var values = _services.Profile.Scan(_manual, kind);
+        if (values.Count == 0)
+        {
+            Status = "没有找到需要统一的写法。";
+            return;
+        }
+        var name = VariableDetector.VariableOf(kind);
+        string? target = null;
+        if (kind != VariableDetector.Kind.Model)
+        {
+            var suggested = values.FirstOrDefault(v => v.Text.Contains('相'))?.Text ?? values[0].Text;
+            if (await _services.Dialogs.AskAsync($"本机型 {machine.Code} 的「{name}」是什么？（存入机型资料，改过的地方一起更新）", name, suggested)
+                is not { Text: { Length: > 0 } typed })
+                return;
+            target = typed.Trim();
+        }
+        var keys = new HashSet<string>();
+        foreach (var value in values)
+        {
+            var where = string.Join("、", value.Sections.Take(6)) + (value.Sections.Count > 6 ? "…" : "");
+            var question = kind == VariableDetector.Kind.Model
+                ? $"要改为本机型 {machine.Code}（{{{name}}}）吗？"
+                : $"要改为本机型的{name}「{target}」（{{{name}}}）吗？";
+            if (await _services.Dialogs.ConfirmAsync($"统一「{value.Text}」",
+                    $"「{value.Text}」出现 {value.Count} 处：{where}\n\n{question}\n点「取消」表示它另有用途，保持不变。", "改为统一值"))
+                keys.Add(value.Key);
+        }
+        ProfileUnifyResult? result = null;
+        if (!await TryAsync(() => result = _services.Profile.Apply(_manual, kind, keys, target, _services.Author)))
+            return;
+        _lineage = _services.Machines.Lineage(_manual.MachineId);
+        _aiFindings = [];
+        Rebuild(_editorNode);
+        Status = $"已统一{name}：改了 {result!.Replacements} 处（{result.Modules} 个小节），清除待确认提示 {result.Notices} 条。"
+            + (target is null ? "" : $"「{target}」已存入机型资料。");
+    }
+
     [RelayCommand]
     private async Task SaveEditor()
     {

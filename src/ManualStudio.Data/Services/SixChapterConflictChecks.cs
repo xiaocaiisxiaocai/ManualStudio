@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using ManualStudio.AI;
 using ManualStudio.Assembly;
 using ManualStudio.Core.Model;
+using ManualStudio.Import;
 
 namespace ManualStudio.Data.Services;
 
@@ -19,7 +20,8 @@ public static class SixChapterConflictChecks
         var findings = new List<AiFinding>();
         foreach (var root in manual.Sections.Where(s => !s.SelfAndDescendants().Any(c => c.Blocks.Count > 0)))
             findings.Add(new AiFinding(root.Heading, "", "章节尚无内容，请选择适用模块或上传资料。", "在当前章节补齐内容。", IssueSeverity.Error, root.NodeId));
-        var voltages = new List<(RenderedSection Section, string Text, string Value)>();
+        var voltages = new List<(RenderedSection Section, string Key, string Value)>();
+        var pressures = new List<(RenderedSection Section, string Key, string Value)>();
         foreach (var section in sections)
         {
             foreach (var text in section.Blocks.SelectMany(b => b.Texts()))
@@ -30,21 +32,29 @@ public static class SixChapterConflictChecks
                     findings.Add(new AiFinding(section.Heading, text,
                         $"出现其他型号 {match.Value}，请核对是否沿用旧内容。", "核实适用机型，料件和配套设备型号可记录为合理差异。", IssueSeverity.Warning, section.NodeId));
                 }
-                foreach (Match match in Regex.Matches(text, @"(?<!\d)(\d{2,4})\s*V(?![A-Za-z0-9])", RegexOptions.IgnoreCase))
-                    voltages.Add((section, text, match.Groups[1].Value));
+                // Supply voltages only, as at import: DC and 24V control circuits are not a second supply.
+                foreach (var value in VariableDetector.FindValues(VariableDetector.Kind.Power, text))
+                    voltages.Add((section, VariableDetector.KeyOf(VariableDetector.Kind.Power, value), value));
+                foreach (var value in VariableDetector.FindValues(VariableDetector.Kind.Air, text))
+                    pressures.Add((section, VariableDetector.KeyOf(VariableDetector.Kind.Air, value), value));
             }
         }
-        var distinct = voltages.Select(v => v.Value).Distinct().ToArray();
-        if (distinct.Length > 1)
-        {
-            var first = voltages[0];
-            var other = voltages.First(v => v.Value != first.Value);
-            findings.Add(new AiFinding(first.Section.Heading,
-                $"{first.Section.Heading}：{first.Text}\n{other.Section.Heading}：{other.Text}",
-                $"出现不同电压 {string.Join("/", distinct)}V，请核对回路用途。",
-                "主电源和控制回路可使用不同电压，请根据规格分别注明用途。", IssueSeverity.Warning, first.Section.NodeId));
-        }
+        AddConflict(findings, voltages, "出现不同电压", "点「统一」选定本机型的电源规格，并一次改完。");
+        AddConflict(findings, pressures, "出现不同气压", "点「统一」选定本机型的气压值，并一次改完。");
         return findings.DistinctBy(f => (f.NodeId, f.Problem, f.Quote)).ToList();
+    }
+
+    /// <summary>One finding listing every place of every spelling, so a conflict can be fixed in one go.</summary>
+    private static void AddConflict(List<AiFinding> findings, List<(RenderedSection Section, string Key, string Value)> found,
+        string problem, string suggestion)
+    {
+        var groups = found.GroupBy(v => v.Key).ToList();
+        if (groups.Count < 2)
+            return;
+        var quote = string.Join("\n", groups.Select(g =>
+            $"{g.First().Value}（{g.Count()} 处）：{string.Join("、", g.Select(v => v.Section.Heading).Distinct())}"));
+        findings.Add(new AiFinding(found[0].Section.Heading, quote,
+            $"{problem} {string.Join("/", groups.Select(g => g.First().Value))}，请核对用途。", suggestion, IssueSeverity.Warning, found[0].Section.NodeId));
     }
 
     public static IReadOnlyList<AiFinding> Locate(RenderedManual manual, IReadOnlyList<AiFinding> proposed)
