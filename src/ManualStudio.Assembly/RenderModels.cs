@@ -8,7 +8,11 @@ namespace ManualStudio.Assembly;
 /// the temporary node id back to the draft's stable node key, so review confirmations have one identity for one issue.
 /// </summary>
 public sealed record Issue(IssueSeverity Severity, string Code, string Message, int? NodeId = null, int? ModuleId = null,
-    Guid? NodeKey = null);
+    Guid? NodeKey = null)
+{
+    /// <summary>For <c>variable.missing</c>: the names of the data still to fill in, so the issue can offer to fill them.</summary>
+    public IReadOnlyList<string> Missing { get; init; } = [];
+}
 
 public sealed class RenderOptions
 {

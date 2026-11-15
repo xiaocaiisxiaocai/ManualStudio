@@ -9,16 +9,16 @@
     <ItemsControl ItemsSource="{Binding}">
         <ItemsControl.DataTemplates>
             <DataTemplate DataType="content:ParagraphBlock">
-                <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,2" />
+                <SelectableTextBlock views:MarkedText.Text="{Binding Text}" TextWrapping="Wrap" Margin="0,2" />
             </DataTemplate>
             <DataTemplate DataType="content:SubheadingBlock">
-                <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Margin="0,8,0,2" TextWrapping="Wrap" />
+                <TextBlock views:MarkedText.Text="{Binding Text}" FontWeight="SemiBold" Margin="0,8,0,2" TextWrapping="Wrap" />
             </DataTemplate>
             <DataTemplate DataType="content:ListBlock">
                 <ItemsControl ItemsSource="{Binding Items}" Margin="12,2,0,2">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="x:String">
-                            <TextBlock Text="{Binding Converter={x:Static local:Converters.Bullet}}" TextWrapping="Wrap" />
+                            <TextBlock views:MarkedText.Text="{Binding Converter={x:Static local:Converters.Bullet}}" TextWrapping="Wrap" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -37,11 +37,8 @@
             </DataTemplate>
             <DataTemplate DataType="content:NoticeBlock">
                 <Border Background="{Binding Level, Converter={x:Static local:Converters.NoticeBackground}}" Padding="8" Margin="0,4" CornerRadius="3">
-                    <TextBlock TextWrapping="Wrap">
-                        <Run Text="{Binding Level, Converter={x:Static local:Converters.NoticeLabel}}" FontWeight="SemiBold" />
-                        <Run Text="  " />
-                        <Run Text="{Binding Text}" />
-                    </TextBlock>
+                    <TextBlock TextWrapping="Wrap" views:MarkedText.Lead="{Binding Level, Converter={x:Static local:Converters.NoticeLead}}"
+                               views:MarkedText.Text="{Binding Text}" />
                 </Border>
             </DataTemplate>
             <DataTemplate DataType="content:ScreenBlock">
@@ -52,12 +49,9 @@
                     <ItemsControl ItemsSource="{Binding Elements}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="content:ScreenElement">
-                                <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,1">
-                                    <Run Text="{Binding Group}" Foreground="#6B7280" />
-                                    <Run Text="{Binding Label}" FontWeight="SemiBold" />
-                                    <Run Text="：" />
-                                    <Run Text="{Binding Description}" />
-                                </TextBlock>
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,1"
+                                           views:MarkedText.Lead="{Binding Converter={x:Static local:Converters.ElementLead}}"
+                                           views:MarkedText.Text="{Binding Description}" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

@@ -16,6 +16,16 @@ public class CoreTextTests
         Assert.Equal(confirmed, InlineText.RemovePendingMarkers(text));
 
     [Fact]
+    public void Missing_data_and_pending_text_are_cut_out_to_be_marked_in_the_preview()
+    {
+        var parts = ManualStudio.Desktop.Views.MarkedText.Split("本設備使用【待填：電源】電源。規格【待確認：電壓】【待確認】");
+
+        Assert.Equal(["本設備使用", "【待填：電源】", "電源。規格", "【待確認：電壓】", "【待確認】"], parts.Select(p => p.Text));
+        Assert.Equal([null, ManualStudio.Desktop.Views.MarkedText.Kind.Missing, null,
+            ManualStudio.Desktop.Views.MarkedText.Kind.Pending, ManualStudio.Desktop.Views.MarkedText.Kind.Pending], parts.Select(p => p.Marker));
+    }
+
+    [Fact]
     public void Condition_parses_required_any_and_excluded_tokens()
     {
         var condition = Condition.Parse("Robot ?讀碼,?除靜電 -手動版")!;

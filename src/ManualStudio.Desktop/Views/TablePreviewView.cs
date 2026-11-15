@@ -73,12 +73,16 @@ public sealed class TablePreviewView : UserControl
                     : $"第 {index + 1} 列",
                 Width = new DataGridLength(weight, DataGridLengthUnitType.Star),
                 MinWidth = 72,
-                CellTemplate = new FuncDataTemplate<TablePreviewRow>((row, _) => new TextBlock
+                CellTemplate = new FuncDataTemplate<TablePreviewRow>((row, _) =>
                 {
-                    Text = row?.Cell(cellIndex) ?? "",
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(6, 4),
-                    VerticalAlignment = VerticalAlignment.Center,
+                    var cell = new TextBlock
+                    {
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(6, 4),
+                        VerticalAlignment = VerticalAlignment.Center,
+                    };
+                    MarkedText.SetText(cell, row?.Cell(cellIndex) ?? "");
+                    return cell;
                 }),
             });
         }

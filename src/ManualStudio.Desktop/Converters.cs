@@ -101,4 +101,11 @@ public static class Converters
 
     /// <summary>Ordered list item index is not available in a template, so bullets are used in the preview.</summary>
     public static IValueConverter Bullet { get; } = new FuncValueConverter<string?, string>(s => "• " + s);
+
+    /// <summary>A notice's bold level label followed by two spaces, in front of its text.</summary>
+    public static IValueConverter NoticeLead { get; } = new FuncValueConverter<NoticeLevel, string>(level => NoticeLabel.Convert(level, typeof(string), null, System.Globalization.CultureInfo.CurrentCulture) + "  ");
+
+    /// <summary>"分组 按钮：" in front of a screen element's description.</summary>
+    public static IValueConverter ElementLead { get; } = new FuncValueConverter<ManualStudio.Core.Content.ScreenElement?, string>(e =>
+        e is null ? "" : (string.IsNullOrWhiteSpace(e.Group) ? "" : e.Group + " ") + e.Label + "：");
 }

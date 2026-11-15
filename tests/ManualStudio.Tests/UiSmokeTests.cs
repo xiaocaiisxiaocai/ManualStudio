@@ -302,6 +302,17 @@ public sealed class UiSmokeTests : IDisposable
             Assert.DoesNotContain(frame, inline.Elements);
             autoSection.CancelCommand.Execute(null);
 
+            // 缺资料 is filled from the list: the value goes into the machine data and the item disappears.
+            var missingData = workbench.Issues.First(i => i.Issue.Code == "variable.missing" && i.CanFill);
+            var missingName = missingData.Issue.Missing[0];
+            workbench.SelectedIssue = missingData;
+            Dispatcher.UIThread.RunJobs();
+            Snap("04d-missing-data");
+            await workbench.FillIssueCommand.ExecuteAsync(missingData);
+            Assert.Equal("test", services.Machines.Get(services.Machines.List().Single().Id)!.Variables[missingName]);
+            Assert.DoesNotContain(workbench.Issues, i => i.Issue.Missing.Contains(missingName));
+            Dispatcher.UIThread.RunJobs();
+
             // Drag a library module onto the middle of a (visible) chapter row through the real view handlers.
             var chapterRow = window.GetVisualDescendantsOfType<Grid>()
                 .Single(g => g.Classes.Contains("nodeRow") && g.DataContext is NodeViewModel { Title: "動作概述", IsChapter: true });

@@ -136,7 +136,7 @@ public sealed class ManualRenderer(IModuleSource source)
     private static void CheckHeading(string source, string shown, List<string> missing, int? nodeId, List<Issue> issues)
     {
         if (missing.Count > 0)
-            issues.Add(new Issue(IssueSeverity.Warning, "variable.missing", $"標題「{shown}」尚未填寫資料：{string.Join("、", missing)}。", nodeId));
+            issues.Add(new Issue(IssueSeverity.Warning, "variable.missing", $"標題「{shown}」尚未填寫資料：{string.Join("、", missing)}。", nodeId) { Missing = [.. missing] });
         if (InlineText.HasPendingMarker(source) || InlineText.HasPendingMarker(shown))
             issues.Add(new Issue(IssueSeverity.Warning, "content.pending", $"標題「{source}」含有【待確認】內容，正式發行前需要確認。", nodeId));
     }
@@ -229,7 +229,7 @@ public sealed class ManualRenderer(IModuleSource source)
         if (blocks.Count == 0)
             Add(IssueSeverity.Warning, "module.empty", $"「{title}」沒有任何內容。");
         if (missing.Count > 0)
-            Add(IssueSeverity.Warning, "variable.missing", $"「{title}」尚未填寫資料：{string.Join("、", missing)}。");
+            context.Issues.Add(new Issue(IssueSeverity.Warning, "variable.missing", $"「{title}」尚未填寫資料：{string.Join("、", missing)}。", node.Id, content.Module.Id) { Missing = [.. missing] });
         if (InlineText.HasPendingMarker(content.Title) || InlineText.HasPendingMarker(shownTitle)
             || blocks.SelectMany(b => b.Texts()).Any(InlineText.HasPendingMarker))
             Add(IssueSeverity.Warning, "content.pending", $"「{title}」含有【待確認】內容，正式發行前需要確認。");

@@ -181,6 +181,8 @@
        <StackPanel Orientation="Horizontal" Spacing="6">
         <Border CornerRadius="3" Padding="5,1" Background="{Binding TagBackground}"><TextBlock Text="{Binding Tag}" FontSize="11" Foreground="{Binding TagColor}"/></Border>
         <TextBlock Text="{Binding Where}" FontSize="11" Foreground="#6B7280" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <Button Content="填写" IsVisible="{Binding CanFill}" Classes="small" Padding="8,0"
+                Command="{Binding $parent[ListBox].((vm:WorkbenchViewModel)DataContext).FillIssueCommand}" CommandParameter="{Binding}"/>
        </StackPanel>
        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12"/>
       </StackPanel>

@@ -51,7 +51,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     private readonly AppServices _services;
     private readonly MainViewModel _main;
     private Manual _manual;
-    private readonly MachineLineage _lineage;
+    private MachineLineage _lineage;
     private Dictionary<int, Module> _modules = [];
     private IReadOnlySet<int> _shared = new HashSet<int>();
     private Dictionary<int, RenderedSection> _sections = [];
@@ -357,6 +357,44 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 p.IsExpanded = true;
             SelectedNode = target;
         }
+    }
+
+    /// <summary>
+    /// Fills what a 缺资料 item asks for where it lives: missing data goes into the machine's data (every manual of the
+    /// machine and every place in this one shows it at once), the manual number into the manual information.
+    /// </summary>
+    [RelayCommand]
+    private async Task FillIssue(IssueViewModel? issue)
+    {
+        if (issue is null || !await EnsureEditorSavedAsync("填写前，要保存当前修改吗？"))
+            return;
+        if (issue.Issue.Code == "manual.no-number")
+        {
+            if (await _services.Dialogs.AskAsync("填写手册编号", "手册编号", ManualNo) is not { Text: { Length: > 0 } number })
+                return;
+            ManualNo = number.Trim();
+            await SaveEditor();
+            Status = $"手册编号已填写：{ManualNo}。";
+            return;
+        }
+        var machine = _services.Machines.Get(_manual.MachineId);
+        if (machine is null)
+            return;
+        var filled = new List<string>();
+        foreach (var name in issue.Issue.Missing)
+        {
+            if (await _services.Dialogs.AskAsync($"填写「{name}」（存入机型 {machine.Code} 的资料，用到它的地方一起更新）", name) is not { Text: { Length: > 0 } value })
+                break;
+            machine.Variables[name] = value.Trim();
+            filled.Add(name);
+        }
+        if (filled.Count == 0)
+            return;
+        if (!await TryAsync(() => _services.Machines.Save(machine)))
+            return;
+        _lineage = _services.Machines.Lineage(_manual.MachineId);
+        Rebuild(_editorNode);
+        Status = $"已填写 {string.Join("、", filled)}，手册中所有用到的地方已更新。";
     }
 
     /// <summary>Shown while the check results list Simplified characters.</summary>
