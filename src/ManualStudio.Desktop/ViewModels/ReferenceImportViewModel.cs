@@ -320,6 +320,16 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
             var (document, rows) = await Task.Run(() =>
             {
                 var doc = services.Import.ReadDocument(path, options);
+                try
+                {
+                    // 螢幕的切換: drop the navigation bar and per-button pictures, list 「按鈕：釋義」 from the label library instead.
+                    NavigationStripConverter.ConvertAsync(doc, services.Ocr, services.Labels.Matcher(), services.Settings.OcrIgnore())
+                        .GetAwaiter().GetResult();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    UiLog.Failure(ex);
+                }
                 var list = new List<ImportRowViewModel>();
                 void Walk(ImportedSection section, int depth)
                 {
