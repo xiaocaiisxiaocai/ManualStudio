@@ -93,6 +93,13 @@ public sealed partial class WorkbenchViewModel
             if (result.Added.Count > 0) parts.Add($"已加入{result.Added.Count}张新画面");
             if (removed > 0) parts.Add($"移除{removed}张旧画面");
             ReloadAfterImport(string.Join("，", parts) + "。请在待检查中补齐没有说明的按钮。");
+            var missing = _services.Hmi.Screens(_manual).Sum(s => s.Block.Elements.Count(e => string.IsNullOrWhiteSpace(e.Description)));
+            if (missing > 0 && _services.Ai.Problem is null && await _services.Dialogs.ConfirmAsync("AI 补齐说明",
+                    $"还有 {missing} 个按钮没有说明。要让 AI 依画面和机型资料起草吗？\n起草的说明带【待確認】，核对后才能生成正式 Word。", "起草"))
+            {
+                IsImportBusy = false;
+                await DraftDescriptionsWithAi();
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

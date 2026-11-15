@@ -217,18 +217,23 @@ public class AiAssistantTests
         var client = new FakeChatClient("""
             {"labels":[{"label":"吹氣","kind":"toggle","description":"按此鍵可切換吹氣功能。"},
                        {"label":"自動","kind":"Button","description":"改寫已有的說明"},
-                       {"label":"清料","kind":"?","description":"【待確認】按此鍵可清除…"}]}
+                       {"label":"清料","kind":"?","description":"【待確認】按此鍵可清除…"},
+                       {"label":"ROBOT","kind":"Other","description":"","note":"分組框標題"},
+                       {"label":"預留","kind":"Other","description":"","note":""}]}
             """);
         ElementContext[] elements =
         [
             new("自動", null, ElementKind.Button, "按此鍵可使設備進入自動模式。"),
             new("吹氣", "上料", ElementKind.Button, ""),
             new("清料", null, ElementKind.Button, " "),
+            new("ROBOT", null, ElementKind.Button, ""),
+            new("預留", null, ElementKind.Button, ""),
         ];
 
         var drafts = await new ManualAssistant(client, Options).DraftLabelsAsync(null, "自動畫面", elements, ["SAA"]);
 
-        Assert.Equal(["吹氣", "清料"], drafts.Select(d => d.Label));
+        Assert.Equal(["吹氣", "清料", "ROBOT"], drafts.Select(d => d.Label));
+        Assert.Equal("【待確認】可能不是按鈕：分組框標題。核對後可刪除此列。", drafts[2].Description);
         Assert.Equal("按此鍵可切換吹氣功能。【待確認】", drafts[0].Description);
         Assert.Equal(ElementKind.Toggle, drafts[0].Kind);
         Assert.Equal("【待確認】按此鍵可清除…", drafts[1].Description);
@@ -504,6 +509,41 @@ public sealed class AiServiceTests : IDisposable
         Assert.False(options.JsonMode);
         Assert.DoesNotContain("sk-secret", _settings.Get(AiSettingKeys.ApiKey));
         Assert.StartsWith("dpapi:", _settings.Get(AiSettingKeys.ApiKey));
+    }
+
+    [Fact]
+    public async Task Missing_button_descriptions_are_drafted_and_saved_with_a_pending_mark_on_the_manuals_own_screens()
+    {
+        var service = Service();
+        service.SaveOptions(new AiOptions { Endpoint = "http://localhost:11434/v1", Model = "qwen" });
+        var paths = new AppPaths(_root);
+        var assets = new AssetStore(paths);
+        var hmi = new HmiService(_factory, _settings, _manuals, new LabelService(_factory), assets);
+        var image = File.ReadAllBytes(assets.GetPath("cszr103c-auto.jpg"));
+        var capture = new ManualStudio.Capture.CapturedScreen
+        {
+            Number = 1, Image = image, Signature = ManualStudio.Capture.ImageSignature.Of(image), Texts = [], Title = "測試畫面",
+        };
+        var node = hmi.CreateScreen(_manual, capture, "測試畫面", "tester",
+            [new ScreenElement { Label = "按鈕甲" }, new ScreenElement { Label = "按鈕乙", Description = "既有說明。" }]);
+        _client = new FakeChatClient("""{"labels":[{"label":"按鈕甲","kind":"Toggle","description":"按此鍵可開啟甲功能。"}]}""");
+
+        var outcome = await service.DraftScreenDescriptionsAsync(_manual, hmi.Screens(_manual), "tester");
+
+        Assert.Equal(1, outcome.Filled);
+        Assert.Empty(outcome.Failed);
+        // Library screens are shared with other manuals: never sent, never written. Only this manual's own screens are.
+        var shared = _manuals.SharedModuleIds(_manual);
+        var own = hmi.Screens(_manual).Count(s => !shared.Contains(s.Node.ModuleId!.Value)
+            && s.Block.Elements.Any(e => e.Description.Length == 0 || e.Label == "按鈕甲"));
+        Assert.Equal((own, own), (outcome.Screens, _client.Requests.Count));
+        Assert.Contains(_client.Requests, r => r.Messages[^1].Text.Contains("測試畫面"));
+        var elements = _manuals.LoadNodeContent(node)!.Blocks.OfType<ScreenBlock>().Single().Elements;
+        Assert.True(InlineText.HasPendingMarker(elements[0].Description));
+        Assert.Contains("按此鍵可開啟甲功能。", elements[0].Description);
+        Assert.Equal(ElementKind.Toggle, elements[0].Kind);
+        Assert.Equal("既有說明。", elements[1].Description);
+        Assert.Contains(_manuals.Render(_manuals.Load(_manual.Id)!).Issues, i => i.Code == "content.pending");
     }
 
     [Fact]

@@ -276,6 +276,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             var warnings = render.Issues.Count(i => i.Severity == IssueSeverity.Warning);
             IssueSummary = $"检查结果：{Issues.Count} 项，错误 {errors}，完整性警告 {warnings}";
             HasSimplifiedText = render.Issues.Any(i => i.Code == "review.simplified");
+            HasUndescribedElements = render.Issues.Any(i => i.Code == "screen.element-undescribed");
 
             // Node ids change when the structure is saved, so AI findings are re-linked by section heading.
             var byHeading = render.Manual.AllSections().GroupBy(s => s.Heading).ToDictionary(g => g.Key, g => g.First().NodeId);
@@ -360,6 +361,48 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
 
     /// <summary>Shown while the check results list Simplified characters.</summary>
     [ObservableProperty] public partial bool HasSimplifiedText { get; set; }
+
+    /// <summary>Shown while some screen buttons have no description.</summary>
+    [ObservableProperty] public partial bool HasUndescribedElements { get; set; }
+
+    /// <summary>
+    /// AI drafts for every button the label library and the manual could not explain. Drafts are saved with 【待確認】,
+    /// so each one still has to be read before the Word can be released.
+    /// </summary>
+    [RelayCommand]
+    private async Task DraftDescriptionsWithAi()
+    {
+        if (_services.Ai.Problem is { } problem)
+        {
+            await _services.Dialogs.ShowMessageAsync("尚未设置大模型", problem + "请在「设置」页填写大模型接口。");
+            return;
+        }
+        if (!await EnsureEditorSavedAsync("AI 补齐说明前，要保存当前修改吗？"))
+            return;
+        IsAiBusy = true;
+        Status = "AI 正在起草按钮说明…";
+        try
+        {
+            var outcome = await _services.Ai.DraftScreenDescriptionsAsync(_manual, _services.Hmi.Screens(_manual), _services.Author,
+                new Progress<string>(message => Status = message));
+            _manual = _services.Manuals.Load(_manual.Id)!;
+            Rebuild();
+            var parts = new List<string> { $"AI 起草了 {outcome.Filled} 个按钮说明（带【待確認】，请逐个核对后删除标记）" };
+            if (outcome.StillMissing > 0) parts.Add($"还有 {outcome.StillMissing} 个需要手写");
+            if (outcome.SharedSkipped > 0) parts.Add($"{outcome.SharedSkipped} 张共用画面请在章节库中补写");
+            if (outcome.Failed.Count > 0) parts.Add($"{outcome.Failed.Count} 张画面起草失败：{outcome.Failed[0]}");
+            Status = string.Join("；", parts) + "。";
+        }
+        catch (Exception ex) when (AiErrors.IsExpected(ex))
+        {
+            UiLog.Failure(ex);
+            Status = "AI 补齐说明失败：" + AiErrors.Describe(ex);
+        }
+        finally
+        {
+            IsAiBusy = false;
+        }
+    }
 
     [RelayCommand]
     private async Task ConvertToTraditional()

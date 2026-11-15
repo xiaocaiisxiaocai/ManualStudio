@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using ManualStudio.AI;
 using ManualStudio.Assembly;
+using ManualStudio.Capture;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Model;
@@ -10,6 +11,9 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 
 namespace ManualStudio.Data.Services;
+
+/// <summary>What <see cref="AiService.DraftScreenDescriptionsAsync"/> did: screens asked, descriptions drafted, buttons still without one, shared screens skipped and screens whose request failed.</summary>
+public sealed record ScreenDraftOutcome(int Screens, int Filled, int StillMissing, int SharedSkipped, IReadOnlyList<string> Failed);
 
 public static class AiSettingKeys
 {
@@ -31,6 +35,8 @@ public static class AiSettingKeys
 public sealed partial class AiService(DataContextFactory factory, SettingsService settings, ManualService manuals,
     Func<AiOptions, IChatClient>? clientFactory = null, string? transcriptFolder = null)
 {
+    private static readonly ILogger Log = AppLog.For("AI");
+
     /// <summary>Whether every AI request and raw reply is saved in the log folder.</summary>
     public bool RecordTranscripts
     {
@@ -247,6 +253,78 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         var documents = Documents(id).Where(d => d.Kind is DocumentKind.PlcComments or DocumentKind.HmiParts)
             .Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
         return assistant.DraftLabelsAsync(Context(id), screenTitle, elements, others, cancellationToken, documents);
+    }
+
+    /// <summary>
+    /// Drafts a description for every button without one on the manual's own screens, a few screens at a time, and saves
+    /// them. This is the one AI result written without a preview: every draft carries 【待確認】, so the manual cannot be
+    /// released until a person has read and confirmed each one. Shared (library) screens are left alone, so a draft never
+    /// reaches other manuals. A screen whose request fails is reported and skipped; the others are still saved.
+    /// </summary>
+    public async Task<ScreenDraftOutcome> DraftScreenDescriptionsAsync(Manual manual, IReadOnlyList<ExistingScreen> screens,
+        string? author, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (Problem is { } problem)
+            throw new InvalidOperationException(problem + "请在「设置」页填写大模型接口。");
+        static bool Missing(ScreenElement e) => string.IsNullOrWhiteSpace(e.Description) && e.Label.Trim().Length > 0;
+        var shared = manuals.SharedModuleIds(manual);
+        var withMissing = screens.Where(s => s.Block.Elements.Any(Missing)).ToList();
+        var todo = withMissing.Where(s => s.Node.ModuleId is int id && !shared.Contains(id)).ToList();
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        var gate = new SemaphoreSlim(3);
+        var done = 0;
+        var failed = new List<string>();
+        var drafts = await Task.WhenAll(todo.Select(async screen =>
+        {
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                var result = await DraftLabelsAsync(manual.MachineId, screen.Title, screen.Block, cancellationToken);
+                progress?.Report($"AI 已起草 {Interlocked.Increment(ref done)}/{todo.Count} 张画面的说明…");
+                return result;
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                Log.LogWarning(ex, "画面「{Title}」AI 起草说明失败", screen.Title);
+                lock (failed)
+                    failed.Add($"{screen.Title}：{AiErrors.Describe(ex)}");
+                return [];
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+
+        var filled = 0;
+        foreach (var group in todo.Select((screen, i) => (screen, drafts: drafts[i])).GroupBy(x => x.screen.Node))
+        {
+            if (manuals.LoadNodeContent(group.Key) is not { } content)
+                continue;
+            var changed = false;
+            foreach (var (screen, labelDrafts) in group)
+            {
+                if (content.Blocks.FirstOrDefault(b => b.Id == screen.BlockId) is not ScreenBlock block)
+                    continue;
+                foreach (var draft in labelDrafts)
+                {
+                    if (block.Elements.FirstOrDefault(e => e.Label.Trim() == draft.Label && Missing(e)) is not { } element)
+                        continue;
+                    element.Description = draft.Description;
+                    if (draft.Kind is { } kind && element.Kind == ElementKind.Button)
+                        element.Kind = kind;
+                    filled++;
+                    changed = true;
+                }
+            }
+            if (changed)
+                manuals.SaveNodeContent(manual, group.Key, content.Title, content.Blocks, content.Condition, author);
+        }
+        var missing = withMissing.Sum(s => s.Block.Elements.Count(Missing));
+        Log.LogInformation("AI 补齐画面说明：{Screens} 张画面，起草 {Filled} 个，仍缺 {Missing} 个，失败 {Failed} 张，跳过共用画面 {Shared} 张，{Ms} ms",
+            todo.Count, filled, missing - filled, failed.Count, withMissing.Count - todo.Count, AppLog.Since(started));
+        return new ScreenDraftOutcome(todo.Count, filled, missing - filled, withMissing.Count - todo.Count, failed);
     }
 
     private ManualAssistant Assistant(AiOptions? options = null)

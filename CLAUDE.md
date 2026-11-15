@@ -108,8 +108,9 @@ Projects (dependencies point down):
 - **Reference documents**: `MachineDocument` rows (Spec, Timing, PlcComments, Alarms, Other) hold the plain text the AI may use. Motion drafts use everything but alarms; fault tables use alarms and PLC comments. Drafting refuses to run without documents.
 - **`AiService`** (Data) loads settings, builds `MachineContext` (features, mechanisms, merged variables and, for a derived machine with its own mechanism list, the mechanisms added and removed against its base) and calls `ManualAssistant`. Its constructor takes an optional `Func<AiOptions, IChatClient>`, which tests use for `FakeChatClient`; `AppServices.Create` passes it through.
 - **Settings**: `ai.*` rows (`AiSettingKeys`). The API key goes through `SettingsService.SetSecret`/`GetSecret` (DPAPI, current user, `dpapi:` prefix).
-- **Nothing is saved automatically**:
+- **Nothing is saved automatically**, with one exception:
   - Drafts are previewed with `IDialogService.ReviewDraftAsync`.
+  - Exception (2026-11-14): `AiService.DraftScreenDescriptionsAsync` (workbench 「AI 补齐按钮说明」 in 待检查, also offered after 上传画面) drafts every empty button description on the manual's own screens, three requests at a time, and saves them. Each draft carries 【待確認】, so `content.pending` blocks the formal Word until a person has checked it. Shared library screens are never sent or written. The prompt asks for one short sentence without listing missing material; a label that is not an element (group frame, page title, 預留, OCR garble) gets 「【待確認】可能不是按鈕：…核對後可刪除此列。」 instead.
   - Review findings and assembly suggestions are listed in the workbench issue list with code `ai.review` and re-linked to nodes by heading after each rebuild.
 
 ### HMI capture model

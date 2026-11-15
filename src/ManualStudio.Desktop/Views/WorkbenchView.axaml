@@ -173,6 +173,8 @@
     </Grid>
     <Button DockPanel.Dock="Top" Content="全部转为繁体" Command="{Binding ConvertToTraditionalCommand}" IsVisible="{Binding HasSimplifiedText}"
             Classes="small" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,0,8"/>
+    <Button DockPanel.Dock="Top" Content="AI 补齐按钮说明" Command="{Binding DraftDescriptionsWithAiCommand}" IsVisible="{Binding HasUndescribedElements}"
+            IsEnabled="{Binding !IsAiBusy}" Classes="small" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,0,8"/>
     <ListBox ItemsSource="{Binding Issues}" SelectedItem="{Binding SelectedIssue}">
      <ListBox.ItemTemplate><DataTemplate x:DataType="vm:IssueViewModel">
       <StackPanel Spacing="2" Margin="0,4">

@@ -118,6 +118,7 @@ public sealed class OptionalWindowsDesktopTheoryAttribute : TheoryAttribute
     public OptionalWindowsDesktopTheoryAttribute() => Skip = RealWindowTestEnvironment.DiscoverySkipReason();
 }
 
+[Collection(nameof(GlobalLogCollection))] // Real OCR on a real window: times out when other OCR tests load the CPU.
 public sealed class CaptureTests : IDisposable
 {
     private readonly string _work = Directory.CreateTempSubdirectory("ms-cap-").FullName;

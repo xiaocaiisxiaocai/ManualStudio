@@ -181,16 +181,25 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         prompt.Append("""
 
             ## 任務
-            為「需要撰寫說明的元件」各寫一句說明，風格與已有說明一致（例如「按此鍵可使…」「此處顯示…」）。只能依元件名稱、畫面上下文與參考文件（PLC 註解、HMI 部品位址表）推斷；無法確定作用時寫【待確認】。
+            為「需要撰寫說明的元件」各寫一句簡短說明（約 10～25 字），風格與已有說明一致（例如「按此鍵可使…」「此處顯示…」），依元件名稱、畫面上下文與參考文件（PLC 註解、HMI 部品位址表）做最合理的推斷。
+            說明只寫元件的作用，不要寫缺少哪些資料、不要寫【待確認】：每一句都會由系統標記，交給人工核對。
+            若標籤不是可說明的元件（分組框標題、頁面標題、「預留」、看起來是辨識錯誤的文字），description 留空，在 note 用一句話說明原因。
 
             ## 輸出格式
-            {"labels":[{"label":"元件標籤原文","kind":"Button、Lamp、Display、Input、Navigation、Toggle 或 Other","description":"…"}]}
+            {"labels":[{"label":"元件標籤原文","kind":"Button、Lamp、Display、Input、Navigation、Toggle 或 Other","description":"…","note":""}]}
             """);
 
         var json = await AskJsonAsync("画面说明起草", prompt.ToString(), cancellationToken);
         var wanted = missing.Select(m => m.Label.Trim()).ToHashSet();
         return json.Items("labels")
-            .Select(l => new LabelDraft(l.Text("label"), Enum.TryParse<ElementKind>(l.Text("kind"), true, out var kind) ? kind : null, MarkPending(l.Text("description"))))
+            .Select(l =>
+            {
+                var description = l.Text("description");
+                // Not an element: say why, so the person can delete the row instead of explaining it.
+                if (description.Length == 0 && l.Text("note") is { Length: > 0 } note)
+                    description = InlineText.PendingMarker + "可能不是按鈕：" + note.Trim().TrimEnd('。') + "。核對後可刪除此列。";
+                return new LabelDraft(l.Text("label"), Enum.TryParse<ElementKind>(l.Text("kind"), true, out var kind) ? kind : null, MarkPending(description));
+            })
             .Where(d => wanted.Contains(d.Label) && d.Description.Length > InlineText.PendingMarker.Length)
             .ToList();
     }

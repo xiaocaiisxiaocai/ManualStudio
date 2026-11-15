@@ -7,6 +7,7 @@ using Xunit;
 namespace ManualStudio.Tests;
 
 /// <summary>Accuracy measurement for the OCR calibration page: alignment, character accuracy and the report lines.</summary>
+[Collection(nameof(GlobalLogCollection))] // Paddle's native model registration must not race another real OCR fixture.
 public sealed class OcrAccuracyTests
 {
     private static OcrText Recognized(string text, int y = 0, double score = 0.95) =>

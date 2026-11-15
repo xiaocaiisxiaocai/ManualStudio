@@ -7,6 +7,7 @@ using ManualStudio.Review;
 
 namespace ManualStudio.Tests;
 
+[Collection(nameof(GlobalLogCollection))] // Paddle's native model registration must not race another real OCR fixture.
 public class ReviewAndOcrTests
 {
     private static readonly MachineLineage Lineage = TestData.Lineage(TestData.Machine(1, "CSZR-103C"));
