@@ -275,7 +275,32 @@ public sealed class UiSmokeTests : IDisposable
             await screen.CollectSelectedCommand.ExecuteAsync(null);
             Assert.Contains("【待確認】", screen.OcrStatus);
             Snap("04b-screen-ai");
+
             workbench.DiscardEditorCommand.Execute(null);
+
+            // In the document: an AI draft is confirmed with one click, a row the AI flagged as not a button is deleted
+            // with one click (confirming the whole screen never confirms such a row).
+            var autoSection = workbench.ManualPreview.First(s => s.Section.Blocks.OfType<ScreenBlock>().Any() && s.Section.Title == "自動畫面");
+            await autoSection.AdjustCommand.ExecuteAsync(null);
+            var inline = Assert.IsType<ModuleEditorViewModel>(autoSection.Editor).Blocks.OfType<ScreenBlockViewModel>().Single();
+            var drafted = inline.Elements[1];
+            var frame = inline.Elements[0];
+            Assert.False(drafted.IsPendingDraft || frame.IsPendingDraft);
+            var before = inline.PendingDraftCount;
+            drafted.Description = "按此鍵可使設備待機。" + ManualStudio.Core.Text.InlineText.PendingMarker;
+            frame.Description = ManualStudio.Core.Text.InlineText.NotElementDraft + "分組框標題。核對後可刪除此列。";
+            Assert.Equal((before + 1, 1), (inline.PendingDraftCount, inline.NotElementCount));
+            Snap("04c-screen-confirm");
+            drafted.ConfirmCommand.Execute(null);
+            Assert.Equal("按此鍵可使設備待機。", drafted.Description);
+            inline.ConfirmAllDraftsCommand.Execute(null);
+            Assert.False(inline.HasPendingDrafts);
+            Assert.True(inline.HasNotElements);
+            var rows = inline.Elements.Count;
+            inline.RemoveNotElementsCommand.Execute(null);
+            Assert.Equal(rows - 1, inline.Elements.Count);
+            Assert.DoesNotContain(frame, inline.Elements);
+            autoSection.CancelCommand.Execute(null);
 
             // Drag a library module onto the middle of a (visible) chapter row through the real view handlers.
             var chapterRow = window.GetVisualDescendantsOfType<Grid>()

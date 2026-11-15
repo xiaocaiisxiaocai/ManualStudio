@@ -164,6 +164,10 @@
                                                     <Button Content="新增元件" Command="{Binding AddElementCommand}" Classes="small"/>
                                                     <Button Content="删除元件" Command="{Binding RemoveElementCommand}" Classes="small"/>
                                                     <Button Content="填写标准说明" Command="{Binding FillDescriptionsCommand}" Classes="small"/>
+                                                    <Button Content="{Binding PendingDraftCount, StringFormat='全部确认 AI 说明（{0}）'}" Command="{Binding ConfirmAllDraftsCommand}"
+                                                            IsVisible="{Binding HasPendingDrafts}" Classes="small"/>
+                                                    <Button Content="{Binding NotElementCount, StringFormat='删除非按钮（{0}）'}" Command="{Binding RemoveNotElementsCommand}"
+                                                            IsVisible="{Binding HasNotElements}" Classes="small danger"/>
                                                 </StackPanel>
                                                 <DataGrid ItemsSource="{Binding Elements}" AutoGenerateColumns="False"
                                                           SelectedItem="{Binding SelectedElement}"
@@ -179,10 +183,20 @@
                                                                 </DataTemplate>
                                                             </DataGridTemplateColumn.CellTemplate>
                                                         </DataGridTemplateColumn>
-                                                        <DataGridTextColumn Header="分组" Binding="{Binding Group}" Width="90" />
-                                                        <DataGridTextColumn Header="画面文字" Binding="{Binding Label}" Width="130" />
+                                                        <DataGridTextColumn Header="分组" Binding="{Binding Group}" Width="64" />
+                                                        <DataGridTextColumn Header="画面文字" Binding="{Binding Label}" Width="110" />
                                                         <DataGridTextColumn Header="说明" Binding="{Binding Description}" Width="*" />
-                                                        <DataGridCheckBoxColumn Header="待确认" Binding="{Binding NeedsReview}" Width="64" />
+                                                        <DataGridCheckBoxColumn Header="待确认" Binding="{Binding NeedsReview}" Width="72" />
+                                                        <DataGridTemplateColumn Width="64">
+                                                            <DataGridTemplateColumn.CellTemplate>
+                                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                                    <Panel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                                        <Button Content="✓ 确认" Command="{Binding ConfirmCommand}" IsVisible="{Binding IsPendingDraft}" Classes="small"/>
+                                                                        <Button Content="删除" Command="{Binding RemoveCommand}" IsVisible="{Binding IsNotElement}" Classes="small danger"/>
+                                                                    </Panel>
+                                                                </DataTemplate>
+                                                            </DataGridTemplateColumn.CellTemplate>
+                                                        </DataGridTemplateColumn>
                                                     </DataGrid.Columns>
                                                 </DataGrid>
                                                 </DockPanel>

@@ -369,6 +369,44 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
     {
         Owner.MarkDirty();
         OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(PendingDraftCount));
+        OnPropertyChanged(nameof(HasPendingDrafts));
+        OnPropertyChanged(nameof(NotElementCount));
+        OnPropertyChanged(nameof(HasNotElements));
+    }
+
+    /// <summary>AI descriptions still marked 【待確認】.</summary>
+    public int PendingDraftCount => Elements.Count(e => e.IsPendingDraft);
+
+    public bool HasPendingDrafts => PendingDraftCount > 0;
+
+    /// <summary>Rows the AI flagged as probably not a button.</summary>
+    public int NotElementCount => Elements.Count(e => e.IsNotElement);
+
+    public bool HasNotElements => NotElementCount > 0;
+
+    internal void Remove(ScreenElementViewModel element)
+    {
+        if (SelectedElement == element)
+            SelectedElement = null;
+        Elements.Remove(element);
+        ElementChanged();
+    }
+
+    /// <summary>The person has read every AI description on this screen.</summary>
+    [RelayCommand]
+    private void ConfirmAllDrafts()
+    {
+        foreach (var element in Elements.Where(e => e.IsPendingDraft).ToList())
+            element.ConfirmCommand.Execute(null);
+    }
+
+    /// <summary>Deletes every row the AI flagged as probably not a button.</summary>
+    [RelayCommand]
+    private void RemoveNotElements()
+    {
+        foreach (var element in Elements.Where(e => e.IsNotElement).ToList())
+            Remove(element);
     }
 
     internal void RefreshCallouts()
@@ -776,6 +814,25 @@ public sealed partial class ScreenElementViewModel : ViewModelBase
 
     [ObservableProperty]
     public partial string Description { get; set; }
+
+    /// <summary>An AI description still waiting for a person (not one flagged as probably not a button).</summary>
+    public bool IsPendingDraft => InlineText.HasPendingMarker(Description) && !IsNotElement;
+
+    /// <summary>The AI thinks this row is a group frame, page title or OCR garble rather than a button.</summary>
+    public bool IsNotElement => Description.StartsWith(InlineText.NotElementDraft, StringComparison.Ordinal);
+
+    partial void OnDescriptionChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsPendingDraft));
+        OnPropertyChanged(nameof(IsNotElement));
+    }
+
+    /// <summary>The person has read the description: the 【待確認】 marks go.</summary>
+    [RelayCommand]
+    private void Confirm() => Description = InlineText.RemovePendingMarkers(Description);
+
+    [RelayCommand]
+    private void Remove() => _owner.Remove(this);
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {

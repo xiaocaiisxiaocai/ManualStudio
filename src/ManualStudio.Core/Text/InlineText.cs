@@ -54,6 +54,18 @@ public static partial class InlineText
 
     public static bool HasPendingMarker(string text) => text.Contains(PendingMarker, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Start of an AI screen draft for a label that is probably not an element (group frame, page title, OCR garble):
+    /// the row is meant to be deleted, not confirmed.
+    /// </summary>
+    public const string NotElementDraft = PendingMarker + "可能不是按鈕：";
+
+    [GeneratedRegex(@"【待確認[^】]*】")]
+    private static partial Regex PendingRegex();
+
+    /// <summary>The text once a person has checked it: every 【待確認】, and any 【待確認：…】 note a model added, removed.</summary>
+    public static string RemovePendingMarkers(string text) => PendingRegex().Replace(text, "").Trim();
+
     /// <summary>Splits text into plain and bold runs. An unmatched <c>**</c> is kept as literal text.</summary>
     public static IReadOnlyList<InlineRun> Parse(string text)
     {

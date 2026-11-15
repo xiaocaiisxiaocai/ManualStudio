@@ -7,6 +7,14 @@ namespace ManualStudio.Tests;
 
 public class CoreTextTests
 {
+    [Theory]
+    [InlineData("按此鍵可清除。【待確認】", "按此鍵可清除。")]
+    [InlineData("【待確認】按此鍵可清除。", "按此鍵可清除。")]
+    [InlineData("按此鍵可清除。【待確認：缺少 PLC 註解】【待確認】", "按此鍵可清除。")]
+    [InlineData("按此鍵可清除。", "按此鍵可清除。")]
+    public void Confirming_removes_every_pending_mark(string text, string confirmed) =>
+        Assert.Equal(confirmed, InlineText.RemovePendingMarkers(text));
+
     [Fact]
     public void Condition_parses_required_any_and_excluded_tokens()
     {

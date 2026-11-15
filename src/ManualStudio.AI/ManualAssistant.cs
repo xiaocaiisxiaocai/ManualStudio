@@ -197,7 +197,7 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
                 var description = l.Text("description");
                 // Not an element: say why, so the person can delete the row instead of explaining it.
                 if (description.Length == 0 && l.Text("note") is { Length: > 0 } note)
-                    description = InlineText.PendingMarker + "可能不是按鈕：" + note.Trim().TrimEnd('。') + "。核對後可刪除此列。";
+                    description = InlineText.NotElementDraft + note.Trim().TrimEnd('。') + "。核對後可刪除此列。";
                 return new LabelDraft(l.Text("label"), Enum.TryParse<ElementKind>(l.Text("kind"), true, out var kind) ? kind : null, MarkPending(description));
             })
             .Where(d => wanted.Contains(d.Label) && d.Description.Length > InlineText.PendingMarker.Length)
