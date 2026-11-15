@@ -36,6 +36,15 @@ public static partial class MarkdownSyntax
     [GeneratedRegex(@"^(說明|说明|注意|警告|危險|危险)[：:]")]
     public static partial Regex NoticeWord();
 
+    /// <summary>
+    /// 【待填：名稱】 (data still to fill in) and 【待確認…】 (text to check): each works as one piece in the text box, coloured,
+    /// removed whole by Backspace or Delete, and replaced by selecting it and typing.
+    /// </summary>
+    [GeneratedRegex(@"【待填：[^】
+]*】|【待確認[^】
+]*】")]
+    public static partial Regex Placeholder();
+
     /// <summary>Marks of one line (without its line break), in document offsets, in order.</summary>
     public static IEnumerable<Mark> OfLine(string line, int lineOffset)
     {
@@ -126,6 +135,9 @@ public static class MarkdownKeys
         caret = Math.Clamp(caret, 0, text.Length);
         if (caret == 0)
             return null;
+        foreach (Match placeholder in MarkdownSyntax.Placeholder().Matches(text))
+            if (placeholder.Index + placeholder.Length == caret)
+                return new MarkdownEdit(text.Remove(placeholder.Index, placeholder.Length), placeholder.Index);
         var marks = MarkdownSyntax.OfText(text);
         foreach (var mark in marks)
             if (mark.IsPrefix && mark.End == caret)
@@ -145,6 +157,9 @@ public static class MarkdownKeys
     public static MarkdownEdit? Delete(string text, int caret)
     {
         caret = Math.Clamp(caret, 0, text.Length);
+        foreach (Match placeholder in MarkdownSyntax.Placeholder().Matches(text))
+            if (placeholder.Index == caret)
+                return new MarkdownEdit(text.Remove(placeholder.Index, placeholder.Length), caret);
         var marks = MarkdownSyntax.OfText(text);
         var position = caret;
         while (marks.FirstOrDefault(m => m.Kind is MarkdownSyntax.MarkKind.BoldOpen or MarkdownSyntax.MarkKind.BoldClose

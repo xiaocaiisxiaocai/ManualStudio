@@ -146,10 +146,48 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     public string BuildTitle() => Title == _displayTitle ? _sourceTitle
         : _preserveAutomaticFields && _displayValues is not null ? AutomaticFieldText.Restore(_sourceTitle, Title.Trim(), _displayValues) : Title.Trim();
 
-    public List<Block> BuildBlocks() => Blocks.SelectMany(editor => editor.ToBlocks()).Select(block =>
+    /// <summary>
+    /// Data typed over a 【待填：名稱】 marker during the last <see cref="BuildBlocks"/>: the caller stores it in the machine's
+    /// data, and the text keeps the field (see <see cref="MissingFieldEdit"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> FilledValues => _filled;
+    private readonly Dictionary<string, string> _filled = new(StringComparer.Ordinal);
+
+    public List<Block> BuildBlocks()
     {
-        if (!_displaySources.TryGetValue(block.Id, out var original)) return block;
+        _filled.Clear();
+        return Blocks.SelectMany(editor => editor.ToBlocks()).Select(BuildBlock).ToList();
+    }
+
+    private Block BuildBlock(Block block)
+    {
+        if (!_displaySources.TryGetValue(block.Id, out var original))
+        {
+            // New text: a marker typed or pasted in stays a field, never literal 【待填】 text in the Word.
+            block.MapTexts(MissingFieldEdit.ToFields);
+            return block;
+        }
         if (ManualJson.Serialize(block) == original.Snapshot) return original.Source.Clone();
+        var shown = new List<string>();
+        original.Display.Clone().MapTexts(text => { shown.Add(text); return text; });
+        var count = 0;
+        block.Clone().MapTexts(text => { count++; return text; });
+        if (count == shown.Count)
+        {
+            var at = 0;
+            block.MapTexts(text =>
+            {
+                var result = MissingFieldEdit.Apply(shown[at++], text);
+                foreach (var (name, value) in result.Filled)
+                    _filled[name] = value;
+                return result.Text;
+            });
+        }
+        return BuildChanged(block, original);
+    }
+
+    private Block BuildChanged(Block block, (Block Source, Block Display, string Snapshot) original)
+    {
         if (_preserveAutomaticFields && _displayValues is not null)
         {
             var fields = new List<string>();
@@ -170,8 +208,10 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
         }
         if (block is TableBlock edited && original.Source is TableBlock source && original.Display is TableBlock display)
             RestoreUnchangedCells(source, display, edited);
+        // Data still missing stays a field, so filling it in later shows up here too.
+        block.MapTexts(MissingFieldEdit.ToFields);
         return block;
-    }).ToList();
+    }
 
     private static void RestoreUnchangedCells(TableBlock source, TableBlock display, TableBlock edited)
     {

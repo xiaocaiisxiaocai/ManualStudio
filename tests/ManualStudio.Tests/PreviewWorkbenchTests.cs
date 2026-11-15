@@ -140,6 +140,66 @@ public sealed class PreviewWorkbenchTests
         }
     }
 
+    [Fact]
+    public async Task Typing_over_missing_data_in_shared_text_fills_the_machine_data_and_keeps_the_text_shared()
+    {
+        var directory = Directory.CreateTempSubdirectory("preview-placeholder-").FullName;
+        var prior = Environment.GetEnvironmentVariable(AppPaths.RootVariable);
+        Environment.SetEnvironmentVariable(AppPaths.RootVariable, directory);
+        try
+        {
+            using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+            await session.Dispatch(async () =>
+            {
+                var services = AppServices.Create(_ => new FakeChatClient("{}"));
+                Converters.Assets = services.Assets;
+                var window = new MainWindow { Width = 1440, Height = 900 };
+                var dialogs = new AutoDialogs(new DialogService(window));
+                services.Dialogs = dialogs;
+                var machine = services.Machines.List().Single();
+                machine.Variables.Remove("電源");
+                services.Machines.Save(machine);
+                var main = new MainViewModel(services);
+                window.DataContext = main;
+                window.Show();
+                await main.Manuals.CreateCommand.ExecuteAsync(null);
+                var workbench = Assert.IsType<WorkbenchViewModel>(main.CurrentPage);
+                Dispatcher.UIThread.RunJobs();
+
+                var section = workbench.ManualPreview.First(s => s.Section.Blocks.OfType<NoticeBlock>().Any(n => n.Text.Contains("【待填：電源】")));
+                Assert.True(section.IsShared);
+                await section.AdjustCommand.ExecuteAsync(null);
+                var run = Assert.IsType<ModuleEditorViewModel>(section.Editor).Blocks.OfType<TextRunBlockViewModel>()
+                    .First(r => r.Markdown.Contains("【待填：電源】"));
+                Dispatcher.UIThread.RunJobs();
+                var output = Path.Combine(RepoRoot(), "out", "preview-workbench-acceptance");
+                Directory.CreateDirectory(output);
+                window.CaptureRenderedFrame()!.Save(Path.Combine(output, "placeholder-editor.png"), new PngBitmapEncoderOptions());
+
+                // Select the orange marker (and the word after it) and type the value.
+                run.Markdown = run.Markdown.Replace("【待填：電源】 電源", "3相 380V 50Hz 電源");
+                await section.SaveCommand.ExecuteAsync(null);
+
+                Assert.True(services.Machines.Get(machine.Id)!.Variables.TryGetValue("電源", out var power),
+                    workbench.Status + " | " + string.Join(" | ", dialogs.Messages));
+                Assert.Equal("3相 380V 50Hz", power);
+                Assert.Contains("電源", workbench.Status);
+                var shared = services.Library.List(new ManualStudio.Data.Services.ModuleQuery()).Single(m => m.Key == "safety.system");
+                Assert.Contains(shared.Blocks.OfType<NoticeBlock>(), n => n.Text.Contains("{電源}"));
+                Assert.DoesNotContain(workbench.Issues, i => i.Issue.Missing.Contains("電源"));
+                Assert.Contains(workbench.ManualPreview.SelectMany(s => s.Section.Blocks).OfType<NoticeBlock>(), n => n.Text.Contains("3相 380V 50Hz"));
+                window.Close();
+                return true;
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppPaths.RootVariable, prior);
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(directory, true);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

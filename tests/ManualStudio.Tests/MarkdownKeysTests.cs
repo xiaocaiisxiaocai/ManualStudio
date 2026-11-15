@@ -9,6 +9,48 @@ namespace ManualStudio.Tests;
 public sealed class MarkdownKeysTests
 {
     [Fact]
+    public void Placeholders_are_removed_whole_by_backspace_and_delete()
+    {
+        const string text = "本設備使用【待填：電源】電源。【待確認】";
+        var afterMissing = text.IndexOf("電源。", StringComparison.Ordinal);
+        Assert.Equal(("本設備使用電源。【待確認】", 5), (MarkdownKeys.Backspace(text, afterMissing)!.Value.Text, MarkdownKeys.Backspace(text, afterMissing)!.Value.Caret));
+        Assert.Equal("本設備使用電源。【待確認】", MarkdownKeys.Delete(text, 5)!.Value.Text);
+        Assert.Equal("本設備使用【待填：電源】電源。", MarkdownKeys.Backspace(text, text.Length)!.Value.Text);
+        // Elsewhere one character as usual.
+        Assert.Equal("本設備使【待填：電源】電源。【待確認】", MarkdownKeys.Backspace(text, 5)!.Value.Text);
+    }
+
+    [Fact]
+    public void Typing_over_a_missing_data_marker_fills_the_data_and_keeps_the_field()
+    {
+        const string shown = "本設備使用【待填：電源】電源，否則可能造成危險。";
+
+        // Only the orange marker selected and replaced.
+        var exact = ManualStudio.Core.Text.MissingFieldEdit.Apply(shown, "本設備使用3相 380V電源，否則可能造成危險。");
+        Assert.Equal(shown, exact.Text);
+        Assert.Equal("3相 380V", exact.Filled["電源"]);
+
+        // A few characters around it selected and typed again.
+        var wider = ManualStudio.Core.Text.MissingFieldEdit.Apply(shown, "本設備使用3相 380V電源，否則可能造成危險。");
+        Assert.Equal("3相 380V", wider.Filled["電源"]);
+
+        // Other words of the same text edited too.
+        var other = ManualStudio.Core.Text.MissingFieldEdit.Apply(shown, "本機器使用AC220V電源，否則可能造成嚴重危險。");
+        Assert.Equal("本機器使用【待填：電源】電源，否則可能造成嚴重危險。", other.Text);
+        Assert.Equal("AC220V", other.Filled["電源"]);
+
+        // Untouched: nothing filled, the text stays.
+        var untouched = ManualStudio.Core.Text.MissingFieldEdit.Apply(shown, "本設備使用【待填：電源】電源。");
+        Assert.Empty(untouched.Filled);
+
+        // Cleared or unrecognisable: refused with a hint instead of losing the field.
+        Assert.Throws<InvalidOperationException>(() => ManualStudio.Core.Text.MissingFieldEdit.Apply(shown, "本設備使用電源，否則可能造成危險。"));
+        Assert.Throws<InvalidOperationException>(() => ManualStudio.Core.Text.MissingFieldEdit.Apply(shown, "全部改寫了。"));
+
+        Assert.Equal("本設備使用{電源}電源。", ManualStudio.Core.Text.MissingFieldEdit.ToFields("本設備使用【待填：電源】電源。"));
+    }
+
+    [Fact]
     public void Enter_continues_a_list_or_notice_and_ends_it_on_an_empty_item()
     {
         // At the end of an item the next item starts by itself.

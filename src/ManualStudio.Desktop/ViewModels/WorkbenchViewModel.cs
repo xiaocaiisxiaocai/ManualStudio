@@ -715,19 +715,34 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                     _services.Manuals.SaveNodeContent(_manual, _editorNode, module.BuildTitle(), module.BuildBlocks(), module.BuildCondition(), _services.Author);
                 }
                 module.IsDirty = false;
+                SaveFilledData(module.FilledValues);
                 return true;
             default:
                 return metadataChanged;
         }
     }
 
+    /// <summary>Data typed over a 【待填】 marker goes into the machine's data, so every place that uses it shows it.</summary>
+    private void SaveFilledData(IReadOnlyDictionary<string, string> filled)
+    {
+        if (filled.Count == 0 || _services.Machines.Get(_manual.MachineId) is not { } machine)
+            return;
+        foreach (var (name, value) in filled)
+            machine.Variables[name] = value;
+        _services.Machines.Save(machine);
+        _lineage = _services.Machines.Lineage(_manual.MachineId);
+        Status = $"已把 {string.Join("、", filled.Select(f => $"「{f.Key}」填为「{f.Value}」"))}，存入机型资料，所有用到的地方都已更新。";
+    }
+
     [RelayCommand]
     private async Task SaveEditor()
     {
+        var before = Status;
         if (await TryAsync(PersistEditor))
         {
             Rebuild(_editorNode);
-            Status = "已保存。";
+            if (Status == before)
+                Status = "已保存。";
         }
     }
 

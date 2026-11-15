@@ -61,6 +61,10 @@ internal sealed class MarkdownColorizer(Func<Typeface> bold, Func<double> fontSi
 {
     private static readonly IBrush NoticeBackground = new SolidColorBrush(Color.Parse("#FFF7E0"));
     private static readonly IBrush NoticeForeground = new SolidColorBrush(Color.Parse("#92400E"));
+    private static readonly IBrush MissingBackground = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#FDBA74"));
+    private static readonly IBrush MissingForeground = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#7C2D12"));
+    private static readonly IBrush PendingBackground = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#FDE68A"));
+    private static readonly IBrush PendingForeground = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#78350F"));
 
     protected override void ColorizeLine(DocumentLine line)
     {
@@ -90,5 +94,16 @@ internal sealed class MarkdownColorizer(Func<Typeface> bold, Func<double> fontSi
             if (match.Length > 4)
                 ChangeLinePart(line.Offset + match.Index + 2, line.Offset + match.Index + match.Length - 2,
                     element => element.TextRunProperties.SetTypeface(bold()));
+        // Data to fill in on orange, text to check on yellow, as in the preview.
+        foreach (Match match in ManualStudio.Core.Content.MarkdownSyntax.Placeholder().Matches(text))
+        {
+            var missing = match.Value.StartsWith("【待填", StringComparison.Ordinal);
+            ChangeLinePart(line.Offset + match.Index, line.Offset + match.Index + match.Length, element =>
+            {
+                element.BackgroundBrush = missing ? MissingBackground : PendingBackground;
+                element.TextRunProperties.SetForegroundBrush(missing ? MissingForeground : PendingForeground);
+                element.TextRunProperties.SetTypeface(bold());
+            });
+        }
     }
 }
