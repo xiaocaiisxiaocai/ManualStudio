@@ -302,7 +302,15 @@ public sealed class UiSmokeTests : IDisposable
             Assert.DoesNotContain(frame, inline.Elements);
             autoSection.CancelCommand.Execute(null);
 
-            // 缺资料 is filled from the list: the value goes into the machine data and the item disappears.
+            // Check results sit under the heading of their section; 下一处 walks through them in document order.
+            Assert.Equal(workbench.Issues.Count, workbench.ManualProblems.Count + workbench.ManualPreview.Sum(s => s.Problems.Count));
+            Assert.Contains(workbench.ManualPreview, s => s.HasProblems && s.Problems.Any(p => p.CanFill));
+            workbench.NextProblemCommand.Execute(null);
+            Assert.StartsWith($"第 1/{workbench.ProblemCount} 处", workbench.Status);
+            workbench.NextProblemCommand.Execute(null);
+            Assert.StartsWith($"第 2/{workbench.ProblemCount} 处", workbench.Status);
+
+            // 缺资料 is filled where it is shown: the value goes into the machine data and the item disappears.
             var missingData = workbench.Issues.First(i => i.Issue.Code == "variable.missing" && i.CanFill);
             var missingName = missingData.Issue.Missing[0];
             workbench.SelectedIssue = missingData;

@@ -60,6 +60,9 @@ public sealed class IssueViewModel(Issue issue)
     /// <summary>Missing data and the manual number are filled in right from the list.</summary>
     public bool CanFill => Issue.Code == "manual.no-number" || Issue.Code == "variable.missing" && Issue.Missing.Count > 0;
 
+    /// <summary>Buttons without a description: the AI drafts them for the whole manual.</summary>
+    public bool CanDraft => Issue.Code == "screen.element-undescribed";
+
     /// <summary>The short tag shown in the 待检查 list.</summary>
     public string Tag => Issue.Code switch
     {

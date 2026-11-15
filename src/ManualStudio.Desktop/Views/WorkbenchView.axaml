@@ -22,12 +22,42 @@
   <!-- A section is edited where it is: clicking it opens its text, the one under the pointer is tinted. -->
   <Style Selector="Border.section:pointerover"><Setter Property="Background" Value="#F8FAFC"/></Style>
  </UserControl.Styles>
+ <UserControl.Resources>
+  <!-- One check result where it applies: its tag, what is wrong, and the action that fixes it there. -->
+  <DataTemplate x:Key="ProblemRow" x:DataType="vm:IssueViewModel">
+   <Border Background="{Binding TagBackground}" CornerRadius="4" Padding="8,4" Margin="0,0,0,4">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+     <TextBlock Text="{Binding Tag}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding TagColor}" VerticalAlignment="Top" Margin="0,1,8,0"/>
+     <SelectableTextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" Foreground="#374151"/>
+     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top" Margin="8,0,0,0">
+      <Button Content="填写" IsVisible="{Binding CanFill}" Classes="small"
+              Command="{Binding $parent[views:WorkbenchView].((vm:WorkbenchViewModel)DataContext).FillIssueCommand}" CommandParameter="{Binding}"/>
+      <Button Content="AI 补齐" IsVisible="{Binding CanDraft}" Classes="small"
+              Command="{Binding $parent[views:WorkbenchView].((vm:WorkbenchViewModel)DataContext).DraftDescriptionsWithAiCommand}"/>
+     </StackPanel>
+    </Grid>
+   </Border>
+  </DataTemplate>
+ </UserControl.Resources>
  <Grid RowDefinitions="Auto,Auto,Auto,*" IsEnabled="{Binding !IsImportBusy}">
   <!-- Title: where am I, and the manual's own details. -->
-  <Grid Margin="16,12,16,4" ColumnDefinitions="Auto,*,Auto">
+  <Grid Margin="16,12,16,4" ColumnDefinitions="Auto,*,Auto,Auto">
    <Button Content="← 返回" Command="{Binding BackCommand}" Margin="0,0,12,0"/>
    <TextBlock Grid.Column="1" Text="{Binding RenderedTitle}" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-   <ContentControl Grid.Column="2"><Button Content="手册信息 ▾" HorizontalAlignment="Right"><Button.Flyout><Flyout><StackPanel Spacing="8" Width="240">
+   <WrapPanel Grid.Column="2" Classes="workbench-tools" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">
+    <Button Content="上传画面" Command="{Binding UploadScreensCommand}"/>
+    <Button Content="上传清单" Command="{Binding UploadPartsCommand}"/>
+    <Button Content="检查手册" Command="{Binding CheckManualCommand}" IsEnabled="{Binding !IsAiBusy}"/>
+    <Button Content="AI 校对" Command="{Binding ReviewWithAiCommand}" IsEnabled="{Binding !IsAiBusy}"
+            ToolTip.Tip="用大模型通读全文，找错别字和前后矛盾；不按不检查"/>
+    <Button Content="AI 补齐按钮说明" Command="{Binding DraftDescriptionsWithAiCommand}" IsVisible="{Binding HasUndescribedElements}" IsEnabled="{Binding !IsAiBusy}"/>
+    <Button Content="全部转为繁体" Command="{Binding ConvertToTraditionalCommand}" IsVisible="{Binding HasSimplifiedText}"/>
+    <Button Content="清除 AI 意见" Command="{Binding ClearAiFindingsCommand}" IsVisible="{Binding HasAiFindings}"/>
+    <Button Content="{Binding ProblemCount, StringFormat='下一处 ↓（{0}）'}" Command="{Binding NextProblemCommand}" IsVisible="{Binding HasAnyProblem}"
+            ToolTip.Tip="依次跳到正文中还要处理的地方"/>
+    <Button Content="生成 Word" Command="{Binding ExportFormalCommand}" Background="#15803D" Foreground="White" FontWeight="SemiBold"/>
+   </WrapPanel>
+   <ContentControl Grid.Column="3"><Button Content="手册信息 ▾" HorizontalAlignment="Right"><Button.Flyout><Flyout><StackPanel Spacing="8" Width="240">
        <TextBlock Text="手册名称" Classes="form-label"/><TextBox Text="{Binding ManualTitle}"/>
        <TextBlock Text="手册编号" Classes="form-label"/><TextBox Text="{Binding ManualNo}"/>
        <TextBlock Text="版本" Classes="form-label"/><TextBox Text="{Binding ManualVersion}"/>
@@ -37,7 +67,7 @@
   </Grid>
 
   <!-- What the manual is made from, and the daily actions. Other languages wait for translation to return. -->
-  <Grid Grid.Row="1" Margin="16,4,16,4" ColumnDefinitions="*,Auto">
+  <Grid Grid.Row="1" Margin="16,4,16,4">
    <WrapPanel VerticalAlignment="Center">
     <WrapPanel.Styles><Style Selector="WrapPanel > Border"><Setter Property="Margin" Value="0,0,8,4"/></Style></WrapPanel.Styles>
     <Border Classes="chip data"><TextBlock Text="{Binding MachineLabel}" FontWeight="SemiBold" FontSize="12"/></Border>
@@ -52,18 +82,11 @@
     <Border Classes="chip data"><TextBlock Text="{Binding PartsCountText}" FontSize="12"/></Border>
     <Border Classes="chip data"><TextBlock Text="{Binding DocumentCountText}" FontSize="12"/></Border>
    </WrapPanel>
-   <WrapPanel Grid.Column="1" Classes="workbench-tools" HorizontalAlignment="Right" VerticalAlignment="Top">
-    <Button Content="上传画面" Command="{Binding UploadScreensCommand}"/>
-    <Button Content="上传清单" Command="{Binding UploadPartsCommand}"/>
-    <Button Content="检查手册" Command="{Binding CheckManualCommand}" IsEnabled="{Binding !IsAiBusy}"/>
-    <Button Content="AI 校对" Command="{Binding ReviewWithAiCommand}" IsEnabled="{Binding !IsAiBusy}"
-            ToolTip.Tip="用大模型通读全文，找错别字和前后矛盾；不按不检查"/>
-   </WrapPanel>
   </Grid>
 
   <!-- Progress: follows the real state of the manual. -->
   <Grid Grid.Row="2" Margin="16,0,16,8" ColumnDefinitions="*,Auto">
-   <ItemsControl ItemsSource="{Binding Steps}">
+   <ItemsControl ItemsSource="{Binding Steps}" VerticalAlignment="Top">
     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:StepViewModel">
      <StackPanel Orientation="Horizontal" Spacing="6">
@@ -72,11 +95,12 @@
      </StackPanel>
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
-   <TextBlock Grid.Column="1" Text="{Binding Status}" Classes="status" TextWrapping="Wrap" MaxWidth="520" VerticalAlignment="Center"
+   <TextBlock Grid.Column="1" Text="{Binding Status}" Classes="status" TextWrapping="Wrap" MaxWidth="620" MaxLines="2" TextTrimming="CharacterEllipsis"
+              ToolTip.Tip="{Binding Status}" VerticalAlignment="Center"
               IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
   </Grid>
 
-  <Grid Grid.Row="3" ColumnDefinitions="240,4,*,4,300">
+  <Grid Grid.Row="3" ColumnDefinitions="240,4,*">
    <DockPanel Margin="12,12,8,8">
     <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
      <TextBlock Text="目录" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -136,6 +160,12 @@
     <ScrollViewer x:Name="DocumentScroll" HorizontalScrollBarVisibility="Disabled">
      <ThemeVariantScope RequestedThemeVariant="Light">
     <Border x:Name="DocumentPaper" Background="White" HorizontalAlignment="Stretch" Margin="16,12" Padding="24,24">
+     <StackPanel>
+     <ItemsControl ItemsSource="{Binding ManualProblems}" IsVisible="{Binding HasManualProblems}" Margin="8,0,8,12">
+      <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:IssueViewModel">
+       <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProblemRow}"/>
+      </DataTemplate></ItemsControl.ItemTemplate>
+     </ItemsControl>
      <ItemsControl x:Name="DocumentSections" ItemsSource="{Binding ManualPreview}">
       <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewSectionViewModel">
        <Border Tag="{Binding}" Classes="section" Background="Transparent" Padding="8,8,8,16" Margin="0,0,0,8" BorderThickness="0,0,0,1" BorderBrush="#F1F5F9">
@@ -145,6 +175,11 @@
           <TextBlock Grid.Column="1" Text="共用" Classes="muted" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"
                      IsVisible="{Binding IsShared}" ToolTip.Tip="所有使用它的手册一起更新"/>
          </Grid>
+         <ItemsControl ItemsSource="{Binding Problems}" IsVisible="{Binding HasProblems}">
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:IssueViewModel">
+           <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProblemRow}"/>
+          </DataTemplate></ItemsControl.ItemTemplate>
+         </ItemsControl>
          <StackPanel IsVisible="{Binding !IsAdjusting}">
           <views:BlocksPreview DataContext="{Binding Section.Blocks}"/>
           <TextBlock Text="暂无内容" Classes="muted" IsVisible="{Binding IsEmptySection}"/>
@@ -157,37 +192,10 @@
        </Border>
       </DataTemplate></ItemsControl.ItemTemplate>
      </ItemsControl>
+     </StackPanel>
     </Border>
      </ThemeVariantScope>
     </ScrollViewer>
-   </DockPanel>
-   <GridSplitter Grid.Column="3" ResizeDirection="Columns" Background="{DynamicResource CardBorder}"/>
-
-   <!-- 待检查: everything that still needs a person, click to jump to it; the green button delivers the Word. -->
-   <DockPanel Grid.Column="4" Margin="8,12,12,12">
-    <Button DockPanel.Dock="Bottom" Content="检查完成，生成 Word" Command="{Binding ExportFormalCommand}" Margin="0,8,0,0"
-            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#15803D" Foreground="White" FontWeight="SemiBold"/>
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
-     <TextBlock Text="{Binding IssueHeader}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-     <Button Grid.Column="1" Content="清除 AI 意见" Command="{Binding ClearAiFindingsCommand}" Classes="small"/>
-    </Grid>
-    <Button DockPanel.Dock="Top" Content="全部转为繁体" Command="{Binding ConvertToTraditionalCommand}" IsVisible="{Binding HasSimplifiedText}"
-            Classes="small" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,0,8"/>
-    <Button DockPanel.Dock="Top" Content="AI 补齐按钮说明" Command="{Binding DraftDescriptionsWithAiCommand}" IsVisible="{Binding HasUndescribedElements}"
-            IsEnabled="{Binding !IsAiBusy}" Classes="small" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,0,8"/>
-    <ListBox ItemsSource="{Binding Issues}" SelectedItem="{Binding SelectedIssue}">
-     <ListBox.ItemTemplate><DataTemplate x:DataType="vm:IssueViewModel">
-      <StackPanel Spacing="2" Margin="0,4">
-       <StackPanel Orientation="Horizontal" Spacing="6">
-        <Border CornerRadius="3" Padding="5,1" Background="{Binding TagBackground}"><TextBlock Text="{Binding Tag}" FontSize="11" Foreground="{Binding TagColor}"/></Border>
-        <TextBlock Text="{Binding Where}" FontSize="11" Foreground="#6B7280" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-        <Button Content="填写" IsVisible="{Binding CanFill}" Classes="small" Padding="8,0"
-                Command="{Binding $parent[ListBox].((vm:WorkbenchViewModel)DataContext).FillIssueCommand}" CommandParameter="{Binding}"/>
-       </StackPanel>
-       <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12"/>
-      </StackPanel>
-     </DataTemplate></ListBox.ItemTemplate>
-    </ListBox>
    </DockPanel>
   </Grid>
  </Grid>

@@ -286,6 +286,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 Issues.Add(new IssueViewModel(issue) { Where = WhereOf(issue.NodeId) });
             }
             IssueHeader = $"待检查  {Issues.Count} 项 · 点击定位";
+            ShowProblemsInPlace();
             RefreshOverview(render.Manual, render.Issues);
             if (_aiFindings.Count > 0)
                 IssueSummary += $"；AI 意见 {_aiFindings.Count} 条";
@@ -397,6 +398,69 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         Status = $"已填写 {string.Join("、", filled)}，手册中所有用到的地方已更新。";
     }
 
+    /// <summary>Problems of the manual as a whole (number, empty chapters…), shown above the document.</summary>
+    public ObservableCollection<IssueViewModel> ManualProblems { get; } = [];
+    [ObservableProperty] public partial bool HasManualProblems { get; set; }
+    [ObservableProperty] public partial int ProblemCount { get; set; }
+    [ObservableProperty] public partial bool HasAnyProblem { get; set; }
+    [ObservableProperty] public partial bool HasAiFindings { get; set; }
+    private int _nextProblem;
+
+    /// <summary>
+    /// Every check result goes where it applies: under the heading of its section, or above the document when it concerns
+    /// the manual as a whole. 下一处 walks through them in document order.
+    /// </summary>
+    private void ShowProblemsInPlace()
+    {
+        var bySection = ManualPreview.ToDictionary(s => s.Section.NodeId);
+        foreach (var section in ManualPreview)
+            section.Problems.Clear();
+        ManualProblems.Clear();
+        foreach (var issue in Issues)
+        {
+            if (issue.Issue.NodeId is int id && bySection.TryGetValue(id, out var section))
+                section.Problems.Add(issue);
+            else
+                ManualProblems.Add(issue);
+        }
+        foreach (var section in ManualPreview)
+            section.ProblemsChanged();
+        HasManualProblems = ManualProblems.Count > 0;
+        ProblemCount = Issues.Count;
+        HasAnyProblem = Issues.Count > 0;
+        HasAiFindings = _aiFindings.Count > 0;
+        _nextProblem = 0;
+    }
+
+    /// <summary>The problems in document order: the manual's own first, then section by section.</summary>
+    private IEnumerable<IssueViewModel> ProblemsInOrder() => ManualProblems.Concat(ManualPreview.SelectMany(s => s.Problems));
+
+    /// <summary>Jumps to the next place that still needs a person.</summary>
+    [RelayCommand]
+    private void NextProblem()
+    {
+        var list = ProblemsInOrder().ToList();
+        if (list.Count == 0)
+            return;
+        var problem = list[_nextProblem % list.Count];
+        _nextProblem = (_nextProblem + 1) % list.Count;
+        SelectedIssue = null;
+        SelectedIssue = problem;
+        Status = $"第 {list.IndexOf(problem) + 1}/{list.Count} 处：{problem.Message}";
+    }
+
+    /// <summary>Goes to the first problem that stops the Word (used when generating is blocked).</summary>
+    private void GoToFirstBlocking()
+    {
+        var list = ProblemsInOrder().ToList();
+        var first = list.FirstOrDefault(p => ReleaseRules.Blocks(p.Issue)) ?? list.FirstOrDefault();
+        if (first is null)
+            return;
+        _nextProblem = (list.IndexOf(first) + 1) % list.Count;
+        SelectedIssue = null;
+        SelectedIssue = first;
+    }
+
     /// <summary>Shown while the check results list Simplified characters.</summary>
     [ObservableProperty] public partial bool HasSimplifiedText { get; set; }
 
@@ -470,6 +534,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         RefreshLibrary();
         Rebuild();
         IsIssuesExpanded = true;
+        GoToFirstBlocking();
         Status = IssueSummary + "。";
     }
 
@@ -1145,11 +1210,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             var blocking = issues.Where(ReleaseRules.Blocks).Select(i => i.Message).Distinct().ToList();
             if (blocking.Count > 0)
             {
-                // Open the issue list so every item can be clicked to its section. No draft is offered: the user
-                // fixes the listed items and generates the Word again.
+                // Go to the first one; every item is marked where it applies. No draft is offered: the user fixes
+                // the items and generates the Word again.
                 IsIssuesExpanded = true;
+                GoToFirstBlocking();
                 await _services.Dialogs.ShowMessageAsync("还不能生成 Word",
-                    $"还有 {blocking.Count} 项要处理，已在下方检查结果中列出，点击可定位：\n"
+                    $"还有 {blocking.Count} 项要处理，已标在正文对应位置，按「下一处」逐个处理：\n"
                     + string.Join("\n", blocking.Take(8).Select(m => "· " + m)) + (blocking.Count > 8 ? "\n……" : ""));
                 return;
             }

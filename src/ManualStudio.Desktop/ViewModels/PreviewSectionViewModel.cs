@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ManualStudio.Assembly;
@@ -26,4 +27,9 @@ public sealed partial class PreviewSectionViewModel(WorkbenchViewModel owner, Re
     [RelayCommand] private Task AdjustAsync() => owner.BeginPreviewEditAsync(Section.NodeId);
     [RelayCommand] private Task SaveAsync() => owner.SaveEditorCommand.ExecuteAsync(null);
     [RelayCommand] private void Cancel() => owner.CancelPreviewEdit();
+
+    /// <summary>What still needs a person in this section, shown under its heading (there is no separate issue list).</summary>
+    public ObservableCollection<IssueViewModel> Problems { get; } = [];
+    public bool HasProblems => Problems.Count > 0;
+    internal void ProblemsChanged() => OnPropertyChanged(nameof(HasProblems));
 }
