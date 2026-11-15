@@ -14,8 +14,11 @@ public static partial class ScreenText
     [GeneratedRegex(@"^\d{1,4}[/\-.]\d{1,2}[/\-.]\d{1,4}$|^\d{1,2}:\d{2}(:\d{2})?$")]
     private static partial Regex DateOrTime();
 
-    /// <summary>The weekday next to the HMI clock: (Mon), Thu, (星期一), 週五.</summary>
-    [GeneratedRegex(@"^[(（]?(mon|tue|wed|thu|fri|sat|sun|星期[一二三四五六日天]|[週周][一二三四五六日])[)）]?$")]
+    /// <summary>
+    /// The weekday of the HMI clock, alone or after the date when the whole clock is read as one line:
+    /// (Mon), Thu, (星期一), 週五, 26/07/27 (Mon).
+    /// </summary>
+    [GeneratedRegex(@"[(（]?(mon|tue|wed|thu|fri|sat|sun|星期[一二三四五六日天]|[週周][一二三四五六日])[)）]?$")]
     private static partial Regex Weekday();
 
     /// <summary>A bare PLC bit address on an I/O monitor (X0, X17, Y12, M100); OCR often reads the 0 as O.</summary>
@@ -30,10 +33,12 @@ public static partial class ScreenText
             return true;
         if (!normalized.Any(c => char.IsLetter(c) || TextMatching.IsCjk(c)))
             return true;
-        if (normalized.Length == 1 && !TextMatching.IsCjk(normalized[0]))
+        // A lone character is a fragment of a longer word read apart (送, 大): no button is named with one character.
+        if (normalized.Length == 1)
             return true;
-        return ValueOrUnit().IsMatch(normalized) || DateOrTime().IsMatch(normalized)
-            || Weekday().IsMatch(normalized) || PlcAddress().IsMatch(normalized);
+        var date = Weekday().Replace(normalized, "");
+        return ValueOrUnit().IsMatch(normalized) || DateOrTime().IsMatch(normalized) || PlcAddress().IsMatch(normalized)
+            || date.Length < normalized.Length && (date.Length == 0 || DateOrTime().IsMatch(date));
     }
 
     /// <summary>
