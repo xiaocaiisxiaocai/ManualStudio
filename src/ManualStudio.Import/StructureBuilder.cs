@@ -314,6 +314,19 @@ public static partial class StructureBuilder
         while (j < items.Count && items[j] is TextItem item)
         {
             var text = item.Paragraph.Text.Trim();
+            // Old manuals often list several 「名稱：說明」 lines in one paragraph, separated by line breaks.
+            var lineBreaks = ElementLines(text);
+            if (lineBreaks is not null)
+            {
+                foreach (var (name, explanation) in lineBreaks)
+                {
+                    var described = prose(explanation);
+                    elements.Add(new ScreenElement { Label = literal(name), Description = described, Group = group, Kind = KindOf(described) });
+                    lines++;
+                }
+                j++;
+                continue;
+            }
             var match = ElementLine().Match(text);
             if (match.Success && !text.StartsWith("警報頁面") && !text.StartsWith("警报页面"))
             {
@@ -348,7 +361,36 @@ public static partial class StructureBuilder
         return new ScreenResult(block, j);
     }
 
-    private static ElementKind KindOf(string description) => description switch
+    /// <summary>
+    /// The 「名稱：說明」 pairs of a paragraph made only of such lines separated by line breaks (two or more lines);
+    /// null for anything else, so a paragraph is never half taken.
+    /// </summary>
+    public static IReadOnlyList<(string Label, string Description)>? ElementLines(string text)
+    {
+        var lines = text.Split(['\n', '\r', '\v'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lines.Length < 2)
+            return null;
+        var pairs = new List<(string, string)>();
+        foreach (var line in lines)
+        {
+            var match = ElementLine().Match(line);
+            if (!match.Success || line.StartsWith("警報頁面") || line.StartsWith("警报页面"))
+                return null;
+            pairs.Add((match.Groups[1].Value.Trim(), match.Groups[2].Value.Trim()));
+        }
+        return pairs;
+    }
+
+    /// <summary>A single 「名稱：說明」 line, for text that has to be read like the old manual's screen lines.</summary>
+    public static (string Label, string Description)? ElementLineOf(string line)
+    {
+        var text = line.Trim();
+        var match = ElementLine().Match(text);
+        return match.Success && !text.StartsWith("警報頁面") && !text.StartsWith("警报页面")
+            ? (match.Groups[1].Value.Trim(), match.Groups[2].Value.Trim()) : null;
+    }
+
+    public static ElementKind KindOf(string description) => description switch
     {
         _ when description.Contains("開啟或關閉") || description.Contains("開啟/關閉") || (description.Contains("切換") && description.Contains("模式")) => ElementKind.Toggle,
         _ when description.Contains("進入") && (description.Contains("頁面") || description.Contains("畫面")) => ElementKind.Navigation,

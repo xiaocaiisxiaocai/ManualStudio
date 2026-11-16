@@ -213,7 +213,14 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
                 copy.Box = null;
                 return copy;
             }).ToList();
+            // 「名稱：說明」 lines the old manual kept as plain text next to the picture count as the screen's old buttons.
+            var textLines = TextLines(content.Blocks, block, old);
+            old.AddRange(textLines.SelectMany(t => t.Elements));
             block.Elements = Elements(old, upload, out var dropped);
+            // Text that now lives in an element row is not kept twice.
+            var kept = block.Elements.Select(e => e.Label).ToHashSet();
+            foreach (var line in textLines)
+                line.Remove(kept);
             block.Asset = upload.Asset;
             block.OcrTexts = upload.Capture.Texts.ToList();
             // The file name is the user's own name for the screen; a name without Chinese (IMG_0012) keeps the old title.
@@ -244,6 +251,53 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
                 stale.Add((node, content.Title));
         }
         return stale;
+    }
+
+    /// <summary>Plain text of a screen module made only of 「名稱：說明」 lines, with how to take it out of the module.</summary>
+    private sealed record TextLine(IReadOnlyList<ScreenElement> Elements, Action<HashSet<string>> Remove);
+
+    private static List<TextLine> TextLines(List<Block> blocks, ScreenBlock screen, IReadOnlyList<ScreenElement> old)
+    {
+        var have = old.Select(e => TextMatching.Normalize(e.Label)).ToHashSet();
+        var result = new List<TextLine>();
+
+        IReadOnlyList<ScreenElement>? Parse(string text)
+        {
+            var lines = text.Split(['\n', '\r', '\v'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var elements = new List<ScreenElement>();
+            var seen = new HashSet<string>(have);
+            foreach (var line in lines)
+            {
+                if (StructureBuilder.ElementLineOf(line) is not { } pair || pair.Label.Length > 12 || !seen.Add(TextMatching.Normalize(pair.Label)))
+                    return null;
+                elements.Add(new ScreenElement { Label = pair.Label, Description = pair.Description, Kind = StructureBuilder.KindOf(pair.Description) });
+            }
+            if (elements.Count == 0)
+                return null;
+            have.UnionWith(seen);
+            return elements;
+        }
+
+        // Lines that became element rows leave the text; lines that did not (a button the picture no longer shows) stay.
+        string? Remaining(string text, IReadOnlyList<ScreenElement> elements, HashSet<string> kept)
+        {
+            var lines = text.Split(['\n', '\r', '\v'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var left = lines.Where(l => !kept.Contains(StructureBuilder.ElementLineOf(l)!.Value.Label)).ToList();
+            return left.Count == 0 ? null : string.Join("\n", left);
+        }
+
+        foreach (var paragraph in blocks.OfType<ParagraphBlock>().ToList())
+            if (Parse(paragraph.Text) is { } elements)
+                result.Add(new TextLine(elements, kept =>
+                {
+                    if (Remaining(paragraph.Text, elements, kept) is { } left)
+                        paragraph.Text = left;
+                    else
+                        blocks.Remove(paragraph);
+                }));
+        if (screen.Caption is { } caption && Parse(caption) is { } fromCaption)
+            result.Add(new TextLine(fromCaption, kept => screen.Caption = Remaining(caption, fromCaption, kept)));
+        return result;
     }
 
     /// <summary>Label → description, for labels every described element of the manual explains the same way.</summary>

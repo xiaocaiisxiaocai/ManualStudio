@@ -69,24 +69,99 @@ public static partial class ScreenText
     /// </summary>
     public static IReadOnlyList<OcrText> LabelTexts(IReadOnlyList<OcrText> texts, IReadOnlyCollection<string>? ignore)
     {
-        var kept = texts.Where(t => !IsNoise(t)).ToList();
+        var kept = JoinWrapped(texts).Where(t => !IsNoise(t)).ToList();
         return kept.Where(t => (ignore is null || !IsIgnored(t.Text, ignore)) && !IsSecondaryCaption(t, kept)).ToList();
     }
 
+    /// <summary>
+    /// Whether the text ignores a name on the list: equal, or for a long Latin name (a company name) one OCR slip away
+    /// (Autumation for Automation).
+    /// </summary>
     public static bool IsIgnored(string text, IEnumerable<string> ignore)
     {
         var key = TextMatching.Normalize(text);
-        return ignore.Any(i => TextMatching.Normalize(i) == key);
+        return ignore.Any(i =>
+        {
+            var other = TextMatching.Normalize(i);
+            return other == key
+                || other.Length >= 10 && key.Length >= 10 && !other.Any(TextMatching.IsCjk) && !key.Any(TextMatching.IsCjk)
+                    && TextMatching.EditSimilarity(other, key) >= 0.9;
+        });
     }
 
-    /// <summary>Whether a recognized text corresponds to an element label (equal, contained, or an OCR slip).</summary>
+    /// <summary>Whether a recognized text corresponds to an element label (equal, contained, or an OCR slip; 检 and 檢 are the same).</summary>
     public static bool SameLabel(string recognized, string label)
     {
         var a = TextMatching.Normalize(recognized);
         var b = TextMatching.Normalize(label);
         if (a.Length == 0 || b.Length == 0)
             return false;
-        return a == b || TextMatching.IsLikelySameLabel(a, b) || (Math.Min(a.Length, b.Length) >= 3 && (a.Contains(b) || b.Contains(a)));
+        if (Same(a, b))
+            return true;
+        // The screen prints Simplified, the manual is Traditional: compare in one script.
+        var folded = (TextMatching.Normalize(ChineseConverter.Shared.ToTaiwan(recognized)), TextMatching.Normalize(ChineseConverter.Shared.ToTaiwan(label)));
+        return Same(folded.Item1, folded.Item2);
+
+        static bool Same(string x, string y) =>
+            x == y || TextMatching.IsLikelySameLabel(x, y) || (Math.Min(x.Length, y.Length) >= 3 && (x.Contains(y) || y.Contains(x)));
+    }
+
+    /// <summary>
+    /// How alike a recognized text is to a label when OCR dropped or misread a character or two (取抖動蘭閉 for 取板抖動關閉),
+    /// 0 when they are not plausibly the same text. Both are compared in Traditional script.
+    /// </summary>
+    public static double RoughSimilarity(string recognized, string label)
+    {
+        var a = TextMatching.Normalize(ChineseConverter.Shared.ToTaiwan(recognized));
+        var b = TextMatching.Normalize(ChineseConverter.Shared.ToTaiwan(label));
+        if (a.Count(TextMatching.IsCjk) < 4 || b.Count(TextMatching.IsCjk) < 4 || !TextMatching.IsLikelySameLabel(a, b, 0.6))
+            return 0;
+        return TextMatching.EditSimilarity(a, b);
+    }
+
+    /// <summary>The on/off word a two-line button prints under its name: 開啟, 關閉, a lone 關, or an OCR slip such as 蘭閉.</summary>
+    public static bool IsToggleFragment(string text)
+    {
+        var normalized = TextMatching.Normalize(text);
+        return normalized.Length switch
+        {
+            1 => "關開关开闭閉启啟".Contains(normalized),
+            2 => normalized.Any(c => "閉闭啟启".Contains(c)),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Puts back the on/off word of a button whose caption wrapped onto two lines (掉板檢知 / 關閉): a toggle fragment right
+    /// under a label, in the same column, belongs to that label.
+    /// </summary>
+    public static IReadOnlyList<OcrText> JoinWrapped(IReadOnlyList<OcrText> texts)
+    {
+        var candidates = texts.Where(t => t.Score >= 0.5 && !double.IsNaN(t.Score)).ToList();
+        var parents = candidates.Where(t => !IsToggleFragment(t.Text) && TextMatching.Normalize(t.Text).Count(TextMatching.IsCjk) >= 2).ToList();
+        var joined = new Dictionary<OcrText, OcrText>();
+        var consumed = new HashSet<OcrText>();
+        foreach (var fragment in candidates.Where(t => IsToggleFragment(t.Text)))
+        {
+            var below = fragment.Box;
+            var parent = parents
+                .Where(p => !consumed.Contains(p) && p.Box.Y + p.Box.Height / 2 < below.Y
+                    && below.Y - (p.Box.Y + p.Box.Height) <= 0.8 * p.Box.Height
+                    && Overlap(p.Box.X, p.Box.Width, below.X, below.Width) >= 0.5 * Math.Min(p.Box.Width, below.Width))
+                .OrderBy(p => below.Y - (p.Box.Y + p.Box.Height)).FirstOrDefault();
+            if (parent is null)
+                continue;
+            var left = Math.Min(parent.Box.X, below.X);
+            var top = Math.Min(parent.Box.Y, below.Y);
+            var right = Math.Max(parent.Box.X + parent.Box.Width, below.X + below.Width);
+            var bottom = Math.Max(parent.Box.Y + parent.Box.Height, below.Y + below.Height);
+            joined[parent] = new OcrText(parent.Text.Trim() + fragment.Text.Trim(), parent.Score, new PixelBox(left, top, right - left, bottom - top));
+            consumed.Add(parent);
+            consumed.Add(fragment);
+        }
+        if (joined.Count == 0)
+            return texts;
+        return texts.Where(t => !consumed.Contains(t) || joined.ContainsKey(t)).Select(t => joined.TryGetValue(t, out var merged) ? merged : t).ToList();
     }
 
     /// <summary>Sorts texts top-to-bottom, then left-to-right within a row (rows are bands of similar Y).</summary>

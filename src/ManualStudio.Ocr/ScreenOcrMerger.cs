@@ -21,7 +21,7 @@ public static class ScreenOcrMerger
     public static OcrMergeResult Merge(IReadOnlyList<ScreenElement> elements, IReadOnlyList<OcrText> ocr,
         LabelMatcher matcher, MachineLineage? lineage, IReadOnlyCollection<string> ignore)
     {
-        var labelLike = ocr.Where(t => !ScreenText.IsNoise(t)).ToList();
+        var labelLike = ScreenText.JoinWrapped(ocr).Where(t => !ScreenText.IsNoise(t)).ToList();
         var texts = ScreenText.ReadingOrder(labelLike.Where(t => !ScreenText.IsSecondaryCaption(t, labelLike)));
         var used = new HashSet<OcrText>();
         var updated = elements.Select(e => e.Clone()).ToList();
@@ -41,6 +41,20 @@ public static class ScreenOcrMerger
                 used.Add(match);
                 located++;
             }
+        }
+
+        // Last chance for what is still unplaced: the OCR dropped or misread a character or two. Only an unambiguous best
+        // text counts, so two similar buttons never swap.
+        foreach (var element in updated.Where(e => e.Box is null && e.Label.Trim().Length > 0))
+        {
+            var ranked = texts.Where(t => !used.Contains(t))
+                .Select(t => (Text: t, Score: ScreenText.RoughSimilarity(t.Text, element.Label)))
+                .Where(x => x.Score > 0).OrderByDescending(x => x.Score).ToList();
+            if (ranked.Count == 0 || ranked.Count > 1 && ranked[1].Score >= ranked[0].Score)
+                continue;
+            element.Box = ranked[0].Text.Box;
+            used.Add(ranked[0].Text);
+            located++;
         }
 
         var candidates = new List<OcrCandidate>();
