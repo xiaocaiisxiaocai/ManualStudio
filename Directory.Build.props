@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- One version for the whole product; shown in Settings, written to every log and used for the package name. -->
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>ManualStudio</Product>
     <Company>ManualStudio</Company>
     <!-- Symbols inside the DLLs: stack traces in user logs keep file names and line numbers without shipping .pdb files. -->
