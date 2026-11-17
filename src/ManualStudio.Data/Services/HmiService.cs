@@ -40,13 +40,14 @@ public sealed record ScreenUpload(string Title, string Asset, CapturedScreen Cap
 
 /// <summary>
 /// What <see cref="HmiService.ReplaceScreens"/> did: manual screens replaced by an upload, uploads that are new screens
-/// (with their proposed elements), manual screens no upload matched, and old buttons the new pictures no longer show.
+/// (with their proposed elements), manual screens no upload matched, and old buttons retained for review because OCR
+/// could not locate them on the new picture.
 /// </summary>
 public sealed record ScreenUploadResult(
     IReadOnlyList<ExistingScreen> Replaced,
     IReadOnlyList<(ScreenUpload Upload, IReadOnlyList<ScreenElement> Elements)> Added,
     IReadOnlyList<ExistingScreen> Unmatched,
-    int DroppedElements)
+    int RetainedElements)
 {
     /// <summary>
     /// What the user may want to remove after the upload: the unmatched screens and the plain-picture sections named like a
@@ -148,8 +149,8 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
     /// <summary>
     /// Uploaded screenshots against the manual's screens. An upload that matches a manual screen (similar texts, same
     /// title) replaces it, so a manual made from an old machine's manual does not keep the old screen next to the new
-    /// one: the elements are the texts on the new picture, a button that was already described keeps its description, and
-    /// buttons the new picture no longer shows are dropped. Uploads without a match come back as new screens with proposed
+    /// one: a button that was already described keeps its description. OCR can miss a button that is still there, so
+    /// unlocated old buttons are kept and flagged for a person to confirm or explicitly remove. Uploads without a match come back as new screens with proposed
     /// elements. A button left without a description takes the one the manual uses for that button on its other screens,
     /// when they all agree.
     /// </summary>
@@ -175,11 +176,14 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
         foreach (var comparison in comparisons.Where(c => c.Existing is not null))
             pairs[comparison.Capture] = comparison.Existing!;
 
-        List<ScreenElement> Elements(IReadOnlyList<ScreenElement> old, ScreenUpload upload, out int dropped)
+        List<ScreenElement> Elements(IReadOnlyList<ScreenElement> old, ScreenUpload upload, out int retained)
         {
             var merge = ScreenOcrMerger.Merge(old, upload.Capture.Texts, matcher, lineage, ignore);
-            dropped = merge.Elements.Count(e => e.Box is null);
-            var elements = merge.Elements.Where(e => e.Box is not null)
+            var unlocated = merge.Elements.Where(e => e.Box is null).ToList();
+            retained = unlocated.Count;
+            foreach (var element in unlocated)
+                element.NeedsReview = true;
+            var elements = merge.Elements
                 .Concat(merge.Candidates.Where(c => !c.Ignored).Select(c =>
                 {
                     var element = ScreenOcrMerger.ToElement(c);
@@ -196,7 +200,7 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
 
         var replaced = new List<ExistingScreen>();
         var added = new List<(ScreenUpload, IReadOnlyList<ScreenElement>)>();
-        var droppedTotal = 0;
+        var retainedTotal = 0;
         foreach (var upload in uploads)
         {
             if (!pairs.TryGetValue(upload.Capture, out var screen))
@@ -216,7 +220,7 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
             // 「名稱：說明」 lines the old manual kept as plain text next to the picture count as the screen's old buttons.
             var textLines = TextLines(content.Blocks, block, old);
             old.AddRange(textLines.SelectMany(t => t.Elements));
-            block.Elements = Elements(old, upload, out var dropped);
+            block.Elements = Elements(old, upload, out var retained);
             // Text that now lives in an element row is not kept twice.
             var kept = block.Elements.Select(e => e.Label).ToHashSet();
             foreach (var line in textLines)
@@ -229,12 +233,12 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
                 block.Caption = title;
             manuals.SaveNodeContent(manual, screen.Node, title, content.Blocks, content.Condition, author);
             replaced.Add(screen);
-            droppedTotal += dropped;
-            Log.LogInformation("上传画面替换「{Old}」为「{Title}」：{Elements} 个元件，移除新画面上没有的 {Dropped} 个", screen.Title, title,
-                block.Elements.Count, dropped);
+            retainedTotal += retained;
+            Log.LogInformation("上传画面替换「{Old}」为「{Title}」：{Elements} 个元件，保留未定位的 {Retained} 个供人工核对", screen.Title, title,
+                block.Elements.Count, retained);
         }
         var unmatched = existing.Where(e => !pairs.ContainsValue(e)).ToList();
-        return new ScreenUploadResult(replaced, added, unmatched, droppedTotal) { Stale = Stale(replaced, unmatched) };
+        return new ScreenUploadResult(replaced, added, unmatched, retainedTotal) { Stale = Stale(replaced, unmatched) };
     }
 
     private List<(ManualNode Node, string Title)> Stale(IReadOnlyList<ExistingScreen> replaced, IReadOnlyList<ExistingScreen> unmatched)
@@ -278,7 +282,7 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
             return elements;
         }
 
-        // Lines that became element rows leave the text; lines that did not (a button the picture no longer shows) stay.
+        // Descriptions moved into element rows leave the text, including unlocated buttons retained for review.
         string? Remaining(string text, IReadOnlyList<ScreenElement> elements, HashSet<string> kept)
         {
             var lines = text.Split(['\n', '\r', '\v'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -308,11 +312,11 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
             .Where(g => g.Select(e => e.Description.Trim()).Distinct().Count() == 1)
             .ToDictionary(g => g.Key, g => g.First().Description.Trim());
 
-    /// <summary>Top to bottom, then left to right within a row, so the callout numbers follow the new picture.</summary>
+    /// <summary>Located elements follow the new picture; unlocated old elements follow in their previous order for review.</summary>
     private static List<ScreenElement> InReadingOrder(List<ScreenElement> elements)
     {
         var rows = new List<List<ScreenElement>>();
-        foreach (var element in elements.OrderBy(e => e.Box!.Value.CenterY))
+        foreach (var element in elements.Where(e => e.Box is not null).OrderBy(e => e.Box!.Value.CenterY))
         {
             var row = rows.LastOrDefault();
             var first = row?[0].Box!.Value;
@@ -321,7 +325,8 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
             else
                 rows.Add([element]);
         }
-        return rows.SelectMany(r => r.OrderBy(e => e.Box!.Value.X)).ToList();
+        return rows.SelectMany(r => r.OrderBy(e => e.Box!.Value.X))
+            .Concat(elements.Where(e => e.Box is null)).ToList();
     }
 
     /// <summary>

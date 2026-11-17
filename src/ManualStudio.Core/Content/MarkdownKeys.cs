@@ -24,7 +24,7 @@ public static partial class MarkdownSyntax
     [GeneratedRegex(@"^\s*[-*•・]\s+")]
     public static partial Regex Bullet();
 
-    [GeneratedRegex(@"^\s*(\d+)([.、)）])\s*")]
+    [GeneratedRegex(@"^\s*(\d+)(\.(?!\d)|[、)）])\s*")]
     public static partial Regex Numbered();
 
     [GeneratedRegex(@"^\s*>\s?")]

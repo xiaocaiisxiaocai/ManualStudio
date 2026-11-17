@@ -13,6 +13,10 @@ public sealed partial class MainViewModel : ViewModelBase
 {
     private readonly AppServices _services;
     private bool _navigating;
+    // Background requests keep their page alive until completion. Weak references let closing see those requests even
+    // after navigation, without retaining every manual and its images for the lifetime of the application.
+    private readonly List<WeakReference<ViewModelBase>> _detailPages = [];
+    private readonly HashSet<ViewModelBase> _visitedMaintenancePages = [];
 
     public MainViewModel(AppServices services)
     {
@@ -25,7 +29,7 @@ public sealed partial class MainViewModel : ViewModelBase
         Settings = new SettingsViewModel(services, Library, OpenOcrTool);
         OcrAccuracy = new OcrAccuracyViewModel(services, ShowMaintenanceSettings);
         Maintenance = new MaintenanceViewModel(services, Machines, Library, Labels, Settings, OcrAccuracy);
-        Maintenance.SelectionChanged += RefreshNav;
+        Maintenance.SelectionChanged += () => { TrackMaintenancePage(); RefreshNav(); };
         CurrentPage = Manuals;
         Manuals.Activate();
     }
@@ -104,7 +108,99 @@ public sealed partial class MainViewModel : ViewModelBase
         RefreshNav();
     }
 
-    partial void OnCurrentPageChanged(ViewModelBase value) => RefreshNav();
+    partial void OnCurrentPageChanged(ViewModelBase value)
+    {
+        TrackMaintenancePage();
+        _detailPages.RemoveAll(reference => !reference.TryGetTarget(out _));
+        if (value is WorkbenchViewModel or ReferenceImportViewModel
+            && !_detailPages.Any(reference => reference.TryGetTarget(out var page) && ReferenceEquals(page, value)))
+            _detailPages.Add(new WeakReference<ViewModelBase>(value));
+        RefreshNav();
+    }
+
+    private ViewModelBase CurrentMaintenancePage => Maintenance.SelectedIndex switch
+    {
+        0 => Machines,
+        1 => Maintenance.ChapterDefaults,
+        2 => Library,
+        3 => Labels,
+        _ => Settings,
+    };
+
+    private void TrackMaintenancePage()
+    {
+        if (CurrentPage is MaintenanceViewModel) _visitedMaintenancePages.Add(CurrentMaintenancePage);
+    }
+
+    private IReadOnlyList<ViewModelBase> CloseCandidates()
+    {
+        // Unvisited editors have not loaded a baseline yet; their default form values must never be saved on exit.
+        var pages = new List<ViewModelBase> { CurrentPage is MaintenanceViewModel ? CurrentMaintenancePage : CurrentPage };
+        pages.AddRange(_visitedMaintenancePages);
+        foreach (var reference in _detailPages)
+            if (reference.TryGetTarget(out var page)) pages.Add(page);
+        // Resolve actual editors, not the maintenance wrapper: discard must reach the page which owns the changes.
+        return pages.Where(page => page is not MaintenanceViewModel
+            // A cancelled tab change can notify SelectionChanged before Settings.Activate loads its built-in rows.
+            && (page is not SettingsViewModel settings || settings.GlobalVariables.Count > 0)).Distinct().ToList();
+    }
+
+    private static bool HasRunningOperation(ViewModelBase page) => page switch
+    {
+        WorkbenchViewModel workbench => workbench.IsAiBusy || workbench.IsImportBusy || EditorIsBusy(workbench.Editor),
+        LibraryViewModel library => EditorIsBusy(library.Editor),
+        MachinesViewModel machines => machines.IsReading,
+        LabelsViewModel labels => labels.IsAuditing,
+        SettingsViewModel settings => settings.IsTesting,
+        HmiCaptureViewModel hmi => hmi.IsBusy,
+        OcrAccuracyViewModel ocr => ocr.IsBusy,
+        ReferenceImportViewModel import => import.IsBusy,
+        _ => false,
+    };
+
+    private static bool EditorIsBusy(ViewModelBase? editor) => editor is ModuleEditorViewModel module
+        && (module.IsDrafting || module.Blocks.OfType<ScreenBlockViewModel>().Any(screen => screen.IsRecognizing));
+
+    internal bool CanCloseImmediately => CloseCandidates().All(page => !HasRunningOperation(page)
+        && page is not IUnsavedWork { HasUnsavedChanges: true });
+
+    internal bool HasRunningOperations => CloseCandidates().Any(HasRunningOperation);
+
+    internal async Task<bool> TryCloseAsync()
+    {
+        try
+        {
+            if (!await CheckOperationsFinishedAsync()) return false;
+            foreach (var page in CloseCandidates())
+            {
+                if (page is not IUnsavedWork { HasUnsavedChanges: true } work) continue;
+                if (!await PendingEdits.ResolveAsync(_services.Dialogs, work, "关闭软件前，要保存当前修改吗？"))
+                    return false;
+                if (!await CheckOperationsFinishedAsync()) return false;
+            }
+            return await CheckOperationsFinishedAsync();
+        }
+        catch (Exception ex)
+        {
+            UiLog.Failure(ex);
+            try
+            {
+                await _services.Dialogs.ShowMessageAsync("无法关闭", "修改尚未保存，软件保持打开：" + ex.Message);
+            }
+            catch (Exception dialogError)
+            {
+                UiLog.Failure(dialogError);
+            }
+            return false;
+        }
+    }
+
+    private async Task<bool> CheckOperationsFinishedAsync()
+    {
+        if (!HasRunningOperations) return true;
+        await _services.Dialogs.ShowMessageAsync("操作尚未完成", "正在处理 AI、识别或导入任务，请等待完成后再关闭软件。");
+        return false;
+    }
 
     [ObservableProperty]
     public partial ViewModelBase CurrentPage { get; set; }

@@ -262,7 +262,8 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
     /// reaches other manuals. A screen whose request fails is reported and skipped; the others are still saved.
     /// </summary>
     public async Task<ScreenDraftOutcome> DraftScreenDescriptionsAsync(Manual manual, IReadOnlyList<ExistingScreen> screens,
-        string? author, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+        string? author, IProgress<string>? progress = null, CancellationToken cancellationToken = default,
+        Func<Task>? beforeApply = null)
     {
         if (Problem is { } problem)
             throw new InvalidOperationException(problem + "请在「设置」页填写大模型接口。");
@@ -272,7 +273,7 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         var todo = withMissing.Where(s => s.Node.ModuleId is int id && !shared.Contains(id)).ToList();
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
 
-        var gate = new SemaphoreSlim(3);
+        using var gate = new SemaphoreSlim(3);
         var done = 0;
         var failed = new List<string>();
         var drafts = await Task.WhenAll(todo.Select(async screen =>
@@ -297,6 +298,11 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
             }
         }));
 
+        // The user may have edited while requests were in flight. Persist those edits before loading the
+        // current blocks: only gaps that still exist may receive a draft, and a failed save must abort application.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (beforeApply is not null)
+            await beforeApply();
         var filled = 0;
         foreach (var group in todo.Select((screen, i) => (screen, drafts: drafts[i])).GroupBy(x => x.screen.Node))
         {

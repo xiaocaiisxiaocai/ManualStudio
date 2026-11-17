@@ -122,7 +122,8 @@ public static partial class BlockMarkdown
     [GeneratedRegex(@"^[-*•・]\s+(.+)$")]
     private static partial Regex Bullet();
 
-    [GeneratedRegex(@"^\d+[.、)）]\s*(.+)$")]
+    // A decimal such as "0.5 MPa" is ordinary technical text, not item 0 of a list.
+    [GeneratedRegex(@"^\d+(?:\.(?!\d)|[、)）])\s*(.+)$")]
     private static partial Regex Numbered();
 }
 

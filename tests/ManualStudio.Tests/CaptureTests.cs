@@ -579,16 +579,22 @@ public sealed class HmiServiceTests : IDisposable
         var result = _hmi.ReplaceScreens(_manual, [replacement, extra, sameTitle], "tester");
 
         Assert.Equal([auto.Node, renamed.Node], result.Replaced.Select(r => r.Node));
-        Assert.Equal(["全新按鈕甲", "全新按鈕乙"], _manuals.LoadNodeContent(renamed.Node)!.Blocks.OfType<ScreenBlock>().Single().Elements.Select(e => e.Label));
-        Assert.Equal(1 + renamed.Block.Elements.Count, result.DroppedElements);
+        var renamedElements = _manuals.LoadNodeContent(renamed.Node)!.Blocks.OfType<ScreenBlock>().Single().Elements;
+        Assert.Equal(["全新按鈕甲", "全新按鈕乙"], renamedElements.Where(e => e.Box is not null).Select(e => e.Label));
+        Assert.Equal(renamed.Block.Elements.Select(e => e.Label), renamedElements.Where(e => e.Box is null).Select(e => e.Label));
+        Assert.All(renamedElements.Where(e => e.Box is null), e => Assert.True(e.NeedsReview));
+        Assert.Equal(1 + renamed.Block.Elements.Count, result.RetainedElements);
         var content = _manuals.LoadNodeContent(auto.Node)!;
         Assert.Equal("自動畫面（新）", content.Title);
         var block = content.Blocks.OfType<ScreenBlock>().Single();
         Assert.Equal("new-auto.png", block.Asset);
-        Assert.DoesNotContain(block.Elements, e => e.Label == gone.Label);
+        var retained = Assert.Single(block.Elements, e => e.Label == gone.Label);
+        Assert.Equal(gone.Description, retained.Description);
+        Assert.True(retained.NeedsReview);
+        Assert.Null(retained.Box);
         Assert.All(kept, k => Assert.Equal(k.Description, block.Elements.Single(e => e.Label == k.Label).Description));
         Assert.Contains(block.Elements, e => e.Label == "溫度監控");
-        Assert.All(block.Elements, e => Assert.NotNull(e.Box));
+        Assert.All(block.Elements.Where(e => e.Label != gone.Label), e => Assert.NotNull(e.Box));
 
         var (upload, elements) = Assert.Single(result.Added);
         Assert.Same(extra, upload);

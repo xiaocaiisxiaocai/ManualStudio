@@ -483,10 +483,15 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             return;
         IsAiBusy = true;
         Status = "AI 正在起草按钮说明…";
+        var acceptProgress = true;
         try
         {
             var outcome = await _services.Ai.DraftScreenDescriptionsAsync(_manual, _services.Hmi.Screens(_manual), _services.Author,
-                new Progress<string>(message => Status = message));
+                new Progress<string>(message => { if (acceptProgress) Status = message; }), beforeApply: async () =>
+                {
+                    if (!await EnsureEditorSavedAsync("应用 AI 说明前保存当前修改。"))
+                        throw new InvalidOperationException("当前修改未能保存，AI 说明未应用。请先保存当前修改后再试。");
+                });
             _manual = _services.Manuals.Load(_manual.Id)!;
             Rebuild();
             var parts = new List<string> { $"AI 起草了 {outcome.Filled} 个按钮说明（带【待確認】，请逐个核对后删除标记）" };
@@ -502,6 +507,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         }
         finally
         {
+            acceptProgress = false;
             IsAiBusy = false;
         }
     }

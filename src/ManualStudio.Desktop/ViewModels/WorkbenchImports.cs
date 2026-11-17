@@ -92,6 +92,8 @@ public sealed partial class WorkbenchViewModel
             if (result.Replaced.Count > 0) parts.Add($"替换{result.Replaced.Count}张旧画面（同名按钮沿用原说明）");
             if (result.Added.Count > 0) parts.Add($"已加入{result.Added.Count}张新画面");
             if (removed > 0) parts.Add($"移除{removed}张旧画面");
+            if (result.RetainedElements > 0)
+                parts.Add($"保留{result.RetainedElements}个未识别到的旧按钮及说明，已标待确认；请对照截图核对，确已消失的按钮可在正文编辑中删除");
             ReloadAfterImport(string.Join("，", parts) + "。请在待检查中补齐没有说明的按钮。");
             var missing = _services.Hmi.Screens(_manual).Sum(s => s.Block.Elements.Count(e => string.IsNullOrWhiteSpace(e.Description)));
             if (missing > 0 && _services.Ai.Problem is null && await _services.Dialogs.ConfirmAsync("AI 补齐说明",

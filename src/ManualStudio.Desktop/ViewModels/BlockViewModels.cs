@@ -116,11 +116,19 @@ public sealed partial class TextRunBlockViewModel : BlockViewModel
     [ObservableProperty]
     public partial string Markdown { get; set; }
 
+    internal IReadOnlyList<Block> ShownBlocks => _shown;
+    internal bool IsUnchanged => Markdown == _initial;
+
     public override IEnumerable<Block> ToBlocks()
     {
-        if (Markdown == _initial)
+        if (IsUnchanged)
             return _shown.Select(b => b.Clone());
-        var parsed = BlockMarkdown.Parse(Markdown);
+        return ParseBlocks(Markdown);
+    }
+
+    internal IEnumerable<Block> ParseBlocks(string markdown)
+    {
+        var parsed = BlockMarkdown.Parse(markdown);
         for (var i = 0; i < Math.Min(parsed.Count, _shown.Count); i++)
             if (parsed[i].GetType() == _shown[i].GetType())
                 parsed[i].Id = _shown[i].Id;

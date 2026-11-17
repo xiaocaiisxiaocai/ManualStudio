@@ -156,7 +156,71 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     public List<Block> BuildBlocks()
     {
         _filled.Clear();
-        return Blocks.SelectMany(editor => editor.ToBlocks()).Select(BuildBlock).ToList();
+        return Blocks.SelectMany(editor => editor is TextRunBlockViewModel run
+                && _preserveAutomaticFields && _displayValues is not null
+            ? BuildProtectedTextRun(run)
+            : editor.ToBlocks().Select(BuildBlock)).ToList();
+    }
+
+    /// <summary>
+    /// Formatting can split, join or change the type of a text block. Restore the fields in the whole text run before
+    /// parsing its new shape; a new block id must never turn a shared field into this machine's displayed value.
+    /// Conditional blocks are not part of a run and retain their existing, separate protection.
+    /// </summary>
+    private IEnumerable<Block> BuildProtectedTextRun(TextRunBlockViewModel run)
+    {
+        var sources = run.ShownBlocks.Select(block => _displaySources.TryGetValue(block.Id, out var original)
+            ? original.Source.Clone() : block.Clone()).ToList();
+        if (run.IsUnchanged)
+            return sources;
+        if (!sources.SelectMany(block => block.Texts()).Any(text => InlineText.FindVariables(text).Any()))
+            return run.ToBlocks().Select(BuildBlock);
+
+        var order = ProtectedTextOrder(sources, run.ShownBlocks, run.Markdown);
+        var sourceText = BlockMarkdown.ToMarkdown(order.Select(index => sources[index]));
+        var shownText = BlockMarkdown.ToMarkdown(order.Select(index => run.ShownBlocks[index]));
+        var missing = MissingFieldEdit.Apply(shownText, run.Markdown);
+        var restored = AutomaticFieldText.Restore(sourceText, missing.Text, _displayValues!);
+        foreach (var (name, value) in missing.Filled)
+            _filled[name] = value;
+        return run.ParseBlocks(restored);
+    }
+
+    /// <summary>
+    /// Whole passages may be moved, including two fields with the same display value. Only unique, unchanged text
+    /// anchors establish their new order. Formatting and whitespace are ignored for anchoring, but the subsequent
+    /// Restore still verifies the exact field values. An ambiguous move is refused rather than assigned by position.
+    /// </summary>
+    private IReadOnlyList<int> ProtectedTextOrder(IReadOnlyList<Block> sources, IReadOnlyList<Block> shown, string edited)
+    {
+        static string Plain(IEnumerable<string> texts) => new(InlineText.StripMarkup(string.Join("\n", texts))
+            .Where(character => !char.IsWhiteSpace(character)).ToArray());
+        var fields = sources.Select((block, index) => (Index: index,
+                Keys: block.Texts().SelectMany(InlineText.FindVariables).Distinct().ToList()))
+            .Where(item => item.Keys.Count > 0).ToList();
+        var body = Plain(BlockMarkdown.Parse(edited).SelectMany(block => block.Texts()));
+        var anchors = new List<(int Index, int Start, int End)>();
+        foreach (var field in fields)
+        {
+            var text = Plain(shown[field.Index].Texts());
+            var start = text.Length == 0 ? -1 : body.IndexOf(text, StringComparison.Ordinal);
+            if (start >= 0 && body.IndexOf(text, start + 1, StringComparison.Ordinal) < 0)
+                anchors.Add((field.Index, start, start + text.Length));
+        }
+        var ordered = anchors.OrderBy(anchor => anchor.Start).ToList();
+        var allAnchored = anchors.Count == fields.Count
+            && !ordered.Zip(ordered.Skip(1), (left, right) => left.End > right.Start).Any(overlaps => overlaps);
+        if (allAnchored && !ordered.Select(anchor => anchor.Index).SequenceEqual(fields.Select(field => field.Index)))
+            return ordered.Select(anchor => anchor.Index).ToList();
+
+        // Different keys can display the same value. Without their full text anchors, ordering alone cannot distinguish
+        // an ordinary rewrite from a move that would silently swap their identities.
+        var ambiguousValues = fields.SelectMany(field => field.Keys).Distinct()
+            .GroupBy(key => InlineText.Resolve("{" + key + "}", name => _displayValues!.GetValueOrDefault(name)), StringComparer.Ordinal)
+            .Any(group => group.Count() > 1);
+        if (!allAnchored && ambiguousValues && body != Plain(shown.SelectMany(block => block.Texts())))
+            throw new InvalidOperationException("自动填写项的显示值相同，无法可靠判断修改后的来源；请保留含参数段落的文字，分别调整格式或普通说明。");
+        return Enumerable.Range(0, sources.Count).ToList();
     }
 
     private Block BuildBlock(Block block)
