@@ -1,5 +1,10 @@
 # 项目踩坑记录
 
+## 原生发行验收中的可选输入与构建配置（2026-11-17）
+
+- 「新增一节」留空作为本章正文必须走 `AskOptionalTextAsync`；通用 `AskAsync` 仍拒绝空白。只用 AutoDialogs 返回空字符串不能证明真实弹窗允许空值，`DialogServiceTests` 已直接打开真实 Avalonia 模态窗点击确认覆盖此路径。
+- 发布还原使用 Release 的条件依赖，随后 Debug `--no-restore` 可能缺 `WithDeveloperTools`。发布后的相关回归使用 `-c Release`，或先按 Debug 重新还原；不要改代码绕过条件依赖。
+
 ## 审查修复后的保存与确认边界（2026-11-16）
 
 - 手册写入用 `ManualWriteGuard` 检查加载时的 `UpdatedAt`；共用正文变化也使其他引用手册失效。导入、章节库更新后，继续编辑前重新加载，不能用旧手册树覆盖新状态。失败时 `ManualObjectState` 恢复节点身份，UI 仍保留未保存输入；不要提前更新编辑器的保存基线。

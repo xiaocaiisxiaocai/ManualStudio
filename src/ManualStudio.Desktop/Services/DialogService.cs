@@ -56,6 +56,10 @@ public interface IDialogService
     /// <summary>Asks for a line of text and, when <paramref name="choices"/> is given, a selection.</summary>
     Task<FormResult?> AskAsync(string title, string? textLabel, string initialText = "", string? choiceLabel = null, IReadOnlyList<Choice>? choices = null);
 
+    /// <summary>Asks for optional text: confirming empty input returns an empty string; cancelling returns null.</summary>
+    Task<FormResult?> AskOptionalTextAsync(string title, string textLabel, string initialText = "") =>
+        AskAsync(title, textLabel, initialText);
+
     /// <summary>Shows a long text for reading or editing; returns the edited text, or null when cancelled.</summary>
     Task<string?> EditTextAsync(string title, string? message, string text, bool readOnly = false);
 
@@ -204,6 +208,9 @@ public sealed class DialogService(Window owner) : IDialogService
     public Task<FormResult?> AskAsync(string title, string? textLabel, string initialText = "", string? choiceLabel = null, IReadOnlyList<Choice>? choices = null) =>
         ShowFormAsync(title, null, textLabel, initialText, choiceLabel, choices, "确定", showCancel: true);
 
+    public Task<FormResult?> AskOptionalTextAsync(string title, string textLabel, string initialText = "") =>
+        ShowFormAsync(title, null, textLabel, initialText, null, null, "确定", showCancel: true, allowEmptyText: true);
+
     public async Task<string?> EditTextAsync(string title, string? message, string text, bool readOnly = false)
     {
         var dialog = LargeWindow(title);
@@ -343,7 +350,7 @@ public sealed class DialogService(Window owner) : IDialogService
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 
     private async Task<FormResult?> ShowFormAsync(string title, string? message, string? textLabel, string initialText,
-        string? choiceLabel, IReadOnlyList<Choice>? choices, string okText, bool showCancel)
+        string? choiceLabel, IReadOnlyList<Choice>? choices, string okText, bool showCancel, bool allowEmptyText = false)
     {
         var panel = new StackPanel { Spacing = 8, Margin = new Thickness(16) };
         if (message is not null)
@@ -388,7 +395,7 @@ public sealed class DialogService(Window owner) : IDialogService
         var ok = new Button { Content = okText, IsDefault = true, MinWidth = 80, HorizontalContentAlignment = HorizontalAlignment.Center };
         ok.Click += (_, _) =>
         {
-            if (input is not null && string.IsNullOrWhiteSpace(input.Text))
+            if (!allowEmptyText && input is not null && string.IsNullOrWhiteSpace(input.Text))
             {
                 // Never leave the user staring at a button that appears to do nothing.
                 warning.IsVisible = true;
