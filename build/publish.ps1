@@ -30,6 +30,21 @@ try {
     dotnet publish (Join-Path $root 'src\ManualStudio.Desktop') -c Release -r win-x64 --self-contained true -o (Join-Path $stage 'app') --nologo
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
+    # Self-contained runtime redistribution notices must travel with the actual runtime version.
+    $config = Get-Content -LiteralPath (Join-Path $stage 'app\ManualStudio.runtimeconfig.json') -Raw | ConvertFrom-Json
+    $runtimeVersion = ($config.runtimeOptions.includedFrameworks | Where-Object name -eq 'Microsoft.NETCore.App').version
+    if (-not $runtimeVersion) { throw 'The published package is not self-contained.' }
+    $packageLocation = (& dotnet nuget locals global-packages --list) -join [Environment]::NewLine
+    if ($LASTEXITCODE -ne 0 -or $packageLocation -notmatch 'global-packages:\s*(.+)') { throw 'Cannot locate the runtime package notices.' }
+    $runtimePackage = Join-Path $Matches[1].Trim() ('microsoft.netcore.app.runtime.win-x64\' + $runtimeVersion)
+    $notices = Join-Path $stage 'app\licenses\dotnet-runtime'
+    New-Item -ItemType Directory -Force $notices | Out-Null
+    foreach ($notice in 'LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT') {
+        $original = Join-Path $runtimePackage $notice
+        if (-not (Test-Path -LiteralPath $original)) { throw "Missing runtime notice: $original" }
+        Copy-Item -LiteralPath $original -Destination (Join-Path $notices $notice)
+    }
+
     # Windows PowerShell 5 reads scripts without a BOM in the ANSI code page, which garbles Chinese: write them as UTF-8 with BOM.
     # (This script itself must stay ASCII for the same reason.)
     $utf8Bom = New-Object System.Text.UTF8Encoding $true
