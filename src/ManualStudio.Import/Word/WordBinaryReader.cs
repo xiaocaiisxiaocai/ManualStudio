@@ -13,6 +13,9 @@ namespace ManualStudio.Import.Word;
 public static partial class WordBinaryReader
 {
     private static readonly Encoding Windows1252 = CreateWindows1252();
+    // Text also needs a per-character file-offset index and parsed elements. Bound the claimed text independently of
+    // the outer .doc size: the FIB can claim billions of characters even in a tiny compound file.
+    private const uint MaxTextCharacters = 16_000_000;
 
     private sealed record ParagraphProps(int Istd, bool InTable, bool RowEnd, int? OutlineLevel, bool IsListItem);
 
@@ -41,7 +44,7 @@ public static partial class WordBinaryReader
         var cslw = U16(word, cslwOffset);
         var longsOffset = cslwOffset + 2;
         var fcLcbOffset = longsOffset + cslw * 4 + 2;
-        var ccpText = (int)U32(word, longsOffset + 12);
+        var ccpText = U32(word, longsOffset + 12);
         (int Fc, int Lcb) FcLcb(int index) => ((int)U32(word, fcLcbOffset + index * 8), (int)U32(word, fcLcbOffset + index * 8 + 4));
 
         var styles = ReadStyles(table, FcLcb(1));
@@ -54,44 +57,87 @@ public static partial class WordBinaryReader
 
     // ---------- text ----------
 
-    private static (string Text, uint[] Fcs) ReadText(byte[] word, byte[] table, (int Fc, int Lcb) clxPosition, int ccpText)
+    private static (string Text, uint[] Fcs) ReadText(byte[] word, byte[] table, (int Fc, int Lcb) clxPosition, uint ccpText)
     {
+        if (ccpText > MaxTextCharacters)
+            // An intentional resource-limit rejection must not launch LibreOffice as a parse fallback. The outer
+            // reader retries malformed input (InvalidDataException), but propagates IOException to the import UI.
+            throw new IOException($"Word 正文超过 {MaxTextCharacters:N0} 字符上限，请先拆分文件再导入。");
+        if (clxPosition.Fc < 0 || clxPosition.Lcb < 0
+            || clxPosition.Fc > table.Length || clxPosition.Lcb > table.Length - clxPosition.Fc)
+            throw new InvalidDataException("Word 文字索引超出实际资料流，文件可能已损坏。");
         var clx = table.AsSpan(clxPosition.Fc, clxPosition.Lcb);
         var i = 0;
         while (i < clx.Length && clx[i] == 1)
-            i += 3 + BinaryPrimitives.ReadUInt16LittleEndian(clx[(i + 1)..]);
-        if (i >= clx.Length || clx[i] != 2)
+        {
+            if (clx.Length - i < 3)
+                throw new InvalidDataException("Word 文字索引不完整。");
+            var skip = 3 + BinaryPrimitives.ReadUInt16LittleEndian(clx[(i + 1)..]);
+            if (skip > clx.Length - i)
+                throw new InvalidDataException("Word 文字索引不完整。");
+            i += skip;
+        }
+        if (clx.Length - i < 5 || clx[i] != 2)
             throw new InvalidDataException("無法讀取文件的文字索引（piece table）。");
-        var lcb = (int)BinaryPrimitives.ReadUInt32LittleEndian(clx[(i + 1)..]);
+        var declaredLength = BinaryPrimitives.ReadUInt32LittleEndian(clx[(i + 1)..]);
+        if (declaredLength < 4 || declaredLength > (uint)(clx.Length - i - 5) || (declaredLength - 4) % 12 != 0)
+            throw new InvalidDataException("Word 文字索引长度无效或超过实际资料流。");
+        var lcb = (int)declaredLength;
         var plc = clx.Slice(i + 5, lcb);
         var n = (lcb - 4) / 12;
 
-        var text = new StringBuilder(ccpText);
-        var fcs = new List<uint>(ccpText);
-        for (var k = 0; k < n && text.Length < ccpText; k++)
+        // Validate the main-text pieces before allocating from ccpText. Checking only the final CP is insufficient:
+        // a forged piece can claim the whole text while its bytes lie outside WordDocument. Physical ranges may be
+        // reused by legitimate pieces, so validate every range rather than requiring ccpText <= word.Length.
+        uint covered = 0;
+        if (BinaryPrimitives.ReadUInt32LittleEndian(plc) != 0)
+            throw new InvalidDataException("Word 文字索引必须从正文起点开始。");
+        for (var k = 0; k < n && covered < ccpText; k++)
+        {
+            var cpStart = BinaryPrimitives.ReadUInt32LittleEndian(plc[(4 * k)..]);
+            var cpEnd = BinaryPrimitives.ReadUInt32LittleEndian(plc[(4 * (k + 1))..]);
+            if (cpStart != covered || cpEnd <= cpStart)
+                throw new InvalidDataException("Word 文字索引顺序无效。");
+            var fc = BinaryPrimitives.ReadUInt32LittleEndian(plc[(4 * (n + 1) + 8 * k + 2)..]);
+            var compressed = (fc & 0x40000000) != 0;
+            var count = Math.Min(cpEnd - cpStart, ccpText - covered);
+            var start = compressed ? (fc & 0x3FFFFFFF) / 2 : fc;
+            var byteCount = (ulong)count * (compressed ? 1u : 2u);
+            if ((compressed && (fc & 1) != 0) || (ulong)start + byteCount > (ulong)word.Length)
+                throw new InvalidDataException("Word 正文长度或位置超出实际资料流。");
+            covered += count;
+        }
+        if (covered != ccpText)
+            throw new InvalidDataException("Word 文字索引未包含声明的完整正文。");
+
+        var characterCount = (int)ccpText;
+        var text = new StringBuilder(Math.Min(characterCount, 64 * 1024));
+        var fcs = new uint[characterCount];
+        var written = 0;
+        for (var k = 0; k < n && written < characterCount; k++)
         {
             var cpStart = BinaryPrimitives.ReadUInt32LittleEndian(plc[(4 * k)..]);
             var cpEnd = BinaryPrimitives.ReadUInt32LittleEndian(plc[(4 * (k + 1))..]);
             var fc = BinaryPrimitives.ReadUInt32LittleEndian(plc[(4 * (n + 1) + 8 * k + 2)..]);
             var compressed = (fc & 0x40000000) != 0;
-            var count = (int)Math.Min(cpEnd - cpStart, (uint)(ccpText - text.Length));
+            var count = (int)Math.Min(cpEnd - cpStart, (uint)(characterCount - written));
             if (compressed)
             {
                 var start = (int)((fc & 0x3FFFFFFF) / 2);
                 for (var j = 0; j < count; j++)
                 {
                     text.Append(Cp1252(word[start + j]));
-                    fcs.Add((uint)(start + j));
+                    fcs[written++] = (uint)(start + j);
                 }
             }
             else
             {
                 text.Append(Encoding.Unicode.GetString(word, (int)fc, count * 2));
                 for (var j = 0; j < count; j++)
-                    fcs.Add((uint)(fc + 2 * j));
+                    fcs[written++] = (uint)(fc + 2 * j);
             }
         }
-        return (text.ToString(), fcs.ToArray());
+        return (text.ToString(), fcs);
     }
 
     private static Encoding CreateWindows1252()

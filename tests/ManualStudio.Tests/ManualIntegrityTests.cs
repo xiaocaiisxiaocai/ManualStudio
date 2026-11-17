@@ -123,10 +123,17 @@ public sealed class ManualIntegrityTests : IDisposable
         using (var db = _factory.Create())
             db.Database.ExecuteSqlRaw("CREATE TRIGGER reject_node BEFORE INSERT ON ManualNodes BEGIN SELECT RAISE(ABORT, 'node write failed'); END;");
         Assert.Throws<DbUpdateException>(() => _manuals.AddNewModule(manual, null, null, ModuleType.Text, "New", null));
-        using var check = _factory.Create();
-        Assert.Empty(check.Modules);
-        Assert.Empty(check.ModuleRevisions);
-        Assert.Empty(check.ManualNodes);
+        Assert.Empty(manual.Nodes);
+        using (var check = _factory.Create())
+        {
+            Assert.Empty(check.Modules);
+            Assert.Empty(check.ModuleRevisions);
+            Assert.Empty(check.ManualNodes);
+            check.Database.ExecuteSqlRaw("DROP TRIGGER reject_node;");
+        }
+        _manuals.AddNewModule(manual, null, null, ModuleType.Text, "Retry", null);
+        Assert.Single(manual.Nodes);
+        Assert.Single(_manuals.Load(manual.Id)!.Nodes);
     }
 
     [Fact]

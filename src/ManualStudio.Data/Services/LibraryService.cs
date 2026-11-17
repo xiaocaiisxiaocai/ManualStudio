@@ -67,6 +67,17 @@ public sealed class LibraryService(DataContextFactory factory)
     public Module Save(Module edited, string? author, string? note = null)
     {
         using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
+        var module = SaveCore(db, edited, author, note);
+        db.SaveChanges();
+        transaction.Commit();
+        return module;
+    }
+
+    /// <summary>Applies a library edit in a caller-owned context; the caller controls saving and the transaction.</summary>
+    internal static Module SaveCore(ManualStudioDbContext db, Module edited, string? author, string? note = null,
+        int? excludeManualId = null)
+    {
         var module = db.Modules.Find(edited.Id) ?? throw new InvalidOperationException("模組已被刪除。");
         if (module is { Scope: ModuleScope.Builtin } && module.Key is "safety.basic" or "safety.system" or "safety.touchscreen" or "spec.basic" or "maintenance.general"
             && edited.Scope != ModuleScope.Builtin)
@@ -88,8 +99,8 @@ public sealed class LibraryService(DataContextFactory factory)
         module.Scope = edited.Scope;
         module.SeriesId = edited.Scope == ModuleScope.Series ? edited.SeriesId : null;
         module.MachineId = edited.Scope == ModuleScope.Machine ? edited.MachineId : null;
-        DataHelpers.ApplyContent(db, module, edited.Title, edited.Blocks, edited.Condition, author, note);
-        db.SaveChanges();
+        if (DataHelpers.ApplyContent(db, module, edited.Title, edited.Blocks, edited.Condition, author, note))
+            ManualWriteGuard.InvalidateReferences(db, module.Id, excludeManualId);
         return module;
     }
 
@@ -106,11 +117,14 @@ public sealed class LibraryService(DataContextFactory factory)
     public Module Rollback(int moduleId, int version, string? author)
     {
         using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
         var module = db.Modules.Find(moduleId) ?? throw new InvalidOperationException("模組已被刪除。");
         var revision = db.ModuleRevisions.AsNoTracking().FirstOrDefault(r => r.ModuleId == moduleId && r.Version == version)
             ?? throw new InvalidOperationException($"找不到版本 v{version}。");
-        DataHelpers.ApplyContent(db, module, revision.Title, revision.Blocks, revision.Condition, author, $"回滾至 v{version}");
+        if (DataHelpers.ApplyContent(db, module, revision.Title, revision.Blocks, revision.Condition, author, $"回滾至 v{version}"))
+            ManualWriteGuard.InvalidateReferences(db, module.Id);
         db.SaveChanges();
+        transaction.Commit();
         return module;
     }
 

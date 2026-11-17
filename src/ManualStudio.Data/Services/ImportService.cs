@@ -226,15 +226,18 @@ public sealed class ImportService(DataContextFactory factory, AssetStore assets,
         };
         AppLog.For("Import").LogInformation("导入 BOM：工作表 {Sheet}，{Rows} 行，{Columns} 列 → {Key}", table.Sheet, table.Rows.Count, table.Header.Count, key);
         using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
         var existing = db.Modules.FirstOrDefault(m => m.Key == key && m.Scope == ModuleScope.Machine && m.MachineId == machineId);
         if (existing is not null)
         {
-            DataHelpers.ApplyContent(db, existing, existing.Title, [block], existing.Condition, author, $"由 Excel 匯入（{table.Sheet}，{table.Rows.Count} 列）");
+            if (DataHelpers.ApplyContent(db, existing, existing.Title, [block], existing.Condition, author, $"由 Excel 匯入（{table.Sheet}，{table.Rows.Count} 列）"))
+                ManualWriteGuard.InvalidateReferences(db, existing.Id);
             db.SaveChanges();
+            transaction.Commit();
             return existing;
         }
         var sortOrder = db.Modules.Where(m => m.Type == ModuleType.Bom).Select(m => (int?)m.SortOrder).Max() ?? 600;
-        return new EfModuleStore(db).Add(new Module
+        var created = new EfModuleStore(db).Add(new Module
         {
             Key = key,
             Title = title,
@@ -244,6 +247,8 @@ public sealed class ImportService(DataContextFactory factory, AssetStore assets,
             SortOrder = sortOrder + 10,
             Blocks = [block],
         }, author, $"由 Excel 匯入（{table.Sheet}，{table.Rows.Count} 列）");
+        transaction.Commit();
+        return created;
     }
 
     /// <summary>BOM modules of the machine itself, for choosing which one an import replaces.</summary>

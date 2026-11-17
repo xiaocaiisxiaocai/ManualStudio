@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ManualStudio 审查修复与验证</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#193044;font:15px/1.8 "Microsoft YaHei UI",sans-serif}main{max-width:1200px;margin:auto;padding:36px 24px 70px}header,section{background:white;border:1px solid #dce5eb;padding:26px 30px;border-radius:7px;margin:0 0 22px}header{border-top:5px solid #187254}h1{font-size:29px;line-height:1.4;margin:4px 0 14px}h2{font-size:22px;margin-top:0}p{margin:10px 0}a{color:#176a8a}code,pre{font:13px/1.7 Consolas,monospace}code{overflow-wrap:anywhere}.meta{font-size:12px;color:#627585}.stats{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.stats div{background:#eaf5ef;padding:12px 20px;border-radius:5px}.stats b{display:block;font-size:26px;color:#176348}table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:11px 12px;text-align:left;vertical-align:top;border-bottom:1px solid #dde6eb}th{background:#eff4f6}td:last-child{font-size:11px;overflow-wrap:anywhere;max-width:245px}.note{padding:12px 17px;border-left:4px solid #bd912d;background:#fff9e9}pre{padding:16px;background:#edf2f6;overflow:auto}li{margin:6px 0}
+@media(max-width:760px){main{padding:12px 8px}header,section{padding:18px 14px}.table{overflow:auto}table{min-width:850px}}
+@media print{body{background:white}main{padding:0;max-width:none}tr{break-inside:avoid}h2{break-after:avoid}}
+</style></head><body><main>
+<header><p class="meta">2026-11-16 · D:\Temp\操作手册 · 分支 codex/fix-audit-data-safety</p><h1>审查问题修复与验证结果</h1>
+<p><strong>已按优先级完成 6 项 P1 和 12 项 P2。</strong>另外修复简体原标签往返、恢复期间后台写入和错误日志脱敏问题，并补上集成复核发现的保存基线与事务边界。</p>
+<div class="stats"><div><b>457 / 457</b>完整本地测试</div><div><b>39 / 39</b>末次补充验证</div><div><b>133</b>新增审计回归用例</div><div><b>0</b>Release 构建错误</div></div>
+<p>全量与补充验证合计覆盖 <strong>458 个不同用例</strong>，均通过。全量运行无跳过，排除了外部 AI 测试；133 个审计回归用例分布于 19 个新增测试文件。P1 已先形成提交 <code>064a5f2</code>；其余修复与本报告作为后续本地提交保存。</p>
+</header>
+
+<section><h2>逐项修复及回归对应</h2><div class="table"><table><thead><tr><th>编号</th><th>问题</th><th>修复后的行为</th><th>回归代码</th></tr></thead><tbody><tr><td>P1-01</td><td>共用字段格式转换</td><td>先恢复整个文本段的变量，再解析标题、列表和提示格式；无法确定字段身份时拒绝保存。</td><td><a href="../../tests/ManualStudio.Tests/AuditEditorIntegrityTests.cs">AuditEditorIntegrityTests</a></td></tr>
+<tr><td>P1-02</td><td>小数被识别为编号</td><td>保存解析与 Enter 续写统一排除小数开头，保留技术参数原文。</td><td><a href="../../tests/ManualStudio.Tests/AuditEditorIntegrityTests.cs">AuditEditorIntegrityTests</a></td></tr>
+<tr><td>P1-03</td><td>AI 返回丢编辑</td><td>应用草稿前保存期间输入，只填当前仍空的说明；保存失败不重建编辑器。</td><td><a href="../../tests/ManualStudio.Tests/AuditAiEditingTests.cs">AuditAiEditingTests</a></td></tr>
+<tr><td>P1-04</td><td>OCR 漏识删说明</td><td>保留未定位旧按钮及人工说明并标待核对，用户明确确认或删除。</td><td><a href="../../tests/ManualStudio.Tests/AuditScreenReplacementTests.cs">AuditScreenReplacementTests</a></td></tr>
+<tr><td>P1-05</td><td>删机型破坏引用</td><td>删除在事务中检查跨手册、模块来源、常用章节及骨架引用，保留快照和图片。</td><td><a href="../../tests/ManualStudio.Tests/AuditMachineDeletionTests.cs">AuditMachineDeletionTests</a></td></tr>
+<tr><td>P1-06</td><td>关闭丢修改</td><td>关闭执行保存/放弃/取消契约，失败或在途任务阻止关闭，工作台自动保存。</td><td><a href="../../tests/ManualStudio.Tests/AuditWindowCloseTests.cs">AuditWindowCloseTests</a></td></tr>
+<tr><td>P2-07</td><td>陈旧手册覆盖</td><td>按加载时 UpdatedAt 条件写入；共用变化同时使其他引用手册失效。</td><td><a href="../../tests/ManualStudio.Tests/AuditManualPersistenceTests.cs">AuditManualPersistenceTests</a><br><a href="../../tests/ManualStudio.Tests/AuditAtomicContentSaveTests.cs">AuditAtomicContentSaveTests</a></td></tr>
+<tr><td>P2-08</td><td>回滚后幽灵节点</td><td>失败还原节点对象、ID、关联与列表，保留调用前输入；同对象可安全重试。</td><td><a href="../../tests/ManualStudio.Tests/AuditManualPersistenceTests.cs">AuditManualPersistenceTests</a></td></tr>
+<tr><td>P2-09</td><td>重名章节卡保存</td><td>第3/6章用伴随节点ID定位；旧歧义或删除目标要求明确选择，取消不写入。</td><td><a href="../../tests/ManualStudio.Tests/AuditManualPersistenceTests.cs">AuditManualPersistenceTests</a><br><a href="../../tests/ManualStudio.Tests/AuditChapterTargetUiTests.cs">AuditChapterTargetUiTests</a></td></tr>
+<tr><td>P2-10</td><td>待核对绕过发行</td><td>NeedsReview 进入门禁；逐行核对清状态，批量 AI 确认保留独立 OCR 状态。</td><td><a href="../../tests/ManualStudio.Tests/AuditScreenReviewTests.cs">AuditScreenReviewTests</a></td></tr>
+<tr><td>P2-11</td><td>字段写错归属</td><td>手册、机型、公司字段正确分流；正文与填写值同事务提交，失败整体回滚。</td><td><a href="../../tests/ManualStudio.Tests/AuditFieldOwnershipTests.cs">AuditFieldOwnershipTests</a><br><a href="../../tests/ManualStudio.Tests/AuditAtomicContentSaveTests.cs">AuditAtomicContentSaveTests</a></td></tr>
+<tr><td>P2-12</td><td>侧栏弃改失效</td><td>维护包装页转发完整未保存契约，不保存真正丢弃子页改动。</td><td><a href="../../tests/ManualStudio.Tests/AuditNavigationDiscardTests.cs">AuditNavigationDiscardTests</a></td></tr>
+<tr><td>P2-13</td><td>同名按钮错绑</td><td>提示与响应携带元件实例ID，拒绝未知/重复ID；旧标签仅在唯一时兼容。</td><td><a href="../../tests/ManualStudio.Tests/AuditAiIdentityTests.cs">AuditAiIdentityTests</a></td></tr>
+<tr><td>P2-14</td><td>AI 引用误丢弃</td><td>引用校验与发送文本使用同一表示，支持格式化正文并拒绝伪引用/错误章节。</td><td><a href="../../tests/ManualStudio.Tests/AuditReviewQuoteTests.cs">AuditReviewQuoteTests</a></td></tr>
+<tr><td>P2-15</td><td>库包漏按钮裁图</td><td>导出和冲突重映射包含元件裁图；迁移不影响已有历史图片。</td><td><a href="../../tests/ManualStudio.Tests/AuditAssetSafetyTests.cs">AuditAssetSafetyTests</a></td></tr>
+<tr><td>P2-16</td><td>损坏图片重导无效</td><td>核验已有哈希文件；同目录暂存、flush 后原子提升，失败保留原文件。</td><td><a href="../../tests/ManualStudio.Tests/AuditAssetSafetyTests.cs">AuditAssetSafetyTests</a></td></tr>
+<tr><td>P2-17</td><td>输入资源无界</td><td>ZIP 声明与实际展开双重预算；DOC 分配前验证内部长度、piece索引和范围。</td><td><a href="../../tests/ManualStudio.Tests/AuditInputBoundsTests.cs">AuditInputBoundsTests</a><br><a href="../../tests/ManualStudio.Tests/AuditDocInputBoundsTests.cs">AuditDocInputBoundsTests</a></td></tr>
+<tr><td>P2-18</td><td>新整图配旧裁图</td><td>更换图片清除旧坐标/OCR/裁图引用并标待核对，不删除历史资产。</td><td><a href="../../tests/ManualStudio.Tests/AuditScreenReviewTests.cs">AuditScreenReviewTests</a><br><a href="../../tests/ManualStudio.Tests/AuditScreenReplacementTests.cs">AuditScreenReplacementTests</a></td></tr>
+<tr><td>P3-19</td><td>简体原标签丢失</td><td>屏幕编辑完整保留 LabelZhCn。</td><td><a href="../../tests/ManualStudio.Tests/AuditScreenReviewTests.cs">AuditScreenReviewTests</a></td></tr>
+<tr><td>风险-恢复</td><td>旧任务写恢复后的库</td><td>选文件前及确认后阻止在途任务恢复；成功后禁用旧界面，退出不再保存旧数据。</td><td><a href="../../tests/ManualStudio.Tests/AuditRestoreSafetyTests.cs">AuditRestoreSafetyTests</a></td></tr>
+<tr><td>风险-日志</td><td>异常重新泄露敏感值</td><td>最终日志边界统一脱敏消息与异常链，诊断包回归仅使用假凭据。</td><td><a href="../../tests/ManualStudio.Tests/AuditErrorPrivacyTests.cs">AuditErrorPrivacyTests</a></td></tr>
+<tr><td>集成回归</td><td>冲突后的保存状态</td><td>失败保留脏状态，成功更新章名/编号基线；正文与字段不再分步提交。</td><td><a href="../../tests/ManualStudio.Tests/AuditWorkbenchDirtyTests.cs">AuditWorkbenchDirtyTests</a><br><a href="../../tests/ManualStudio.Tests/AuditAtomicContentSaveTests.cs">AuditAtomicContentSaveTests</a></td></tr></tbody></table></div></section>
+
+<section><h2>验证证据</h2>
+<ul>
+<li>P1 阶段：76 项通过。<a href="../../out/audit-fix-20261116/audit-p1.trx">P1 TRX</a>。</li>
+<li>集成阶段：157 项通过。<a href="../../out/audit-fix-20261116/audit-integration-final.trx">集成 TRX</a>。</li>
+<li>最终完整本地验证：457 项通过、0 失败、0 跳过，约 6 分 55 秒。<a href="../../out/audit-fix-20261116/audit-portable-acceptance.trx">最终全量 TRX</a> · <a href="../../out/audit-fix-20261116/portable-acceptance.log">控制台日志</a>。</li>
+<li>末次元数据归一化及相关事务/关闭边界：39 项通过、0 失败、0 跳过。含一个新增用例，验证保存后的编号/版本去空格不会留下虚假脏状态。<a href="../../out/audit-fix-20261116/audit-final-boundaries.trx">补充 TRX</a>。</li>
+<li>Release 解决方案编译成功，0 错误；保留原有测试代码的 7 个可空性警告，没有新增依赖版本改动。<a href="../../out/audit-fix-20261116/release-build.log">Release 构建日志</a>。</li>
+<li>真实本地 PaddleOCR、隔离 ManualStudio 原生窗口的截图/消息点击、Headless 编辑与导航、Word 导入导出、备份/WAL/哈希/故障回滚均包含在本地测试中。</li>
+<li>两份真实旧 Word 参照样本的读取前后哈希检查通过，未修改原件。<a href="../../out/audit-fix-20261116/sample-hashes-after.json">原件校验记录</a>。</li>
+</ul>
+<p>检查了生成的画面核对页和窄窗口设置页截图：<a href="../../out/ui-snapshots/04c-screen-confirm.png">画面确认</a>、<a href="../../out/ui-snapshots/16-narrow-settings.png">980×620 设置页</a>。这不等同于 GP-Pro EX 或生产设备验收；没有调用真实 AI 服务，也没有逐页人工验收所有 Word 排版。</p>
+<p>独立只读复核指出的两个集成缺陷均已处理：失败后仍保留用户输入/脏状态，以及共享正文不得先于并发检查单独提交。复核后的限定范围未再发现明确阻断问题。</p>
+</section>
+
+<section><h2>数据保护与交付边界</h2>
+<ul>
+<li>测试使用临时数据库、隔离资产目录和模拟模型；本次没有打开或写入现有业务数据库，也没有执行真实业务备份恢复。</li>
+<li>没有新增数据库结构迁移。章节定位使用兼容设置键，旧数据歧义必须由用户选择，不猜测目标。</li>
+<li>正文与填写字段一起提交或回滚；陈旧窗口明确拒绝写入，输入保留。恢复成功后旧页面被禁用，退出不会将旧编辑写回新库。</li>
+<li>未识别按钮先保留待核对；更换图片只清除当前引用，历史资产文件继续保留；没有批量清理原有手册、模块或图片。</li>
+<li>新增外部输入上限：库包总展开 256 MB，图片 64 MB，内容 JSON 32 MB；备份总展开 16 GB、数据库 8 GB、清单 JSON 16 MB；DOC 正文最多 1,600 万字符，并验证索引/真实字节范围。</li>
+<li>沿用自动字段恢复的保护预算。连续共用文本段过长或字段身份有歧义时会拒绝保存，避免猜测；可拆分为不同小节再编辑。</li>
+<li>修复在功能分支本地保存，没有合并 main。仓库未配置远端，因此没有推送或创建 PR。</li>
+<li>没有重新发布安装包或部署。原 <code>dist</code> 安装包仍是旧产物，不能用它验证本次功能。</li>
+</ul>
+</section>
+
+<section><h2>本机 .NET 环境变化</h2>
+<p>最终收尾时，本机 Windows Installer 出现成功卸载 .NET 10/11 组件的记录，包括 17:02 的 .NET 11 SDK、17:06 的 .NET Host。系统 dotnet 随后只识别 SDK 8，最后一次旧环境测试虽返回 457 项通过，其 TRX 未落盘。卸载发起者未确定。<a href="../../out/audit-fix-20261116/environment-uninstall-events.json">安装器事件记录</a>。</p>
+<p>经用户要求继续排查验证后，使用微软官方 ZIP，核对 SHA-512 后解压到项目隔离目录，重新完成全量测试。当前独立环境为 SDK 10.0.404 / Runtime 10.0.15；没有运行系统安装器、修改系统 PATH 或注册表。<a href="https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script">微软目录安装说明</a> · <a href="https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json">官方发布元数据</a> · <a href="../../out/audit-fix-20261116/portable-sdk.json">校验记录</a>。</p>
+<p class="note">为保证本机后续可复验，保留了 <code>D:\Temp\操作手册\out\audit-fix-20261116\toolchain</code>；该目录被 Git 忽略。下载 ZIP 已移入回收站。系统注册的 .NET 环境没有被本次操作重装，直接运行系统 <code>dotnet</code> 仍可能选中 SDK 8。</p>
+<details><summary>使用独立 SDK 重新运行本地测试</summary>
+<pre>$sdk = 'D:\Temp\操作手册\out\audit-fix-20261116\toolchain'
+$env:DOTNET_ROOT = $sdk
+$env:DOTNET_ROOT_X64 = $sdk
+$env:DOTNET_MULTILEVEL_LOOKUP = '0'
+$env:MANUALSTUDIO_TEST_CONFIGURED_AI = '0'
+$env:MANUALSTUDIO_DATA = 'D:\Temp\操作手册\out\audit-fix-20261116\fallback-data'
+$env:MANUALSTUDIO_REAL_MANUALS = 'C:\Users\SAC\Downloads\操作手册制作流程\操作手册制作流程'
+&amp; "$sdk\dotnet.exe" test 'D:\Temp\操作手册\tests\ManualStudio.Tests\ManualStudio.Tests.csproj' --no-restore --filter 'Category!=External'</pre>
+</details>
+<p class="meta">TRX、日志、截图与隔离 SDK 位于本机 out 目录，不纳入 Git。回归源码、修复源码和本报告纳入功能分支。</p>
+</section>
+</main></body></html>

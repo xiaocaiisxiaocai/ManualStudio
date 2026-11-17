@@ -50,6 +50,14 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IActivatable, 
 
     public bool HasUnsavedChanges => CurrentSection is IUnsavedWork { HasUnsavedChanges: true };
 
+    public bool CanSave => CurrentSection is not IUnsavedWork work || work.CanSave;
+    public bool SavesAutomatically => CurrentSection is IUnsavedWork { SavesAutomatically: true };
+
+    public void DiscardPending()
+    {
+        if (CurrentSection is IUnsavedWork work) work.DiscardPending();
+    }
+
     public Task<bool> TrySavePendingAsync() => CurrentSection is IUnsavedWork work
         ? work.TrySavePendingAsync()
         : Task.FromResult(true);

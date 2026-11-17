@@ -2,6 +2,7 @@ using System.Text;
 using ManualStudio.Core.Model;
 using ManualStudio.Language;
 using Microsoft.Extensions.Logging;
+using Microsoft.EntityFrameworkCore;
 
 namespace ManualStudio.Data.Services;
 
@@ -20,6 +21,7 @@ public static class LegacyTitleUpgrade
     /// <returns>How many rows were rewritten.</returns>
     public static int Run(ManualStudioDbContext db, ILogger log)
     {
+        using var transaction = db.Database.CurrentTransaction is null ? db.Database.BeginTransaction() : null;
         var chapters = db.ManualNodes
             .Where(n => n.ParentId == null && n.Kind == NodeKind.Chapter && n.Title != null)
             .ToList()
@@ -48,12 +50,20 @@ public static class LegacyTitleUpgrade
             .Where(m => NeedsConversion(m.Title))
             .ToList();
         foreach (var module in parts)
-            DataHelpers.ApplyContent(db, module, Convert(module.Title), module.CloneBlocks(), module.Condition, "系统", "标题改为繁体");
+            if (DataHelpers.ApplyContent(db, module, Convert(module.Title), module.CloneBlocks(), module.Condition, "系统", "标题改为繁体"))
+                ManualWriteGuard.InvalidateReferences(db, module.Id);
 
         var changed = chapters.Count + remembered.Count + manuals.Count + parts.Count;
         if (changed == 0)
             return 0;
+        foreach (var id in chapters.Select(chapter => chapter.ManualId).Concat(manuals.Select(manual => manual.Id)).Distinct())
+        {
+            var token = db.Manuals.AsNoTracking().Where(manual => manual.Id == id).Select(manual => manual.UpdatedAt).Single();
+            var next = ManualWriteGuard.Advance(db, id, token);
+            if (db.Manuals.Local.FirstOrDefault(manual => manual.Id == id) is { } tracked) tracked.UpdatedAt = next;
+        }
         db.SaveChanges();
+        transaction?.Commit();
         log.LogInformation("已把手册中的简体标题转为繁体：章节 {Chapters}，手册名称 {Manuals}，清单标题 {Parts}",
             chapters.Count, manuals.Count, parts.Count);
         return changed;

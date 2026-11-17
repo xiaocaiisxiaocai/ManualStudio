@@ -1,4 +1,5 @@
 using System.ClientModel;
+using ManualStudio.Core.Diagnostics;
 
 namespace ManualStudio.AI;
 
@@ -10,7 +11,9 @@ public static class AiErrors
         ex is InvalidOperationException or ClientResultException or HttpRequestException or IOException or TimeoutException
             or TaskCanceledException or UriFormatException;
 
-    public static string Describe(Exception ex) => ex switch
+    public static string Describe(Exception ex) => AppLog.SafeText(DescribeCore(ex), ex);
+
+    private static string DescribeCore(Exception ex) => ex switch
     {
         ClientResultException { Status: 401 or 403 } => $"认证失败（{((ClientResultException)ex).Status}）：请检查 API Key。",
         ClientResultException { Status: 404 } => "接口地址或模型名称不存在（404）：请检查接口地址（通常以 /v1 结尾）和模型名称。",

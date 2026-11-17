@@ -78,7 +78,7 @@ public sealed class ProfileValueService(ManualService manuals, LibraryService li
             if (shared.Contains(content.Module.Id) && library.Get(content.Module.Id) is { } module)
             {
                 module.Blocks = content.Blocks;
-                library.Save(module, author, "統一" + VariableDetector.VariableOf(kind));
+                manuals.SaveSharedContent(manual, module, author);
             }
             else
             {

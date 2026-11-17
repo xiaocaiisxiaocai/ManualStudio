@@ -65,5 +65,15 @@ public static class ManualText
         return text.ToString().TrimEnd();
     }
 
-    private static string Plain(string text) => InlineText.StripMarkup(text).Replace("\n", " / ");
+    /// <summary>
+    /// Validate review evidence against the same representation sent to the model, including list numbers, table
+    /// separators and removed bold syntax. Only line endings are normalized; invented wording is never fuzzy-matched.
+    /// </summary>
+    public static bool ContainsQuote(IEnumerable<Block> blocks, string quote) =>
+        !string.IsNullOrWhiteSpace(quote)
+        && NormalizeLineEndings(Of(blocks)).Contains(NormalizeLineEndings(quote.Trim()), StringComparison.Ordinal);
+
+    private static string NormalizeLineEndings(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    private static string Plain(string text) => NormalizeLineEndings(InlineText.StripMarkup(text)).Replace("\n", " / ");
 }

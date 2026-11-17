@@ -30,6 +30,7 @@ public sealed partial class WorkbenchViewModel
         IsImportBusy = true;
         try
         {
+            if (!await EnsureUploadChapterAsync(6)) return;
             var tables = BomImporter.ReadWorkbook(path);
             var warnings = tables.SelectMany(t => t.Warnings).ToList();
             var skipped = BomImporter.Sheets(path).Except(tables.Select(t => t.Sheet)).ToList();
@@ -55,6 +56,7 @@ public sealed partial class WorkbenchViewModel
         IsImportBusy = true;
         try
         {
+            if (!await EnsureUploadChapterAsync(3)) return;
             var uploads = new List<ScreenUpload>();
             for (var i = 0; i < paths.Count; i++)
             {
@@ -118,6 +120,32 @@ public sealed partial class WorkbenchViewModel
         var name = Path.GetFileNameWithoutExtension(path).Trim();
         var trimmed = Regex.Replace(name, @"^\d+\s*[-_.、)）]?\s*", "");
         return trimmed.Length > 0 ? trimmed : name;
+    }
+
+    /// <summary>Legacy ambiguous/deleted targets are rebound only after a person picks an existing chapter.</summary>
+    internal async Task<bool> EnsureUploadChapterAsync(int number)
+    {
+        try
+        {
+            _services.ChapterImports.ResolveTarget(_manual.Id, number);
+            return true;
+        }
+        catch (ManualChapterSelectionRequiredException)
+        {
+            var chapters = _manual.Roots.Where(node => node.Kind == NodeKind.Chapter).ToList();
+            if (chapters.Count == 0)
+            {
+                Status = "手册中没有章节，请先新增一章，再上传资料。";
+                return false;
+            }
+            var kind = number == 3 ? "人机画面" : "耗材清单";
+            var choices = chapters.Select((node, index) => new Choice($"{index + 1}　{node.Title}", node.Id)).ToList();
+            var picked = await _services.Dialogs.AskAsync($"选择{kind}章节", null, "",
+                "原目标章节已删除或名称重复，请选择本次上传的章节：", choices);
+            if (picked?.Choice is not int nodeId) { Status = "已取消上传，章节和内容未更改。"; return false; }
+            _services.ChapterImports.BindChapter(_manual, number, nodeId);
+            return true;
+        }
     }
 
     [RelayCommand]

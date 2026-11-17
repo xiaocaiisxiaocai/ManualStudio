@@ -7,6 +7,7 @@ using ManualStudio.AI;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Model;
 using ManualStudio.Core.Text;
+using ManualStudio.Data.Services;
 using ManualStudio.Desktop.Services;
 using ManualStudio.Language;
 using ManualStudio.Ocr;
@@ -406,7 +407,9 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
     private void ConfirmAllDrafts()
     {
         foreach (var element in Elements.Where(e => e.IsPendingDraft).ToList())
-            element.ConfirmCommand.Execute(null);
+            // This confirms the wording only. NeedsReview may also represent an OCR omission or uncertain label;
+            // those rows require a separate, explicit check against the picture.
+            element.Description = InlineText.RemovePendingMarkers(element.Description);
     }
 
     /// <summary>Deletes every row the AI flagged as probably not a button.</summary>
@@ -433,10 +436,18 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
             return;
         Asset = Owner.Services.Assets.Import(path);
         Preview = LoadBitmap(Asset);
+    }
+
+    partial void OnAssetChanged(string? oldValue, string? newValue)
+    {
         // Positions, recognized text and candidates all belong to the old picture.
         _ocrTexts = null;
         foreach (var element in Elements)
+        {
             element.Box = null;
+            element.ImageAsset = null;
+            element.NeedsReview = true;
+        }
         Candidates.Clear();
         OcrStatus = "";
         RefreshCallouts();
@@ -559,11 +570,14 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
             var title = Caption.Trim().Length > 0 ? Caption.Trim() : Owner.Title;
             var drafts = await services.Ai.DraftLabelsAsync(Owner.Lineage?.Machine.Id, title, screen);
             var filled = 0;
-            foreach (var draft in drafts)
+            foreach (var (matched, draft) in AiLabelApplier.Match(Elements.Select(element => element.ToElement()).ToList(), drafts))
             {
-                if (Elements.FirstOrDefault(e => e.Label.Trim() == draft.Label && string.IsNullOrWhiteSpace(e.Description)) is not { } element)
+                if (string.IsNullOrWhiteSpace(draft.Description)
+                    || Elements.FirstOrDefault(e => e.Id == matched.Id && string.IsNullOrWhiteSpace(e.Description)) is not { } element)
                     continue;
-                element.Description = draft.Description;
+                var description = draft.Description.Trim();
+                element.Description = InlineText.HasPendingMarker(description) ? description : description + InlineText.PendingMarker;
+                // AI wording uses its marker. An independent OCR flag, if present, must survive AI confirmation.
                 if (draft.Kind is { } kind && (ElementKind)element.Kind.Value == ElementKind.Button)
                     element.Kind = Labels.ElementKinds.First(c => (ElementKind)c.Value == kind);
                 filled++;
@@ -762,6 +776,7 @@ public sealed partial class ScreenElementViewModel : ViewModelBase
         Group = element.Group ?? "";
         Label = element.Label;
         LabelEn = element.LabelEn ?? "";
+        LabelZhCn = element.LabelZhCn;
         Kind = Labels.ElementKinds.First(c => (ElementKind)c.Value == element.Kind);
         Description = element.Description;
         Box = element.Box;
@@ -777,8 +792,15 @@ public sealed partial class ScreenElementViewModel : ViewModelBase
     [ObservableProperty]
     public partial bool NeedsReview { get; set; }
 
+    partial void OnNeedsReviewChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ReviewBadge));
+        OnPropertyChanged(nameof(CanConfirm));
+    }
+
     /// <summary>Cropped illustration taken from the screenshot when this element was imported.</summary>
-    public string? ImageAsset { get; }
+    [ObservableProperty]
+    public partial string? ImageAsset { get; set; }
 
     /// <summary>Short badge for the element grid: 待确认 for review items, otherwise the score when it is only fair.</summary>
     public string ReviewBadge
@@ -817,6 +839,9 @@ public sealed partial class ScreenElementViewModel : ViewModelBase
     [ObservableProperty]
     public partial string LabelEn { get; set; }
 
+    /// <summary>Preserved even though the current Traditional Chinese editor does not expose this source label.</summary>
+    public string? LabelZhCn { get; }
+
     [ObservableProperty]
     public partial Choice Kind { get; set; }
 
@@ -829,15 +854,23 @@ public sealed partial class ScreenElementViewModel : ViewModelBase
     /// <summary>The AI thinks this row is a group frame, page title or OCR garble rather than a button.</summary>
     public bool IsNotElement => Description.StartsWith(InlineText.NotElementDraft, StringComparison.Ordinal);
 
+    public bool CanConfirm => !IsNotElement && (IsPendingDraft || NeedsReview);
+
     partial void OnDescriptionChanged(string value)
     {
         OnPropertyChanged(nameof(IsPendingDraft));
         OnPropertyChanged(nameof(IsNotElement));
+        OnPropertyChanged(nameof(CanConfirm));
     }
 
-    /// <summary>The person has read the description: the 【待確認】 marks go.</summary>
+    /// <summary>The person has checked this row against the picture, including its label and explanation.</summary>
     [RelayCommand]
-    private void Confirm() => Description = InlineText.RemovePendingMarkers(Description);
+    private void Confirm()
+    {
+        if (IsNotElement) return;
+        Description = InlineText.RemovePendingMarkers(Description);
+        NeedsReview = false;
+    }
 
     [RelayCommand]
     private void Remove() => _owner.Remove(this);
@@ -854,6 +887,7 @@ public sealed partial class ScreenElementViewModel : ViewModelBase
         Group = string.IsNullOrWhiteSpace(Group) ? null : Group.Trim(),
         Label = Label.Trim(),
         LabelEn = string.IsNullOrWhiteSpace(LabelEn) ? null : LabelEn.Trim(),
+        LabelZhCn = LabelZhCn,
         Kind = (ElementKind)Kind.Value,
         Description = Description.Trim(),
         Box = Box,

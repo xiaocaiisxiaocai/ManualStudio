@@ -54,10 +54,10 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
     public BackupInfo Inspect(string zipPath)
     {
         using var zip = ZipFile.OpenRead(zipPath);
+        ArchiveInput.Validate(zip, ArchiveInput.BackupLimit, ArchiveInput.BackupEntryLimit);
         if (zip.GetEntry("backup.json") is not { } entry || zip.GetEntry(DatabaseEntry) is null)
             throw new InvalidDataException("这不是 ManualStudio 的备份文件（缺少 backup.json 或数据库）。");
-        using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
-        var info = ManualJson.Deserialize<BackupInfo>(reader.ReadToEnd());
+        var info = ManualJson.Deserialize<BackupInfo>(ArchiveInput.ReadText(entry, ArchiveInput.BackupJsonLimit));
         if (info.Format > Format)
             throw new InvalidDataException($"这个备份由较新版本的 ManualStudio（{info.AppVersion}）生成，请先升级软件再恢复。");
         return info;
@@ -87,9 +87,10 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
             Directory.CreateDirectory(staging);
             using (var zip = ZipFile.OpenRead(zipPath))
             {
+                ArchiveInput.Validate(zip, ArchiveInput.BackupLimit, ArchiveInput.BackupEntryLimit);
                 if (zip.Entries.Count(e => e.FullName == DatabaseEntry) != 1 || zip.Entries.Count(e => e.FullName == "backup.json") != 1)
                     throw new InvalidDataException("备份文件中数据库或清单重复，已拒绝恢复。");
-                zip.GetEntry(DatabaseEntry)!.ExtractToFile(stagedDatabase);
+                ArchiveInput.Extract(zip.GetEntry(DatabaseEntry)!, stagedDatabase, ArchiveInput.DatabaseLimit);
                 var pictures = zip.Entries.Where(e => e.FullName.StartsWith("assets/", StringComparison.Ordinal) && e.Name.Length > 0).ToList();
                 if (pictures.Count != info.Pictures || (!info.HasPictures && pictures.Count > 0))
                     throw new InvalidDataException("备份清单中的图片数量与实际内容不一致，当前数据未更改。");
@@ -99,16 +100,15 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
                 if (pictures.Count > 0)
                     Directory.CreateDirectory(stagedAssets);
                 foreach (var picture in pictures)
-                    picture.ExtractToFile(Path.Combine(stagedAssets, picture.Name));
+                    ArchiveInput.Extract(picture, Path.Combine(stagedAssets, picture.Name), ArchiveInput.AssetLimit);
             }
 
             ValidateDatabase(stagedDatabase, info);
 
             foreach (var file in Directory.Exists(stagedAssets) ? Directory.GetFiles(stagedAssets) : [])
             {
-                var data = File.ReadAllBytes(file);
                 var target = Path.Combine(paths.AssetsDir, Path.GetFileName(file));
-                if (File.Exists(target) && assetsEqual(target, data))
+                if (File.Exists(target) && FilesEqual(target, file))
                     continue;
                 var previous = File.Exists(target) ? Path.Combine(safetyAssets, Path.GetFileName(file)) : null;
                 assetSwaps.Add(new RestoreAsset(file, target, previous));
@@ -209,15 +209,10 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
             }
         }
 
-        static bool assetsEqual(string path, byte[] data)
-        {
-            if (new FileInfo(path).Length != data.Length)
-                return false;
-            using var stream = File.OpenRead(path);
-            return System.Security.Cryptography.SHA256.HashData(stream)
-                .SequenceEqual(System.Security.Cryptography.SHA256.HashData(data));
-        }
     }
+
+    private static bool FilesEqual(string first, string second) =>
+        new FileInfo(first).Length == new FileInfo(second).Length && Sha256File(first) == Sha256File(second);
 
     private void ValidateDatabase(string database, BackupInfo info)
     {
@@ -254,15 +249,13 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
     private BackupInfo Write(string zipPath, bool includePictures)
     {
         var temp = Path.Combine(Path.GetTempPath(), $"ms-backup-{Guid.NewGuid():N}.db");
+        var building = zipPath + ".building-" + Guid.NewGuid().ToString("N");
         try
         {
             Copy(paths.DatabasePath, temp);
             var pictures = includePictures && Directory.Exists(paths.AssetsDir) ? Directory.GetFiles(paths.AssetsDir) : [];
             var info = Describe(temp, pictures.Length, includePictures);
             // Build the zip beside the target and swap it in, so a failure mid-way cannot destroy the previous backup.
-            var building = zipPath + ".building";
-            if (File.Exists(building))
-                File.Delete(building);
             using (var zip = ZipFile.Open(building, ZipArchiveMode.Create))
             {
                 using (var writer = new StreamWriter(zip.CreateEntry("backup.json").Open(), new UTF8Encoding(false)))
@@ -271,7 +264,7 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
                 var databaseEntry = zip.CreateEntryFromFile(temp, DatabaseEntry, CompressionLevel.Optimal);
                 _ = databaseEntry;
                 manifest.Files.Add(new BackupManifestFile(DatabaseEntry, new FileInfo(temp).Length,
-                    Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(temp))), "database"));
+                    Sha256File(temp), "database"));
                 foreach (var picture in pictures)
                 {
                     var entryName = "assets/" + Path.GetFileName(picture);
@@ -282,6 +275,9 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
                 using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open(), new UTF8Encoding(false)))
                     writer.Write(ManualJson.Serialize(manifest, indented: true));
             }
+            // Do not replace a good backup with one this version would refuse to restore.
+            using (var completed = ZipFile.OpenRead(building))
+                ArchiveInput.Validate(completed, ArchiveInput.BackupLimit, ArchiveInput.BackupEntryLimit);
             File.Move(building, zipPath, overwrite: true);
             Log.LogInformation("备份 {File}：机型 {Machines}，手册 {Manuals}，模块 {Modules}，图片 {Pictures}", Path.GetFileName(zipPath),
                 info.Machines, info.Manuals, info.Modules, info.Pictures);
@@ -290,6 +286,7 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
         finally
         {
             File.Delete(temp);
+            if (File.Exists(building)) File.Delete(building);
         }
     }
 

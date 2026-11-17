@@ -13,6 +13,12 @@ public static class AppLog
 
     public static void Configure(ILoggerFactory factory) => _factory = factory;
 
+    /// <summary>Associates sensitive request values with a thrown exception without changing its public type.</summary>
+    public static void ProtectException(Exception exception, params string?[] secrets) => LogRedaction.Protect(exception, secrets);
+
+    /// <summary>Safe for log messages and user-visible failures, including secrets attached to inner exceptions.</summary>
+    public static string SafeText(string text, Exception? exception = null) => LogRedaction.Text(text, exception);
+
     /// <summary>A logger for one area (OCR, AI, Capture…). Safe to keep in a static field: it follows <see cref="Configure"/>.</summary>
     public static ILogger For(string area) => new AreaLogger(area);
 
@@ -41,10 +47,18 @@ public static class AppLog
             }
         }
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => Inner.BeginScope(state);
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => Inner.BeginScope(SafeText(state.ToString() ?? ""));
         public bool IsEnabled(LogLevel logLevel) => Inner.IsEnabled(logLevel);
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Inner.Log(logLevel, eventId, state, exception, formatter);
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (!Inner.IsEnabled(logLevel)) return;
+            var rendered = SafeText(formatter(state, exception), exception);
+            if (exception is not null)
+                rendered += Environment.NewLine + SafeText(exception.ToString(), exception);
+            // Never pass raw state or the original exception to a sink: a structured provider could otherwise
+            // serialize their unredacted properties even when its displayed message has already been cleaned.
+            Inner.Log(logLevel, eventId, rendered, null, static (message, _) => message);
+        }
     }
 }

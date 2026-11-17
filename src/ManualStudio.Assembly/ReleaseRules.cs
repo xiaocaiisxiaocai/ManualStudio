@@ -16,6 +16,7 @@ public static class ReleaseRules
         "asset.missing",
         "screen.no-image",
         "screen.element-undescribed",
+        "screen.element-unreviewed",
         "module.empty",
         "manual.no-number",
     ];

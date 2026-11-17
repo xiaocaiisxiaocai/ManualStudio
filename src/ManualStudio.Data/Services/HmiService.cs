@@ -133,6 +133,7 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
         {
             var copy = e.Clone();
             copy.Box = null;
+            copy.ImageAsset = null;
             return copy;
         }).ToList();
         var merge = ScreenOcrMerger.Merge(elements, capture.Texts, labels.Matcher(), Lineage(manual.MachineId), settings.OcrIgnore());
@@ -215,6 +216,7 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
             {
                 var copy = e.Clone();
                 copy.Box = null;
+                copy.ImageAsset = null;
                 return copy;
             }).ToList();
             // 「名稱：說明」 lines the old manual kept as plain text next to the picture count as the screen's old buttons.

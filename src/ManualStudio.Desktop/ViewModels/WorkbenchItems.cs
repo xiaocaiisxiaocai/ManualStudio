@@ -76,7 +76,7 @@ public sealed class IssueViewModel(Issue issue)
     /// <summary>The short tag shown in the 待检查 list.</summary>
     public string Tag => Issue.Code switch
     {
-        "content.pending" => "待确认",
+        "content.pending" or "screen.element-unreviewed" => "待确认",
         "content.conflict" or "ai.review" => IsAi ? "AI 意见" : "不一致",
         "variable.missing" or "asset.missing" or "screen.no-image" or "manual.no-number" => "缺资料",
         "screen.element-undescribed" => "缺说明",
@@ -89,14 +89,14 @@ public sealed class IssueViewModel(Issue issue)
 
     public string TagColor => Issue.Code switch
     {
-        "content.pending" => "#B45309",
+        "content.pending" or "screen.element-unreviewed" => "#B45309",
         "content.conflict" or "ai.review" => "#B91C1C",
         _ => Issue.Severity == IssueSeverity.Error ? "#B91C1C" : "#2563EB",
     };
 
     public string TagBackground => Issue.Code switch
     {
-        "content.pending" => "#FEF3C7",
+        "content.pending" or "screen.element-unreviewed" => "#FEF3C7",
         "content.conflict" or "ai.review" => "#FEE2E2",
         _ => Issue.Severity == IssueSeverity.Error ? "#FEE2E2" : "#DBEAFE",
     };
@@ -115,7 +115,8 @@ public sealed class IssueViewModel(Issue issue)
 /// <summary>Editor for a chapter node: only its title and whether it is numbered.</summary>
 public sealed partial class ChapterEditorViewModel(ManualNode node, string? displayTitle = null) : ViewModelBase
 {
-    private readonly string _originalTitle = displayTitle ?? node.Title ?? "";
+    private string _originalTitle = displayTitle ?? node.Title ?? "";
+    private bool _originalNumbered = node.Numbered;
     public ManualNode Node { get; } = node;
 
     [ObservableProperty]
@@ -124,7 +125,13 @@ public sealed partial class ChapterEditorViewModel(ManualNode node, string? disp
     [ObservableProperty]
     public partial bool Numbered { get; set; } = node.Numbered;
 
-    public bool IsDirty => Title != _originalTitle || Numbered != Node.Numbered;
+    public bool IsDirty => Title != _originalTitle || Numbered != _originalNumbered;
+
+    public void AcceptSaved()
+    {
+        _originalTitle = Title;
+        _originalNumbered = Numbered;
+    }
 
     /// <summary>
     /// A chapter has no body of its own: its text lives in the sections under it. This adds one and opens it for writing,

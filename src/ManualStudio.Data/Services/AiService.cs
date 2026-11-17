@@ -244,7 +244,7 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         CancellationToken cancellationToken = default)
     {
         var assistant = Assistant();
-        var elements = screen.Elements.Select(e => new ElementContext(e.Label, e.Group, e.Kind, e.Description)).ToList();
+        var elements = screen.Elements.Select(e => new ElementContext(e.Label, e.Group, e.Kind, e.Description, e.Id)).ToList();
         var labels = screen.Elements.Select(e => e.Label).ToHashSet();
         var others = (screen.OcrTexts ?? []).Select(t => t.Text).Where(t => !labels.Contains(t)).Distinct().ToList();
         if (machineId is not int id)
@@ -313,16 +313,9 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
             {
                 if (content.Blocks.FirstOrDefault(b => b.Id == screen.BlockId) is not ScreenBlock block)
                     continue;
-                foreach (var draft in labelDrafts)
-                {
-                    if (block.Elements.FirstOrDefault(e => e.Label.Trim() == draft.Label && Missing(e)) is not { } element)
-                        continue;
-                    element.Description = draft.Description;
-                    if (draft.Kind is { } kind && element.Kind == ElementKind.Button)
-                        element.Kind = kind;
-                    filled++;
-                    changed = true;
-                }
+                var applied = AiLabelApplier.Apply(block.Elements, labelDrafts);
+                filled += applied;
+                changed |= applied > 0;
             }
             if (changed)
                 manuals.SaveNodeContent(manual, group.Key, content.Title, content.Blocks, content.Condition, author);

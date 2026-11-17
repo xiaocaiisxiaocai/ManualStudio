@@ -31,6 +31,7 @@ public sealed class AppServices
         Ai = new AiService(factory, Settings, Manuals, chatClients, paths.AiLogsDir);
         Labels = new LabelService(factory);
         Profile = new ProfileValueService(Manuals, Library, Machines);
+        Fields = new ManualFieldService(factory);
         Hmi = new HmiService(factory, Settings, Manuals, Labels, Assets);
         SeedDirectory = SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory);
         Backups = new BackupService(paths, factory, Desktop.AppInfo.Version);
@@ -39,7 +40,7 @@ public sealed class AppServices
         {
             Backups.AutoBackup(DateTime.Now);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             AppLog.For("Backup").LogWarning(ex, "自动备份失败");
         }
@@ -71,6 +72,7 @@ public sealed class AppServices
     public ManualChapterImportService ChapterImports { get; }
     public LabelService Labels { get; }
     public ProfileValueService Profile { get; }
+    public ManualFieldService Fields { get; }
     public ImportService Import { get; }
     public AiService Ai { get; }
     public HmiService Hmi { get; }

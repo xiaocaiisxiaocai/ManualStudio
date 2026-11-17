@@ -26,7 +26,8 @@ public sealed partial class MainViewModel : ViewModelBase
         Library = new LibraryViewModel(services, OpenMachineSettings);
         Labels = new LabelsViewModel(services);
         Hmi = new HmiCaptureViewModel(services);
-        Settings = new SettingsViewModel(services, Library, OpenOcrTool);
+        Settings = new SettingsViewModel(services, Library, OpenOcrTool,
+            () => HasRunningOperations, PrepareForRestoredDataExit);
         OcrAccuracy = new OcrAccuracyViewModel(services, ShowMaintenanceSettings);
         Maintenance = new MaintenanceViewModel(services, Machines, Library, Labels, Settings, OcrAccuracy);
         Maintenance.SelectionChanged += () => { TrackMaintenancePage(); RefreshNav(); };
@@ -161,13 +162,24 @@ public sealed partial class MainViewModel : ViewModelBase
     private static bool EditorIsBusy(ViewModelBase? editor) => editor is ModuleEditorViewModel module
         && (module.IsDrafting || module.Blocks.OfType<ScreenBlockViewModel>().Any(screen => screen.IsRecognizing));
 
-    internal bool CanCloseImmediately => CloseCandidates().All(page => !HasRunningOperation(page)
+    internal bool IsRestoredDataExitPrepared { get; private set; }
+    internal event Action? RestoredDataExitPrepared;
+
+    // Every editor still represents the previous database. Successful restore must exit without saving any of them.
+    internal void PrepareForRestoredDataExit()
+    {
+        IsRestoredDataExitPrepared = true;
+        RestoredDataExitPrepared?.Invoke();
+    }
+
+    internal bool CanCloseImmediately => IsRestoredDataExitPrepared || CloseCandidates().All(page => !HasRunningOperation(page)
         && page is not IUnsavedWork { HasUnsavedChanges: true });
 
     internal bool HasRunningOperations => CloseCandidates().Any(HasRunningOperation);
 
     internal async Task<bool> TryCloseAsync()
     {
+        if (IsRestoredDataExitPrepared) return true;
         try
         {
             if (!await CheckOperationsFinishedAsync()) return false;

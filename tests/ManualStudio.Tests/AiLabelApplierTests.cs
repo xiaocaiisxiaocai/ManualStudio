@@ -6,21 +6,21 @@ using Xunit;
 
 namespace ManualStudio.Tests;
 
-/// <summary>Model output may only fill gaps: a person's text is never replaced, and AI-written text is flagged.</summary>
+/// <summary>Model output may only fill gaps: AI text is marked pending without changing independent OCR review flags.</summary>
 public sealed class AiLabelApplierTests
 {
     private static ScreenElement Element(string label, string description = "", ElementKind kind = ElementKind.Button) =>
         new() { Label = label, Description = description, Kind = kind };
 
     [Fact]
-    public void Empty_description_is_filled_and_flagged_for_review()
+    public void Empty_description_is_filled_with_a_pending_marker_without_an_ocr_review_flag()
     {
         var elements = new List<ScreenElement> { Element("JOG+") };
         var applied = AiLabelApplier.Apply(elements, [new LabelDraft("JOG+", ElementKind.Button, "使伺服前進")]);
 
         Assert.Equal(1, applied);
-        Assert.Equal("使伺服前進", elements[0].Description);
-        Assert.True(elements[0].NeedsReview);
+        Assert.Equal("使伺服前進【待確認】", elements[0].Description);
+        Assert.False(elements[0].NeedsReview);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class AiLabelApplierTests
         var applied = AiLabelApplier.Apply(elements, [new LabelDraft("jog+", ElementKind.Button, "前進")]);
 
         Assert.Equal(1, applied);
-        Assert.Equal("前進", elements[0].Description);
+        Assert.Equal("前進【待確認】", elements[0].Description);
     }
 
     [Fact]

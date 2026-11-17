@@ -82,9 +82,7 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
 
         var manifest = new PackManifest(Format, appVersion, DateTime.Now, author, modules.Count, library.Templates.Count,
             labels.Labels.Count, labels.Patterns.Count, pictures.Count);
-        var building = zipPath + ".building";
-        if (File.Exists(building))
-            File.Delete(building);
+        var building = zipPath + ".building-" + Guid.NewGuid().ToString("N");
         try
         {
             using (var zip = ZipFile.Open(building, ZipArchiveMode.Create))
@@ -96,6 +94,8 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                 foreach (var picture in pictures)
                     zip.CreateEntryFromFile(assets.GetPath(picture), "assets/" + picture);
             }
+            using (var completed = ZipFile.OpenRead(building))
+                ArchiveInput.Validate(completed, ArchiveInput.PackLimit, ArchiveInput.PackEntryLimit);
             File.Move(building, zipPath, overwrite: true);
         }
         finally
@@ -122,8 +122,9 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
     private PackReport Merge(string zipPath, bool apply, string? author)
     {
         using var zip = ZipFile.OpenRead(zipPath);
+        ArchiveInput.Validate(zip, ArchiveInput.PackLimit, ArchiveInput.PackEntryLimit);
         T? Read<T>(string name) where T : class =>
-            zip.GetEntry(name) is { } entry ? ManualJson.Deserialize<T>(new StreamReader(entry.Open(), Encoding.UTF8).ReadToEnd()) : null;
+            zip.GetEntry(name) is { } entry ? ManualJson.Deserialize<T>(ArchiveInput.ReadText(entry, ArchiveInput.PackJsonLimit)) : null;
         var manifest = Read<PackManifest>("pack.json") ?? throw new InvalidDataException("这不是 ManualStudio 模块库包（缺少 pack.json）。");
         if (manifest.Format > Format)
             throw new InvalidDataException($"这个模块库包由较新版本的 ManualStudio（{manifest.AppVersion}）导出，请先升级软件。");
@@ -136,10 +137,7 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
         ValidatePack(manifest, library, modules, labels, pictureEntries);
         var picturePlans = pictureEntries.Select(entry =>
         {
-            using var stream = entry.Open();
-            using var memory = new MemoryStream();
-            stream.CopyTo(memory);
-            var data = memory.ToArray();
+            var data = ArchiveInput.ReadBytes(entry, ArchiveInput.AssetLimit);
             var name = entry.Name;
             if (assets.Exists(name) && !assets.HasContent(name, data))
             {
@@ -169,8 +167,10 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                             throw new IOException($"写入图片时发现同名文件已被其他操作改动：{picture.TargetName}");
                         continue;
                     }
-                    File.WriteAllBytes(target, picture.Data);
-                    createdAssets.Add(target);
+                    if (AssetStore.WriteAtomically(target, stream => stream.Write(picture.Data), overwrite: false))
+                        createdAssets.Add(target);
+                    else if (!assets.HasContent(picture.TargetName, picture.Data))
+                        throw new IOException($"写入图片时发现同名文件已被其他操作改动：{picture.TargetName}");
                 }
             }
 
@@ -231,7 +231,8 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                 moduleUpdated++;
                 if (apply)
                 {
-                    DataHelpers.ApplyContent(db, existing, seed.Title, seed.Blocks, seed.Condition, author, note);
+                    if (DataHelpers.ApplyContent(db, existing, seed.Title, seed.Blocks, seed.Condition, author, note))
+                        Services.ManualWriteGuard.InvalidateReferences(db, existing.Id);
                     existing.Type = seed.Type;
                     existing.SortOrder = seed.SortOrder;
                     existing.Notes = seed.Notes;
@@ -467,8 +468,14 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
         {
             if (block is ImageBlock image && names.TryGetValue(image.Asset, out var imageName))
                 image.Asset = imageName;
-            else if (block is ScreenBlock { Asset: { } asset } screen && names.TryGetValue(asset, out var screenName))
-                screen.Asset = screenName;
+            else if (block is ScreenBlock screen)
+            {
+                if (screen.Asset is { } asset && names.TryGetValue(asset, out var screenName))
+                    screen.Asset = screenName;
+                foreach (var element in screen.Elements)
+                    if (element.ImageAsset is { } art && names.TryGetValue(art, out var artName))
+                        element.ImageAsset = artName;
+            }
         }
     }
 
@@ -516,7 +523,8 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
     private static IEnumerable<string> Pictures(Block block) => block switch
     {
         ImageBlock image when image.Asset.Length > 0 => [image.Asset],
-        ScreenBlock { Asset: { Length: > 0 } asset } => [asset],
+        ScreenBlock screen => (screen.Asset is { Length: > 0 } asset ? new[] { asset } : [])
+            .Concat(screen.Elements.Select(e => e.ImageAsset).OfType<string>().Where(a => a.Length > 0)),
         _ => [],
     };
 

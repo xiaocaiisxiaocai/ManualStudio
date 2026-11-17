@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IO.Compression;
-using System.Text;
 using ManualStudio.Core.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -34,12 +33,10 @@ public sealed partial class BackupService
             BackupManifest manifest;
             using (var zip = ZipFile.OpenRead(zipPath))
             {
-                if (zip.Entries.Count > 20000)
-                    throw new InvalidDataException("备份文件条目过多，已拒绝恢复。");
+                ArchiveInput.Validate(zip, ArchiveInput.BackupLimit, ArchiveInput.BackupEntryLimit);
                 var manifestEntry = zip.GetEntry("manifest.json")
                     ?? throw new InvalidDataException("备份缺少 manifest.json，当前数据未更改。");
-                using (var reader = new StreamReader(manifestEntry.Open(), Encoding.UTF8))
-                    manifest = ManualJson.Deserialize<BackupManifest>(reader.ReadToEnd());
+                manifest = ManualJson.Deserialize<BackupManifest>(ArchiveInput.ReadText(manifestEntry, ArchiveInput.BackupJsonLimit));
                 if (manifest.SchemaVersion != 1)
                     throw new InvalidDataException($"不支持的备份清单版本 {manifest.SchemaVersion}，当前数据未更改。");
                 if (zip.Entries.GroupBy(e => e.FullName, StringComparer.Ordinal).Any(g => g.Count() > 1))
@@ -72,18 +69,8 @@ public sealed partial class BackupService
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     if (File.Exists(target)) throw new InvalidDataException($"备份文件路径重复：{item.Path}");
                     using var output = File.Create(target);
-                    using var sha = System.Security.Cryptography.SHA256.Create();
-                    using var input = entry.Open();
-                    var buffer = new byte[81920];
-                    while (true)
-                    {
-                        var read = input.Read(buffer, 0, buffer.Length);
-                        if (read == 0) break;
-                        output.Write(buffer, 0, read);
-                        sha.TransformBlock(buffer, 0, read, null, 0);
-                    }
-                    sha.TransformFinalBlock([], 0, 0);
-                    if (!string.Equals(Convert.ToHexStringLower(sha.Hash!), item.Sha256, StringComparison.OrdinalIgnoreCase))
+                    var hash = ArchiveInput.Copy(entry, output, ArchiveInput.BackupEntryLimit(item.Path));
+                    if (!string.Equals(hash, item.Sha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException($"备份文件哈希不一致：{item.Path}");
                 }
             }
@@ -91,9 +78,8 @@ public sealed partial class BackupService
 
             foreach (var file in Directory.Exists(stagedAssets) ? Directory.GetFiles(stagedAssets) : [])
             {
-                var data = File.ReadAllBytes(file);
                 var target = Path.Combine(paths.AssetsDir, Path.GetFileName(file));
-                if (File.Exists(target) && AssetsEqual(target, data)) continue;
+                if (File.Exists(target) && FilesEqual(target, file)) continue;
                 var previous = File.Exists(target) ? Path.Combine(safetyAssets, Path.GetFileName(file)) : null;
                 assetSwaps.Add(new RestoreAsset(file, target, previous));
             }
@@ -170,11 +156,4 @@ public sealed partial class BackupService
         return parts.All(p => p.Length > 0 && p != "." && p != "..");
     }
 
-    private static bool AssetsEqual(string path, byte[] data)
-    {
-        if (new FileInfo(path).Length != data.Length) return false;
-        using var stream = File.OpenRead(path);
-        return System.Security.Cryptography.SHA256.HashData(stream)
-            .SequenceEqual(System.Security.Cryptography.SHA256.HashData(data));
-    }
 }

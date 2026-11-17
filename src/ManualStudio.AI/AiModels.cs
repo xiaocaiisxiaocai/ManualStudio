@@ -29,12 +29,13 @@ public sealed record DraftResult(IReadOnlyList<Block> Blocks, IReadOnlyList<stri
 /// <param name="NodeId">Manual node of the section, filled in by the caller when the section title matches.</param>
 public sealed record AiFinding(string Section, string Quote, string Problem, string Suggestion, IssueSeverity Severity, int? NodeId = null);
 
-public sealed record LabelDraft(string Label, ElementKind? Kind, string Description);
+/// <param name="ElementId">The requested screen-element instance; a missing id is accepted only for an unambiguous legacy label.</param>
+public sealed record LabelDraft(string Label, ElementKind? Kind, string Description, Guid? ElementId = null);
 
 /// <summary>A section of the manual as plain text for semantic review.</summary>
 public sealed record SectionText(string Title, string Text);
 
-public sealed record ElementContext(string Label, string? Group, ElementKind Kind, string Description);
+public sealed record ElementContext(string Label, string? Group, ElementKind Kind, string Description, Guid? ElementId = null);
 
 /// <summary>A library module offered to the model for assembly suggestions.</summary>
 public sealed record ModuleSummary(string Key, string Title, string Type, string? Condition, bool InManual);

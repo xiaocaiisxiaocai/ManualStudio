@@ -8,6 +8,7 @@ namespace ManualStudio.Desktop.Views;
 public partial class MainWindow : Window
 {
     private bool _closeApproved;
+    private MainViewModel? _observedModel;
     internal Task CloseAttempt { get; private set; } = Task.CompletedTask;
 
     public MainWindow()
@@ -17,6 +18,22 @@ public partial class MainWindow : Window
         // leaves the sidebar on "手册" while a workbench or reference-import detail page is shown; a click should return.
         Nav.AddHandler(PointerReleasedEvent, OnNavPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
         Closing += OnWindowClosing;
+        DataContextChanged += OnMainViewModelChanged;
+    }
+
+    private void OnMainViewModelChanged(object? sender, EventArgs e)
+    {
+        if (_observedModel is not null) _observedModel.RestoredDataExitPrepared -= DisableRestoredEditors;
+        _observedModel = DataContext as MainViewModel;
+        if (_observedModel is null) return;
+        _observedModel.RestoredDataExitPrepared += DisableRestoredEditors;
+        if (_observedModel.IsRestoredDataExitPrepared) DisableRestoredEditors();
+    }
+
+    private void DisableRestoredEditors()
+    {
+        // The old database's forms must remain inert while the completion/restart dialog is open.
+        if (Content is Control content) content.IsEnabled = false;
     }
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)

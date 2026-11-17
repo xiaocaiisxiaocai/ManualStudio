@@ -726,7 +726,7 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
             var pack = services.LibraryPack.Export(path, services.Author);
             Status = $"已导出模块库包：模块 {pack.Modules}，骨架 {pack.Templates}，释义 {pack.Labels}，句式 {pack.Patterns}，图片 {pack.Assets}。";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             UiLog.Failure(ex);
             await services.Dialogs.ShowMessageAsync("导出失败", ex.Message);

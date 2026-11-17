@@ -9,6 +9,30 @@ public enum ManualPartsKind { Mechanical, Electrical }
 
 public sealed class ManualChapterImportService(DataContextFactory factory)
 {
+    /// <summary>Read-only preflight, before parsing files or storing pictures.</summary>
+    public int ResolveTarget(int manualId, int chapterNumber)
+    {
+        if (chapterNumber is not (3 or 6)) throw new ArgumentOutOfRangeException(nameof(chapterNumber));
+        using var db = factory.Create();
+        var roots = db.ManualNodes.AsNoTracking().Where(n => n.ManualId == manualId && n.ParentId == null).ToList();
+        return ManualChapterLocator.Require(db, manualId, chapterNumber, roots).Id;
+    }
+
+    /// <summary>Repairs an ambiguous or deleted upload target after the user explicitly chooses a current root chapter.</summary>
+    public void BindChapter(Manual manual, int chapterNumber, int chapterNodeId)
+    {
+        using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
+        var chapter = db.ManualNodes.AsNoTracking().FirstOrDefault(n => n.Id == chapterNodeId
+            && n.ManualId == manual.Id && n.ParentId == null && n.Kind == NodeKind.Chapter)
+            ?? throw new InvalidOperationException("所选章节已不存在或不属于这本手册，请重新选择。");
+        ManualChapterLocator.Bind(db, manual.Id, chapterNumber, chapter);
+        db.SaveChanges();
+        transaction.Commit();
+        manual.UpdatedAt = next;
+    }
+
     public void ImportWorkbook(int manualId, IReadOnlyList<ManualStudio.Import.BomTable> tables, string? author = null)
     {
         if (tables.Count == 0) throw new InvalidOperationException("Excel没有可导入的清单表。");
@@ -55,12 +79,10 @@ public sealed class ManualChapterImportService(DataContextFactory factory)
     {
         var manual = db.Manuals.Include(m => m.Nodes).Single(m => m.Id == manualId);
         var roots = manual.Nodes.Where(n => n.ParentId == null).OrderBy(n => n.SortOrder).ToList();
-        if (roots.Count < 6) throw new InvalidOperationException("此操作需要六章手册，请先建立六章手册。");
-        var aliases = chapterIndex == 2 ? new[] { "人机", "人機" } : new[] { "耗材", "清单", "清單" };
-        var configuredTitle = db.Settings.Find($"manual.chapter.{manualId}.{chapterIndex + 1}")?.Value;
-        var parent = configuredTitle is not null ? roots.SingleOrDefault(n => n.Title == configuredTitle)
-            : roots.SingleOrDefault(n => aliases.Any(a => n.Title?.Contains(a, StringComparison.Ordinal) == true));
-        if (parent is null) throw new InvalidOperationException("无法定位目标章节，请检查手册结构中的人机接口或耗材清单章节。");
+        var parent = ManualChapterLocator.Require(db, manualId, chapterIndex + 1, roots);
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
+        ManualChapterLocator.Bind(db, manualId, chapterIndex + 1, parent);
+        manual.UpdatedAt = next;
         var key = $"manual.{manualId}.import.{slot}";
         var previousIds = db.Modules.Where(m => m.Key == key || m.Title == title && m.Type == type
             || replaceParts && m.Type == ModuleType.Bom).Select(m => m.Id).ToList();

@@ -10,9 +10,13 @@ using ManualStudio.Desktop.Services;
 
 namespace ManualStudio.Desktop.ViewModels;
 
-public sealed partial class SettingsViewModel(AppServices services, LibraryViewModel? contentLibrary = null, Action? openOcrTool = null) : ViewModelBase, IActivatable, IUnsavedWork
+public sealed partial class SettingsViewModel(AppServices services, LibraryViewModel? contentLibrary = null,
+    Action? openOcrTool = null, Func<bool>? hasRunningOperations = null, Action? prepareForRestoredDataExit = null)
+    : ViewModelBase, IActivatable, IUnsavedWork
 {
     private readonly LibraryViewModel _contentLibrary = contentLibrary ?? new LibraryViewModel(services);
+    // Keep the destructive boundary replaceable by an isolated test; production always uses BackupService.Restore.
+    internal Action<string> RestoreData { get; set; } = path => services.Backups.Restore(path);
     public ObservableCollection<VariableRowViewModel> GlobalVariables { get; } = [];
     public string DataFolder => services.Paths.Root;
 
@@ -182,7 +186,7 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
             var info = services.Backups.Create(path);
             BackupStatus = $"已备份：机型 {info.Machines}，手册 {info.Manuals}，模块 {info.Modules}，图片 {info.Pictures} 张。请把备份文件另存到其他磁盘或网盘。";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             UiLog.Failure(ex);
             BackupStatus = "备份失败：" + ex.Message;
@@ -193,6 +197,7 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     [RelayCommand]
     private async Task Restore()
     {
+        if (!await CanRestoreAsync()) return;
         if (await services.Dialogs.PickFileAsync("从备份恢复", "备份文件", ["*.zip"]) is not { } path)
             return;
         BackupInfo info;
@@ -212,19 +217,48 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
                 + "恢复会用备份替换当前的全部数据；当前数据库会先另存为 manualstudio.before-restore-日期.db 留底。恢复后软件会自动重新启动。",
                 "恢复"))
             return;
+        // File selection and confirmation yield to the dispatcher: a task may have started since the first check.
+        if (!await CanRestoreAsync()) return;
         try
         {
-            services.Backups.Restore(path);
+            RestoreData(path);
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or AggregateException)
         {
             UiLog.Failure(ex);
-            await services.Dialogs.ShowMessageAsync("恢复失败", ex.Message + "\n当前数据没有改动。");
+            await services.Dialogs.ShowMessageAsync("恢复失败", ex.Message);
             return;
         }
-        await services.Dialogs.ShowMessageAsync("恢复完成", "已从备份恢复。ManualStudio 现在重新启动。");
-        System.Diagnostics.Process.Start(Environment.ProcessPath!);
-        (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        // Do this before showing any asynchronous dialog: closing now must not save old form values into the new DB.
+        prepareForRestoredDataExit?.Invoke();
+        try
+        {
+            await services.Dialogs.ShowMessageAsync("恢复完成", "已从备份恢复。ManualStudio 现在重新启动。");
+            System.Diagnostics.Process.Start(Environment.ProcessPath!);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Failure(ex);
+            try
+            {
+                await services.Dialogs.ShowMessageAsync("请重新打开软件",
+                    "数据已恢复，但未能自动重新启动。关闭后请重新打开 ManualStudio。\n" + ex.Message);
+            }
+            catch (Exception dialogError) { UiLog.Failure(dialogError); }
+        }
+        finally
+        {
+            // Never return to forms bound to the database which has just been replaced, even if relaunch failed.
+            (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        }
+    }
+
+    private async Task<bool> CanRestoreAsync()
+    {
+        if (hasRunningOperations?.Invoke() != true) return true;
+        await services.Dialogs.ShowMessageAsync("暂时无法恢复",
+            "AI、图片识别或资料导入任务尚未完成，请等待完成后再恢复备份。");
+        return false;
     }
 
     [RelayCommand]

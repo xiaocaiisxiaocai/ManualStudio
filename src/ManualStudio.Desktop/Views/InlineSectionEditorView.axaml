@@ -187,11 +187,11 @@
                                                         <DataGridTextColumn Header="画面文字" Binding="{Binding Label}" Width="110" />
                                                         <DataGridTextColumn Header="说明" Binding="{Binding Description}" Width="*" />
                                                         <DataGridCheckBoxColumn Header="待确认" Binding="{Binding NeedsReview}" Width="72" />
-                                                        <DataGridTemplateColumn Width="64">
+                                                        <DataGridTemplateColumn Width="82">
                                                             <DataGridTemplateColumn.CellTemplate>
                                                                 <DataTemplate x:DataType="vm:ScreenElementViewModel">
                                                                     <Panel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                                                        <Button Content="✓ 确认" Command="{Binding ConfirmCommand}" IsVisible="{Binding IsPendingDraft}" Classes="small"/>
+                                                                        <Button Content="✓ 已核对" Command="{Binding ConfirmCommand}" IsVisible="{Binding CanConfirm}" Classes="small"/>
                                                                         <Button Content="删除" Command="{Binding RemoveCommand}" IsVisible="{Binding IsNotElement}" Classes="small danger"/>
                                                                     </Panel>
                                                                 </DataTemplate>

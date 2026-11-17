@@ -105,10 +105,14 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     /// </summary>
     public void SaveStructure(Manual manual)
     {
+        using var state = new ManualObjectState(manual);
         using var db = factory.Create();
         using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
         SaveStructureCore(db, manual);
         transaction.Commit();
+        manual.UpdatedAt = next;
+        state.Complete();
     }
 
     /// <summary>
@@ -117,24 +121,9 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     /// </summary>
     private static void SaveStructureCore(ManualStudioDbContext db, Manual manual)
     {
-        var chapterSettings = db.Settings.Where(s => s.Key.StartsWith($"manual.chapter.{manual.Id}.")).ToList();
-        if (chapterSettings.Count > 0)
-        {
-            var previousRoots = db.ManualNodes.AsNoTracking().Where(n => n.ManualId == manual.Id && n.ParentId == null).ToList();
-            foreach (var setting in chapterSettings)
-            {
-                var previous = previousRoots.SingleOrDefault(n => n.Title == setting.Value);
-                var current = previous is null ? null : manual.Nodes.FirstOrDefault(n => n.Id == previous.Id);
-                if (current is not null && current.Parent is null) setting.Value = current.Title ?? "";
-            }
-        }
+        var chapterTargets = ManualChapterLocator.CaptureTargets(db, manual);
         db.ManualNodes.Where(n => n.ManualId == manual.Id).ExecuteDelete();
-        manual.UpdatedAt = DateTime.Now;
-        db.Manuals.Where(m => m.Id == manual.Id).ExecuteUpdate(s => s
-            .SetProperty(m => m.Title, manual.Title)
-            .SetProperty(m => m.ManualNo, manual.ManualNo)
-            .SetProperty(m => m.Version, manual.Version)
-            .SetProperty(m => m.UpdatedAt, manual.UpdatedAt));
+        SaveMetadata(db, manual);
         foreach (var node in manual.Nodes)
         {
             node.Id = 0;
@@ -143,7 +132,16 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         }
         db.ManualNodes.AddRange(manual.Nodes);
         db.SaveChanges();
+        foreach (var (number, node) in chapterTargets)
+            ManualChapterLocator.Bind(db, manual.Id, number, node);
+        db.SaveChanges();
     }
+
+    private static void SaveMetadata(ManualStudioDbContext db, Manual manual) =>
+        db.Manuals.Where(m => m.Id == manual.Id).ExecuteUpdate(s => s
+            .SetProperty(m => m.Title, manual.Title)
+            .SetProperty(m => m.ManualNo, manual.ManualNo)
+            .SetProperty(m => m.Version, manual.Version));
 
     /// <summary>
     /// 全部转为繁体: converts the manual title, chapter titles and the text of every section the manual shows with OpenCC
@@ -153,8 +151,10 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     /// </summary>
     public int ConvertToTraditional(Manual manual, string? author)
     {
+        using var state = new ManualObjectState(manual);
         using var db = factory.Create();
         using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
         var moduleIds = manual.Nodes.Where(n => n.ModuleId is not null).Select(n => n.ModuleId!.Value).Distinct().ToList();
         var changed = 0;
         foreach (var module in db.Modules.Where(m => moduleIds.Contains(m.Id)).ToList())
@@ -164,7 +164,10 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
                 foreach (var block in blocks)
                     block.MapTexts(LegacyTitleUpgrade.Convert);
             if (DataHelpers.ApplyContent(db, module, LegacyTitleUpgrade.Convert(module.Title), blocks, module.Condition, author, "转为繁体"))
+            {
+                ManualWriteGuard.InvalidateReferences(db, module.Id, manual.Id);
                 changed++;
+            }
         }
         db.SaveChanges();
         manual.Title = LegacyTitleUpgrade.Convert(manual.Title);
@@ -172,6 +175,8 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
             chapter.Title = LegacyTitleUpgrade.Convert(chapter.Title!);
         SaveStructureCore(db, manual);
         transaction.Commit();
+        manual.UpdatedAt = next;
+        state.Complete();
         AppLog.For("Data").LogInformation("手册「{Title}」转为繁体：{Count} 节内容有改动", manual.Title, changed);
         return changed;
     }
@@ -240,10 +245,13 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     /// Saves content edited from the workbench. Content the machine does not own (builtin, series or a base machine's)
     /// is never changed in place: a machine-scope override is created and the node switches to it.
     /// </summary>
-    public Module SaveNodeContent(Manual manual, ManualNode node, string title, List<Block> blocks, Condition? condition, string? author)
+    public Module SaveNodeContent(Manual manual, ManualNode node, string title, List<Block> blocks, Condition? condition, string? author,
+        IReadOnlyDictionary<string, string>? filledValues = null)
     {
+        using var state = new ManualObjectState(manual);
         using var db = factory.Create();
         using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
         var module = db.Modules.Find(node.ModuleId) ?? throw new InvalidOperationException("模組已被刪除。");
         var lineage = DataHelpers.LoadLineage(db, manual.MachineId);
         Module result;
@@ -267,16 +275,42 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
             db.SaveChanges();
             result = module;
         }
+        var current = ManualFieldService.ApplyInContext(db, manual.Id, filledValues);
+        db.SaveChanges();
         transaction.Commit();
+        ManualFieldService.SyncAfterCommit(manual, current, next);
+        state.Complete();
+        return result;
+    }
+
+    /// <summary>Updates shared content and fields as one guarded manual operation, before any library change can commit.</summary>
+    public Module SaveSharedContent(Manual manual, Module edited, string? author,
+        IReadOnlyDictionary<string, string>? filledValues = null)
+    {
+        using var state = new ManualObjectState(manual);
+        using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
+        if (!db.ManualNodes.Any(n => n.ManualId == manual.Id && n.ModuleId == edited.Id))
+            throw new InvalidOperationException("这本手册已不再引用所编辑的共用内容，请重新打开手册。");
+        var result = LibraryService.SaveCore(db, edited, author, excludeManualId: manual.Id);
+        SaveMetadata(db, manual);
+        var current = ManualFieldService.ApplyInContext(db, manual.Id, filledValues);
+        db.SaveChanges();
+        transaction.Commit();
+        ManualFieldService.SyncAfterCommit(manual, current, next);
+        state.Complete();
         return result;
     }
 
     /// <summary>Gives the node its own detached machine copy of what it currently shows.</summary>
     public Module ConvertToLocal(Manual manual, ManualNode node, string? author)
     {
+        using var state = new ManualObjectState(manual);
         var content = LoadNodeContent(node) ?? throw new InvalidOperationException("模組已被刪除。");
         using var db = factory.Create();
         using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
         var lineage = DataHelpers.LoadLineage(db, manual.MachineId);
         // Even a machine-owned module may be shared by another node/manual. Detach this node only.
         var copy = ModuleEditing.CreateMachineCopy(content.Module, content.Version, lineage,
@@ -286,14 +320,18 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         ModuleEditing.Attach(node, result);
         SaveStructureCore(db, manual);
         transaction.Commit();
+        manual.UpdatedAt = next;
+        state.Complete();
         return result;
     }
 
     /// <summary>Switches an override node back to its library module and deletes the override when nothing else uses it.</summary>
     public bool RevertToLibrary(Manual manual, ManualNode node)
     {
+        using var state = new ManualObjectState(manual);
         using var db = factory.Create();
         using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
         var module = db.Modules.Find(node.ModuleId);
         if (module is null || !ModuleEditing.RevertToLibrary(node, module, new EfModuleStore(db)))
             return false;
@@ -304,21 +342,27 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
             db.Modules.Where(m => m.Id == overrideId).ExecuteDelete();
         db.SaveChanges();
         transaction.Commit();
+        manual.UpdatedAt = next;
+        state.Complete();
         return true;
     }
 
     public void UpdateToLatest(Manual manual, ManualNode node)
     {
+        using var state = new ManualObjectState(manual);
         ModuleEditing.UpdateToLatest(node);
         SaveStructure(manual);
+        state.Complete();
     }
 
     /// <summary>Creates a machine-scope module and inserts it into the manual.</summary>
     public ManualNode AddNewModule(Manual manual, ManualNode? parent, int? index, ModuleType type, string title, string? author,
         IReadOnlyList<Block>? blocks = null)
     {
+        using var state = new ManualObjectState(manual);
         using var db = factory.Create();
         using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
         var module = new EfModuleStore(db).Add(new Module
             {
                 Key = $"m{manual.MachineId}.{Guid.NewGuid():N}"[..20],
@@ -332,14 +376,18 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         node.Mode = NodeMode.Local;
         SaveStructureCore(db, manual);
         transaction.Commit();
+        manual.UpdatedAt = next;
+        state.Complete();
         return node;
     }
 
     public ManualNode AddLibraryModule(Manual manual, ManualNode? parent, int? index, int moduleId)
     {
+        using var state = new ManualObjectState(manual);
         var module = factory.Create().Using(db => db.Modules.AsNoTracking().First(m => m.Id == moduleId));
         var node = ManualTree.AddModule(manual, parent, module, index: index);
         SaveStructure(manual);
+        state.Complete();
         return node;
     }
 

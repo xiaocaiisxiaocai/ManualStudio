@@ -240,6 +240,10 @@ public sealed class ManualRenderer(IModuleSource source)
         var undescribed = screens.SelectMany(s => s.Elements).Count(e => string.IsNullOrWhiteSpace(e.Description));
         if (undescribed > 0)
             Add(IssueSeverity.Warning, "screen.element-undescribed", $"「{title}」有 {undescribed} 個畫面元件沒有說明。");
+        var unreviewed = screens.SelectMany(s => s.Elements).Where(element => element.NeedsReview).ToList();
+        if (unreviewed.Count > 0)
+            Add(IssueSeverity.Warning, "screen.element-unreviewed",
+                $"「{title}」有 {unreviewed.Count} 個畫面元件尚未核對：{string.Join("、", unreviewed.Take(5).Select(element => element.Label))}。請對照截圖逐個核對或刪除不適用的元件。");
 
         if (context.Options.AssetExists is { } exists)
         {

@@ -83,7 +83,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         Rebuild();
     }
 
-    public string MachineLabel { get; }
+    public string MachineLabel { get; private set; }
 
     /// <summary>What the manual is made from, shown as chips under the title.</summary>
     [ObservableProperty] public partial string ScreenCountText { get; set; } = "";
@@ -381,21 +381,25 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         var machine = _services.Machines.Get(_manual.MachineId);
         if (machine is null)
             return;
-        var filled = new List<string>();
+        var filled = new Dictionary<string, string>();
         foreach (var name in issue.Issue.Missing)
         {
-            if (await _services.Dialogs.AskAsync($"填写「{name}」（存入机型 {machine.Code} 的资料，用到它的地方一起更新）", name) is not { Text: { Length: > 0 } value })
+            var owner = VariableCatalog.All.FirstOrDefault(definition => definition.Key == name)?.Source switch
+            {
+                VariableSource.Global => "公司资料",
+                VariableSource.Builtin when name is VariableCatalog.ManualNo or VariableCatalog.ManualTitle or VariableCatalog.ManualVersion => "本册信息",
+                _ => $"机型 {machine.Code} 的资料",
+            };
+            if (await _services.Dialogs.AskAsync($"填写「{name}」（存入{owner}）", name) is not { Text: { Length: > 0 } value })
                 break;
-            machine.Variables[name] = value.Trim();
-            filled.Add(name);
+            filled[name] = value.Trim();
         }
         if (filled.Count == 0)
             return;
-        if (!await TryAsync(() => _services.Machines.Save(machine)))
+        if (!await TryAsync(() => SaveFilledData(filled)))
             return;
-        _lineage = _services.Machines.Lineage(_manual.MachineId);
         Rebuild(_editorNode);
-        Status = $"已填写 {string.Join("、", filled)}，手册中所有用到的地方已更新。";
+        Status = $"已填写 {string.Join("、", filled.Keys)}，使用这些资料的位置已更新。";
     }
 
     /// <summary>Problems of the manual as a whole (number, empty chapters…), shown above the document.</summary>
@@ -754,20 +758,41 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         if (metadataChanged)
         {
             if (string.IsNullOrWhiteSpace(ManualTitle)) throw new InvalidOperationException("手册名称不能为空。");
-            if (ManualTitle != _savedManualTitle) _manual.Title = ManualTitle.Trim();
-            _manual.ManualNo = ManualNo.Trim();
-            _manual.Version = ManualVersion.Trim();
-            _services.Manuals.SaveStructure(_manual);
+            var previous = (_manual.Title, _manual.ManualNo, _manual.Version);
+            try
+            {
+                if (ManualTitle != _savedManualTitle) _manual.Title = ManualTitle.Trim();
+                _manual.ManualNo = ManualNo.Trim();
+                _manual.Version = ManualVersion.Trim();
+                _services.Manuals.SaveStructure(_manual);
+            }
+            catch
+            {
+                (_manual.Title, _manual.ManualNo, _manual.Version) = previous;
+                throw;
+            }
             _savedManualTitle = ManualTitles.Resolve(_manual, _lineage, _services.Settings.GlobalVariables());
             ManualTitle = _savedManualTitle;
+            ManualNo = _manual.ManualNo;
+            ManualVersion = _manual.Version;
         }
         switch (Editor)
         {
             case ChapterEditorViewModel chapter when chapter.IsDirty:
                 _aiFindings = [];
-                chapter.Node.Title = chapter.Title == _displayChapterTitle ? _sourceChapterTitle : chapter.Title.Trim();
-                chapter.Node.Numbered = chapter.Numbered;
-                _services.Manuals.SaveStructure(_manual);
+                var priorChapter = (chapter.Node.Title, chapter.Node.Numbered);
+                try
+                {
+                    chapter.Node.Title = chapter.Title == _displayChapterTitle ? _sourceChapterTitle : chapter.Title.Trim();
+                    chapter.Node.Numbered = chapter.Numbered;
+                    _services.Manuals.SaveStructure(_manual);
+                    chapter.AcceptSaved();
+                }
+                catch
+                {
+                    (chapter.Node.Title, chapter.Node.Numbered) = priorChapter;
+                    throw;
+                }
                 return true;
             case ModuleEditorViewModel module when module.IsDirty && _editorNode is not null:
                 _aiFindings = [];
@@ -778,31 +803,41 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                     library.Title = module.BuildTitle();
                     library.Blocks = module.BuildBlocks();
                     library.Condition = module.BuildCondition();
-                    _services.Library.Save(library, _services.Author);
+                    _services.Manuals.SaveSharedContent(_manual, library, _services.Author, module.FilledValues);
                     Status = "共用内容已更新，所有使用它的手册都会显示新内容。";
                 }
                 else
                 {
-                    _services.Manuals.SaveNodeContent(_manual, _editorNode, module.BuildTitle(), module.BuildBlocks(), module.BuildCondition(), _services.Author);
+                    _services.Manuals.SaveNodeContent(_manual, _editorNode, module.BuildTitle(), module.BuildBlocks(), module.BuildCondition(), _services.Author,
+                        module.FilledValues);
                 }
+                RefreshFilledData(module.FilledValues);
                 module.IsDirty = false;
-                SaveFilledData(module.FilledValues);
                 return true;
             default:
                 return metadataChanged;
         }
     }
 
-    /// <summary>Data typed over a 【待填】 marker goes into the machine's data, so every place that uses it shows it.</summary>
+    /// <summary>Filled values go to their manual, machine or company owner; only then is the editor marked saved.</summary>
     private void SaveFilledData(IReadOnlyDictionary<string, string> filled)
     {
-        if (filled.Count == 0 || _services.Machines.Get(_manual.MachineId) is not { } machine)
-            return;
-        foreach (var (name, value) in filled)
-            machine.Variables[name] = value;
-        _services.Machines.Save(machine);
+        if (filled.Count == 0) return;
+        _services.Fields.Save(_manual, filled);
+        RefreshFilledData(filled);
+    }
+
+    private void RefreshFilledData(IReadOnlyDictionary<string, string> filled)
+    {
+        if (filled.Count == 0) return;
+        ManualNo = _manual.ManualNo;
+        ManualVersion = _manual.Version;
+        _savedManualTitle = ManualTitles.Resolve(_manual, _services.Machines.Lineage(_manual.MachineId), _services.Settings.GlobalVariables());
+        ManualTitle = _savedManualTitle;
         _lineage = _services.Machines.Lineage(_manual.MachineId);
-        Status = $"已把 {string.Join("、", filled.Select(f => $"「{f.Key}」填为「{f.Value}」"))}，存入机型资料，所有用到的地方都已更新。";
+        Status = $"已填写 {string.Join("、", filled.Keys)}，相关资料已更新。";
+        MachineLabel = $"{_lineage.Machine.Code}  {_lineage.Machine.Name}";
+        OnPropertyChanged(nameof(MachineLabel));
     }
 
     /// <summary>
@@ -1109,6 +1144,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         Module? module = null;
         if (!await TryAsync(() => module = _services.Import.ImportBom(machineId, table, targetKey, title!, _services.Author)))
             return;
+
+        _manual = _services.Manuals.Load(_manual.Id)!;
 
         ManualNode? node = _manual.Nodes.FirstOrDefault(n => n.ModuleId == module!.Id);
         if (node is null)

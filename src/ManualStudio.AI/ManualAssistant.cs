@@ -164,6 +164,8 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         IReadOnlyList<ElementContext> elements, IReadOnlyList<string> otherScreenTexts, CancellationToken cancellationToken = default,
         IReadOnlyList<SourceDocument>? documents = null)
     {
+        // Real callers supply ScreenElement.Id. Give legacy standalone contexts a request-local identity as well.
+        elements = elements.Select(e => e.ElementId is null ? e with { ElementId = Guid.NewGuid() } : e).ToList();
         var missing = elements.Where(e => string.IsNullOrWhiteSpace(e.Description) && e.Label.Trim().Length > 0).ToList();
         if (missing.Count == 0)
             return [];
@@ -174,7 +176,7 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
             context.Append($"- {e.Label}{(e.Group is null ? "" : $"（{e.Group}）")}：{e.Description}\n");
         context.Append("需要撰寫說明的元件：\n");
         foreach (var e in missing)
-            context.Append($"- {e.Label}{(e.Group is null ? "" : $"（{e.Group}）")}\n");
+            context.Append($"- {e.Label}{(e.Group is null ? "" : $"（{e.Group}）")} [elementId={e.ElementId}]\n");
         if (otherScreenTexts.Count > 0)
             context.Append("截圖上辨識到的其他文字：").Append(string.Join("、", otherScreenTexts.Take(60))).Append('\n');
         prompt.Append(Material("screen-context", context.ToString()));
@@ -184,24 +186,46 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
             為「需要撰寫說明的元件」各寫一句簡短說明（約 10～25 字），風格與已有說明一致（例如「按此鍵可使…」「此處顯示…」），依元件名稱、畫面上下文與參考文件（PLC 註解、HMI 部品位址表）做最合理的推斷。
             說明只寫元件的作用，不要寫缺少哪些資料、不要寫【待確認】：每一句都會由系統標記，交給人工核對。
             若標籤不是可說明的元件（分組框標題、頁面標題、「預留」、看起來是辨識錯誤的文字），description 留空，在 note 用一句話說明原因。
+            每個元件必須照抄其 elementId；同名元件也須依各自的分組分別回答，不得合併、交換或重複同一個 elementId。
 
             ## 輸出格式
-            {"labels":[{"label":"元件標籤原文","kind":"Button、Lamp、Display、Input、Navigation、Toggle 或 Other","description":"…","note":""}]}
+            {"labels":[{"elementId":"元件的 elementId 原文","label":"元件標籤原文","kind":"Button、Lamp、Display、Input、Navigation、Toggle 或 Other","description":"…","note":""}]}
             """);
 
         var json = await AskJsonAsync("画面说明起草", prompt.ToString(), cancellationToken);
-        var wanted = missing.Select(m => m.Label.Trim()).ToHashSet();
-        return json.Items("labels")
-            .Select(l =>
+        var replies = json.Items("labels");
+        var duplicateIds = replies.Select(l => Guid.TryParse(l.Text("elementId"), out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty).GroupBy(id => id).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        var drafts = new List<LabelDraft>();
+        foreach (var reply in replies)
+        {
+            ElementContext? target;
+            var label = reply.Text("label");
+            if (reply.Property("elementId") is not null)
             {
-                var description = l.Text("description");
-                // Not an element: say why, so the person can delete the row instead of explaining it.
-                if (description.Length == 0 && l.Text("note") is { Length: > 0 } note)
-                    description = InlineText.NotElementDraft + note.Trim().TrimEnd('。') + "。核對後可刪除此列。";
-                return new LabelDraft(l.Text("label"), Enum.TryParse<ElementKind>(l.Text("kind"), true, out var kind) ? kind : null, MarkPending(description));
-            })
-            .Where(d => wanted.Contains(d.Label) && d.Description.Length > InlineText.PendingMarker.Length)
-            .ToList();
+                if (!Guid.TryParse(reply.Text("elementId"), out var id) || id == Guid.Empty || duplicateIds.Contains(id))
+                    continue;
+                var matches = elements.Where(e => e.ElementId == id).ToList();
+                target = matches.Count == 1 ? matches[0] : null;
+                if (target?.Label.Trim() != label) continue;
+            }
+            else
+            {
+                // Older endpoints/tests may omit ids. A repeated label is ambiguous even if only one instance is empty.
+                var matches = elements.Where(e => e.Label.Trim() == label).ToList();
+                target = matches.Count == 1 ? matches[0] : null;
+            }
+            if (target is null || !missing.Contains(target)) continue;
+            var description = reply.Text("description");
+            if (description.Length == 0 && reply.Text("note") is { Length: > 0 } note)
+                description = InlineText.NotElementDraft + note.Trim().TrimEnd('。') + "。核對後可刪除此列。";
+            description = MarkPending(description);
+            if (description.Length <= InlineText.PendingMarker.Length) continue;
+            drafts.Add(new LabelDraft(target.Label.Trim(),
+                Enum.TryParse<ElementKind>(reply.Text("kind"), true, out var kind) && Enum.IsDefined(kind) ? kind : null,
+                description, target.ElementId));
+        }
+        return drafts.GroupBy(d => d.ElementId).Where(g => g.Count() == 1).Select(g => g.Single()).ToList();
     }
 
     /// <summary>
@@ -355,6 +379,7 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
+            AppLog.ProtectException(ex, options.ApiKey, options.Endpoint);
             var elapsed = Stopwatch.GetElapsedTime(started);
             Log.LogInformation("AI {Feature} 已由用户取消：模型 {Model}，第 {Attempt} 次，送出 {Characters} 字，{Ms} ms",
                 feature, options.Model, attempt, characters, (long)elapsed.TotalMilliseconds);
@@ -364,8 +389,9 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         }
         catch (Exception ex)
         {
+            AppLog.ProtectException(ex, options.ApiKey, options.Endpoint);
             var elapsed = Stopwatch.GetElapsedTime(started);
-            var safeError = SafeError(ex.Message, options.Endpoint);
+            var safeError = AppLog.SafeText(ex.Message, ex);
             Log.LogError("AI {Feature} 请求失败：模型 {Model}，接口 {Endpoint}，第 {Attempt} 次，送出 {Characters} 字，{Ms} ms，{ErrorType}: {Error}",
                 feature, options.Model, SafeEndpoint(options.Endpoint), attempt, characters, (long)elapsed.TotalMilliseconds,
                 ex.GetType().Name, safeError);
@@ -397,13 +423,6 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         var host = uri.Host.Contains(':') ? $"[{uri.Host}]" : uri.Host;
         var port = uri.IsDefaultPort ? "" : $":{uri.Port}";
         return $"{uri.Scheme}://{host}{port}";
-    }
-
-    private static string SafeError(string message, string endpoint)
-    {
-        if (string.IsNullOrEmpty(message) || string.IsNullOrEmpty(endpoint))
-            return message;
-        return message.Replace(endpoint, SafeEndpoint(endpoint), StringComparison.OrdinalIgnoreCase);
     }
 
     private string Materials(MachineContext machine, IReadOnlyList<SourceDocument> documents)

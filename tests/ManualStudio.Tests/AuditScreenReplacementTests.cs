@@ -68,6 +68,7 @@ public sealed class AuditScreenReplacementTests : IDisposable
     public void Empty_ocr_preserves_all_old_button_instances_and_explanations_for_review()
     {
         var horizontal = Button("JOG+", "使橫移伺服前進。", "橫移伺服");
+        horizontal.ImageAsset = _assets.ImportBytes(FakeHmi.Draw(2, 0), ".png");
         var vertical = Button("JOG+", "使升降伺服上升。", "升降伺服");
         var node = AddScreen([horizontal, vertical]);
         var upload = Upload();
@@ -82,6 +83,8 @@ public sealed class AuditScreenReplacementTests : IDisposable
         Assert.Equal(new[] { horizontal.Description, vertical.Description }, screen.Elements.Select(e => e.Description));
         Assert.Equal(new[] { horizontal.Group, vertical.Group }, screen.Elements.Select(e => e.Group));
         Assert.All(screen.Elements, e => { Assert.Null(e.Box); Assert.True(e.NeedsReview); });
+        Assert.All(screen.Elements, e => Assert.Null(e.ImageAsset));
+        Assert.True(_assets.Exists(horizontal.ImageAsset)); // historical content must retain the old file
         Assert.False(horizontal.NeedsReview);
         Assert.False(vertical.NeedsReview);
     }

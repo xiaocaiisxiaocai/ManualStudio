@@ -59,14 +59,14 @@ public static class SixChapterConflictChecks
 
     public static IReadOnlyList<AiFinding> Locate(RenderedManual manual, IReadOnlyList<AiFinding> proposed)
     {
-        var sections = manual.AllSections().ToList();
+        var sections = manual.AllSections().Where(s => s.ModuleType != ModuleType.Bom && s.Blocks.Count > 0).ToList();
         var accepted = new List<AiFinding>();
         foreach (var item in proposed)
         {
             var section = sections.FirstOrDefault(s => s.NodeId == item.NodeId)
                 ?? sections.FirstOrDefault(s => s.Heading == item.Section);
             if (section is null || string.IsNullOrWhiteSpace(item.Quote)) continue;
-            if (!section.Blocks.SelectMany(b => b.Texts()).Any(t => t.Contains(item.Quote, StringComparison.Ordinal))) continue;
+            if (!ManualText.ContainsQuote(section.Blocks, item.Quote)) continue;
             accepted.Add(item with { NodeId = section.NodeId, Section = section.Heading });
         }
         return accepted.DistinctBy(f => (f.NodeId, f.Quote, f.Problem)).ToList();

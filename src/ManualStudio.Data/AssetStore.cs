@@ -9,7 +9,7 @@ public sealed class AssetStore(AppPaths paths)
     private static readonly HashSet<string> AllowedExtensions =
         new([".png", ".jpg", ".jpeg", ".bmp", ".gif"], StringComparer.OrdinalIgnoreCase);
 
-    private const long MaxAssetBytes = 64L * 1024 * 1024;
+    private const long MaxAssetBytes = ArchiveInput.AssetLimit;
 
     public string GetPath(string asset) => Path.Combine(paths.AssetsDir, Path.GetFileName(asset));
 
@@ -17,22 +17,15 @@ public sealed class AssetStore(AppPaths paths)
 
     public string Import(string sourceFile)
     {
-        var info = new FileInfo(sourceFile);
-        Span<byte> header = stackalloc byte[8];
-        int read;
-        using (var probe = File.OpenRead(sourceFile))
-            read = probe.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
-        Validate(sourceFile, info.Length, header[..read]);
+        // One handle keeps the validated bytes, hash and stored content from referring to different file revisions.
         using var stream = File.OpenRead(sourceFile);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(stream))[..20];
-        var name = hash + Path.GetExtension(sourceFile).ToLowerInvariant();
-        var target = GetPath(name);
-        if (!File.Exists(target))
-        {
-            Directory.CreateDirectory(paths.AssetsDir);
-            File.Copy(sourceFile, target);
-        }
-        return name;
+        Span<byte> header = stackalloc byte[8];
+        var read = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+        Validate(sourceFile, stream.Length, header[..read]);
+        stream.Position = 0;
+        var data = new byte[checked((int)stream.Length)];
+        stream.ReadExactly(data);
+        return ImportBytes(data, Path.GetExtension(sourceFile));
     }
 
     /// <summary>Stores image bytes (e.g. pictures extracted from an imported document) and returns the asset name.</summary>
@@ -41,11 +34,9 @@ public sealed class AssetStore(AppPaths paths)
         Validate(extension, data.Length, data.AsSpan(0, Math.Min(8, data.Length)));
         var name = ContentName(data, extension);
         var target = GetPath(name);
-        if (!File.Exists(target))
-        {
-            Directory.CreateDirectory(paths.AssetsDir);
-            File.WriteAllBytes(target, data);
-        }
+        // A prior interrupted write may have left a truncated file under the right hash name.
+        if (!HasContent(name, data))
+            WriteAtomically(target, stream => stream.Write(data), overwrite: true);
         return name;
     }
 
@@ -69,9 +60,9 @@ public sealed class AssetStore(AppPaths paths)
         var target = GetPath(name);
         if (File.Exists(target))
             return HasContent(name, data) ? name : ImportBytes(data, Path.GetExtension(name));
-        Directory.CreateDirectory(paths.AssetsDir);
-        File.WriteAllBytes(target, data);
-        return name;
+        if (WriteAtomically(target, stream => stream.Write(data), overwrite: false))
+            return name;
+        return HasContent(name, data) ? name : ImportBytes(data, Path.GetExtension(name));
     }
 
     /// <summary>Copies a file under a fixed name (used for builtin seed images); keeps an existing file.</summary>
@@ -80,8 +71,37 @@ public sealed class AssetStore(AppPaths paths)
         var target = GetPath(name);
         if (File.Exists(target))
             return;
-        Directory.CreateDirectory(paths.AssetsDir);
-        File.Copy(sourceFile, target);
+        using var source = File.OpenRead(sourceFile);
+        WriteAtomically(target, stream => source.CopyTo(stream), overwrite: false);
+    }
+
+    /// <summary>Only a complete, flushed file can acquire an asset name. A failed write/promotion preserves the old file.</summary>
+    internal static bool WriteAtomically(string target, Action<Stream> write, bool overwrite)
+    {
+        var directory = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, $".asset-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                write(stream);
+                stream.Flush(flushToDisk: true);
+            }
+            try
+            {
+                File.Move(temporary, target, overwrite);
+                return true;
+            }
+            catch (IOException) when (!overwrite && File.Exists(target))
+            {
+                return false;
+            }
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
     }
 
     /// <summary>

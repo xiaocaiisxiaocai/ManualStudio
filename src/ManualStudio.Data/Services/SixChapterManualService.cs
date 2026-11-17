@@ -156,8 +156,8 @@ public sealed class SixChapterManualService(DataContextFactory factory)
 
         db.Manuals.Add(built.Manual);
         db.SaveChanges();
-        db.Settings.Add(new AppSetting { Key = $"manual.chapter.{built.Manual.Id}.3", Value = roots[2].Title ?? "" });
-        db.Settings.Add(new AppSetting { Key = $"manual.chapter.{built.Manual.Id}.6", Value = roots[5].Title ?? "" });
+        ManualChapterLocator.Bind(db, built.Manual.Id, 3, roots[2]);
+        ManualChapterLocator.Bind(db, built.Manual.Id, 6, roots[5]);
         db.SaveChanges();
         transaction.Commit();
         return new SixChapterCreateResult(built.Manual, warnings, bindings);

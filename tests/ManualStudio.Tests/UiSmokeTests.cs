@@ -47,6 +47,7 @@ public sealed class AutoDialogs(IDialogService inner) : IDialogService
     public string? NextWordPath { get; set; }
     /// <summary>Text the next form returns (used once); otherwise the initial text or "test".</summary>
     public string? NextText { get; set; }
+    public bool CancelNextForm { get; set; }
     public Func<string, string, Task<SaveDecision>>? AskSaveHandler { get; set; }
 
     public Task<string?> PickImageAsync() => inner.PickImageAsync();
@@ -86,6 +87,7 @@ public sealed class AutoDialogs(IDialogService inner) : IDialogService
 
     public Task<FormResult?> AskAsync(string title, string? textLabel, string initialText = "", string? choiceLabel = null, IReadOnlyList<Choice>? choices = null)
     {
+        if (CancelNextForm) { CancelNextForm = false; return Task.FromResult<FormResult?>(null); }
         var choice = choices?.FirstOrDefault(c => Equals(c.Value, NextChoice)) ?? choices?.FirstOrDefault();
         var text = NextText ?? (initialText.Length > 0 ? initialText : "test");
         NextText = null;
@@ -161,8 +163,16 @@ public sealed class UiSmokeTests : IDisposable
         if (prompt.Contains("需要撰寫說明的元件："))
         {
             var labels = prompt[prompt.IndexOf("需要撰寫說明的元件：", StringComparison.Ordinal)..].Split('\n').Skip(1)
-                .TakeWhile(l => l.StartsWith("- ", StringComparison.Ordinal)).Select(l => l[2..].Split('（')[0]);
-            return JsonSerializer.Serialize(new { labels = labels.Select(l => new { label = l, kind = "Button", description = $"按此鍵可{l}。" }) });
+                .TakeWhile(l => l.StartsWith("- ", StringComparison.Ordinal)).Select(line =>
+                {
+                    const string idPrefix = " [elementId=";
+                    var idStart = line.LastIndexOf(idPrefix, StringComparison.Ordinal);
+                    Assert.True(idStart >= 2 && line.EndsWith(']'), "AI 元件提示应包含实例 elementId。");
+                    var elementId = Guid.Parse(line[(idStart + idPrefix.Length)..^1]);
+                    var label = line[2..idStart].Split('（')[0];
+                    return new { elementId, label, kind = "Button", description = $"按此鍵可{label}。" };
+                });
+            return JsonSerializer.Serialize(new { labels });
         }
         if (prompt.Contains("## 待校對的手冊內容"))
         {
@@ -288,11 +298,13 @@ public sealed class UiSmokeTests : IDisposable
             Assert.False(drafted.IsPendingDraft || frame.IsPendingDraft);
             var before = inline.PendingDraftCount;
             drafted.Description = "按此鍵可使設備待機。" + ManualStudio.Core.Text.InlineText.PendingMarker;
+            drafted.NeedsReview = true;
             frame.Description = ManualStudio.Core.Text.InlineText.NotElementDraft + "分組框標題。核對後可刪除此列。";
             Assert.Equal((before + 1, 1), (inline.PendingDraftCount, inline.NotElementCount));
             Snap("04c-screen-confirm");
             drafted.ConfirmCommand.Execute(null);
             Assert.Equal("按此鍵可使設備待機。", drafted.Description);
+            Assert.False(drafted.NeedsReview);
             inline.ConfirmAllDraftsCommand.Execute(null);
             Assert.False(inline.HasPendingDrafts);
             Assert.True(inline.HasNotElements);
