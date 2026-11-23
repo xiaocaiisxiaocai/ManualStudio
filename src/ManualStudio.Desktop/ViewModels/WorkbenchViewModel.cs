@@ -1006,7 +1006,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             return;
         Rebuild(node);
         await BeginPreviewEditAsync(node!.Id);
-        Status = $"已新增「{title}」，直接输入正文后按「完成」。";
+        Status = $"已新增「{title}」，直接输入正文，离开本节时自动保存。";
     }
 
     /// <summary>Writing into an empty chapter from the document: the same as 新增一节 under that chapter.</summary>

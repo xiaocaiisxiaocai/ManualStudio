@@ -79,8 +79,7 @@ public sealed class LibraryService(DataContextFactory factory)
         int? excludeManualId = null)
     {
         var module = db.Modules.Find(edited.Id) ?? throw new InvalidOperationException("模組已被刪除。");
-        if (module is { Scope: ModuleScope.Builtin } && module.Key is "safety.basic" or "safety.system" or "safety.touchscreen" or "spec.basic" or "maintenance.general"
-            && edited.Scope != ModuleScope.Builtin)
+        if (SixChapterDefaults.IsDefault(module) && edited.Scope != ModuleScope.Builtin)
             throw new InvalidOperationException("这是所有机型使用的默认章节，请保留为全部机型；需要专用内容时请新建一项。");
         if (edited.Scope == ModuleScope.Machine && edited.MachineId is null)
             throw new InvalidOperationException("機型範圍的模組必須指定機型。");
@@ -139,7 +138,7 @@ public sealed class LibraryService(DataContextFactory factory)
     {
         using var db = factory.Create();
         var module = db.Modules.AsNoTracking().FirstOrDefault(item => item.Id == moduleId);
-        if (module is { Scope: ModuleScope.Builtin } && module.Key is "safety.basic" or "safety.system" or "safety.touchscreen" or "spec.basic" or "maintenance.general")
+        if (module is not null && SixChapterDefaults.IsDefault(module))
             return "这是六章手册的默认内容，可以修改正文，不能直接删除。";
         if (DefaultMachineIds(db, moduleId).Count > 0)
             return "此内容仍被机型常用章节选用，请先取消选择后再删除。";

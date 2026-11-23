@@ -31,9 +31,6 @@ public sealed class SixChapterManualService(DataContextFactory factory)
     public const int CurrentTemplateVersion = 1;
     private const string BindingPrefix = "six-chapter.bindings.";
 
-    private static readonly string[] SafetyKeys = ["safety.basic", "safety.system", "safety.touchscreen"];
-    private static readonly string[] MaintenanceKeys = ["maintenance.general"];
-
     public SixChapterBindings GetBindings(int machineId)
     {
         using var db = factory.Create();
@@ -97,8 +94,8 @@ public sealed class SixChapterManualService(DataContextFactory factory)
     }
 
     /// <summary>
-    /// Creates the default Chinese six-chapter manual. Shared standards and bound source modules are pinned. The machine
-    /// specification is a detached local copy, so editing it never changes another manual or the shared library.
+    /// Creates the default Chinese six-chapter manual. Shared standards and bound source modules follow the latest library
+    /// version. The machine specification is a detached local copy, so editing it never changes another manual or the shared library.
     /// </summary>
     public SixChapterCreateResult Create(int machineId, string title, string manualNo)
     {
@@ -112,19 +109,19 @@ public sealed class SixChapterManualService(DataContextFactory factory)
         var resolver = new ModuleResolver(store);
         var chapters = ManualChapterCatalogService.ResolveAll(db);
         var templateWarnings = new List<string>();
-        var safetyKeys = EligibleDefaults(SafetyKeys, ManualChapter.Safety, 1, resolver, lineage, chapters, templateWarnings);
-        var maintenanceKeys = EligibleDefaults(MaintenanceKeys, ManualChapter.Maintenance, 5, resolver, lineage, chapters, templateWarnings);
+        var safetyKeys = EligibleDefaults(SixChapterDefaults.SafetyKeys, ManualChapter.Safety, 1, resolver, lineage, chapters, templateWarnings);
+        var maintenanceKeys = EligibleDefaults(SixChapterDefaults.MaintenanceKeys, ManualChapter.Maintenance, 5, resolver, lineage, chapters, templateWarnings);
         var template = DefaultTemplate(safetyKeys, maintenanceKeys);
         var built = ManualBuilder.Build(template, lineage, store, title.Trim(), manualNo?.Trim() ?? "");
         var warnings = built.Warnings.Concat(templateWarnings).ToList();
         var roots = built.Manual.Roots.OrderBy(n => n.SortOrder).ToList();
 
-        var sourceSpec = resolver.ResolveKey("spec.basic", lineage);
+        var sourceSpec = resolver.ResolveKey(SixChapterDefaults.SpecKey, lineage);
         var sourceSpecRejected = false;
         if (sourceSpec is not null && (chapters.GetValueOrDefault(sourceSpec.Id) != ManualChapter.Safety
             || !Condition.Allows(sourceSpec.Condition, lineage.Features)))
         {
-            warnings.Add($"预置模块「{sourceSpec.Title}」（spec.basic）当前分类或适用条件不符合第 1 章，未复制其内容。");
+            warnings.Add($"预置模块「{sourceSpec.Title}」（{SixChapterDefaults.SpecKey}）当前分类或适用条件不符合第 1 章，未复制其内容。");
             sourceSpec = null;
             sourceSpecRejected = true;
         }
@@ -145,7 +142,7 @@ public sealed class SixChapterManualService(DataContextFactory factory)
         specNode.Mode = NodeMode.Local;
         specNode.PinnedVersion = null;
         if (sourceSpec is null && !sourceSpecRejected)
-            warnings.Add("模块库中找不到「spec.basic」，已建立空白的本册机型规格模块。");
+            warnings.Add($"模块库中找不到「{SixChapterDefaults.SpecKey}」，已建立空白的本册机型规格模块。");
 
         AddBindings(db, built.Manual, roots[1], lineage, bindings.ActionModuleIds, SixChapterSection.Action, warnings);
         AddBindings(db, built.Manual, roots[3], lineage, bindings.FaultModuleIds, SixChapterSection.Fault, warnings);

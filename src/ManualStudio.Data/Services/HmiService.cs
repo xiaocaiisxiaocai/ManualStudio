@@ -7,7 +7,6 @@ using ManualStudio.Core.Model;
 using ManualStudio.Import;
 using ManualStudio.Language;
 using ManualStudio.Ocr;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace ManualStudio.Data.Services;
@@ -459,30 +458,6 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
         Log.LogInformation("导入文字表：{Texts} 条（繁中列 {ZhTw}，简中列 {ZhCn}，英文列 {En}），释义库 {Labels} 条，元件 {Elements} 个，模块 {Modules} 个，未用 {Unused} 条",
             table.Texts.Count, table.ZhTwColumn, table.ZhCnColumn, table.EnColumn, labelCount, elementCount, moduleCount, table.Texts.Count - used.Count);
         return new TextTableResult(labelCount, elementCount, moduleCount, table.Texts.Count - used.Count);
-    }
-
-    /// <summary>One element waiting for a person: where it lives and why it was flagged.</summary>
-    public sealed record ReviewQueueItem(string ModuleTitle, string Label, string Description, string Reason, double? Score);
-
-    /// <summary>
-    /// Screen elements flagged for review across every machine: the work queue behind the「待确认」page. Read-only on
-    /// purpose — confirming a text is an edit, and edits belong to the editor where the screen is visible.
-    /// </summary>
-    public IReadOnlyList<ReviewQueueItem> ReviewQueue()
-    {
-        using var db = factory.Create();
-        var items = new List<ReviewQueueItem>();
-        foreach (var module in db.Modules.AsNoTracking()
-                     .Where(m => m.Type == ModuleType.Screen)
-                     .OrderBy(m => m.Title).ThenBy(m => m.Key))
-        {
-            foreach (var block in module.Blocks.OfType<ScreenBlock>())
-            foreach (var element in block.Elements.Where(e => e.NeedsReview))
-                items.Add(new ReviewQueueItem(module.Title, element.Label, element.Description,
-                    element.OcrScore is { } score && score < ElementArt.LowConfidence ? "OCR 低置信" : "AI 草稿",
-                    element.OcrScore));
-        }
-        return items;
     }
 
     private MachineLineage Lineage(int machineId)

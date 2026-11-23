@@ -385,13 +385,13 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         return widths;
     }
 
+    /// <summary>Thumbnail column width: ≈1.9 cm, enough to recognise a button crop without dominating the row.</summary>
+    private const long ThumbnailWidthEmu = 685800;
+
     /// <summary>
     /// Element table matching the numbered callouts. The screen text always stays as printed on the HMI so readers can find
     /// it.
     /// </summary>
-    /// <summary>Thumbnail column width: ≈1.9 cm, enough to recognise a button crop without dominating the row.</summary>
-    private const long ThumbnailWidthEmu = 685800;
-
     private Table ScreenTable(IReadOnlyList<ScreenElement> elements)
     {
         var text = _lang.Text;

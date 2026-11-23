@@ -53,11 +53,6 @@ public static class DataBootstrap
     }
 
     /// <summary>
-    /// Translation was removed (the Google Cloud engine first, the free web channel on 2026-11-10), but its settings rows
-    /// stay in databases upgraded from an older version. They are dead configuration and one of them held an absolute
-    /// service-account path, so they are deleted rather than carried along (and exported in diagnostics packages).
-    /// </summary>
-    /// <summary>
     /// Since 2026-11-10 a manual always shows the latest version of shared content: maintaining it in the library updates
     /// every manual, and released versions stay in their snapshots. Nodes pinned under the earlier rule are unpinned once.
     /// </summary>
@@ -69,6 +64,11 @@ public static class DataBootstrap
             log.LogInformation("共用内容改为跟随最新版：解除 {Count} 个手册节点的版本锁定", unpinned);
     }
 
+    /// <summary>
+    /// Translation was removed (the Google Cloud engine first, the free web channel on 2026-11-10), but its settings rows
+    /// stay in databases upgraded from an older version. They are dead configuration and one of them held an absolute
+    /// service-account path, so they are deleted rather than carried along (and exported in diagnostics packages).
+    /// </summary>
     private static void RemoveObsoleteSettings(ManualStudioDbContext db, ILogger log)
     {
         var obsolete = db.Settings

@@ -93,6 +93,7 @@ public sealed class LibraryUsageSafetyTests : IDisposable
         Assert.Null(_library.Get(fault.Id));
     }
 
+    // Listed explicitly: deriving the cases from SixChapterDefaults would let a key dropped from that list go untested.
     [Theory]
     [InlineData("safety.basic")]
     [InlineData("safety.system")]
@@ -101,13 +102,15 @@ public sealed class LibraryUsageSafetyTests : IDisposable
     [InlineData("maintenance.general")]
     public void Fixed_builtin_defaults_cannot_be_deleted_or_moved_out_of_builtin_scope(string key)
     {
-        var module = Store(key, key, key == "maintenance.general" ? ModuleType.Maintenance : ModuleType.Text);
+        var type = SixChapterDefaults.MaintenanceKeys.Contains(key) ? ModuleType.Maintenance : ModuleType.Text;
+        var module = Store(key, key, type);
 
-        Assert.NotNull(_library.Delete(module.Id));
+        Assert.Equal("这是六章手册的默认内容，可以修改正文，不能直接删除。", _library.Delete(module.Id));
         var edited = _library.Get(module.Id)!;
         edited.Scope = ModuleScope.Machine;
         edited.MachineId = _first.Id;
-        Assert.Throws<InvalidOperationException>(() => _library.Save(edited, "tester"));
+        var refusal = Assert.Throws<InvalidOperationException>(() => _library.Save(edited, "tester"));
+        Assert.Equal("这是所有机型使用的默认章节，请保留为全部机型；需要专用内容时请新建一项。", refusal.Message);
 
         var stored = _library.Get(module.Id)!;
         Assert.Equal(ModuleScope.Builtin, stored.Scope);

@@ -39,8 +39,6 @@ public sealed class RenderedManual
     public IReadOnlyDictionary<string, string> Variables { get; init; } = new Dictionary<string, string>();
     public List<RenderedSection> Sections { get; init; } = [];
 
-    /// <summary>Terms used in the manual, printed as an appendix; filled by the caller from the term base.</summary>
-
     public IEnumerable<RenderedSection> AllSections() => Sections.SelectMany(s => s.SelfAndDescendants());
 }
 
