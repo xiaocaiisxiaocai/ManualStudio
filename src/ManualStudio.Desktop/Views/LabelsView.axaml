@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ManualStudio.Desktop.ViewModels"
              xmlns:model="using:ManualStudio.Core.Model"
+             xmlns:views="using:ManualStudio.Desktop.Views"
              x:Class="ManualStudio.Desktop.Views.LabelsView"
              x:DataType="vm:LabelsViewModel">
 
@@ -30,7 +31,7 @@
                             <Button Grid.Column="1" Content="删除" Command="{Binding DeleteCommand}"
                                     Classes="danger" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
                         </Grid>
-                        <TextBox DockPanel.Dock="Top" Text="{Binding Search}" PlaceholderText="搜索画面文字或说明" Margin="0,0,0,4" />
+                        <TextBox DockPanel.Dock="Top" views:DebouncedText.Text="{Binding Search, Mode=TwoWay}" PlaceholderText="搜索画面文字或说明" Margin="0,0,0,4" />
                         <TextBlock DockPanel.Dock="Top" Text="{Binding Count}" Classes="muted" Margin="0,0,0,8" />
                         <ListBox ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry}">
                             <ListBox.ItemTemplate>

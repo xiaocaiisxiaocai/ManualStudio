@@ -25,11 +25,10 @@ public sealed partial class MainViewModel : ViewModelBase
         Machines = new MachinesViewModel(services);
         Library = new LibraryViewModel(services, OpenMachineSettings);
         Labels = new LabelsViewModel(services);
-        Hmi = new HmiCaptureViewModel(services);
         Settings = new SettingsViewModel(services, Library, OpenOcrTool,
             () => HasRunningOperations, PrepareForRestoredDataExit);
         OcrAccuracy = new OcrAccuracyViewModel(services, ShowMaintenanceSettings);
-        Maintenance = new MaintenanceViewModel(services, Machines, Library, Labels, Settings, OcrAccuracy);
+        Maintenance = new MaintenanceViewModel(services, Machines, Library, Labels, Settings, OcrAccuracy, HasRunningOperation);
         Maintenance.SelectionChanged += () => { TrackMaintenancePage(); RefreshNav(); };
         CurrentPage = Manuals;
         Manuals.Activate();
@@ -39,7 +38,6 @@ public sealed partial class MainViewModel : ViewModelBase
     public MachinesViewModel Machines { get; }
     public LibraryViewModel Library { get; }
     public LabelsViewModel Labels { get; }
-    public HmiCaptureViewModel Hmi { get; }
     public SettingsViewModel Settings { get; }
     public OcrAccuracyViewModel OcrAccuracy { get; }
     public MaintenanceViewModel Maintenance { get; }
@@ -80,6 +78,11 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         try
         {
+            if (await BlockNavigationIfBusyAsync())
+            {
+                RefreshNav();
+                return;
+            }
             if (CurrentPage is IUnsavedWork work
                 && !await PendingEdits.ResolveAsync(_services.Dialogs, work, "离开此页面前，要保存当前修改吗？"))
             {
@@ -109,13 +112,20 @@ public sealed partial class MainViewModel : ViewModelBase
         RefreshNav();
     }
 
-    partial void OnCurrentPageChanged(ViewModelBase value)
+    partial void OnCurrentPageChanged(ViewModelBase oldValue, ViewModelBase newValue)
     {
+        if (!ReferenceEquals(oldValue, newValue))
+        {
+            if (oldValue is WorkbenchViewModel oldWorkbench && !HasRunningOperation(oldWorkbench))
+                oldWorkbench.Dispose();
+            else if (oldValue is ReferenceImportViewModel oldImport && !HasRunningOperation(oldImport))
+                oldImport.ReleasePreviewImages();
+        }
         TrackMaintenancePage();
         _detailPages.RemoveAll(reference => !reference.TryGetTarget(out _));
-        if (value is WorkbenchViewModel or ReferenceImportViewModel
-            && !_detailPages.Any(reference => reference.TryGetTarget(out var page) && ReferenceEquals(page, value)))
-            _detailPages.Add(new WeakReference<ViewModelBase>(value));
+        if (newValue is WorkbenchViewModel or ReferenceImportViewModel
+            && !_detailPages.Any(reference => reference.TryGetTarget(out var page) && ReferenceEquals(page, newValue)))
+            _detailPages.Add(new WeakReference<ViewModelBase>(newValue));
         RefreshNav();
     }
 
@@ -140,20 +150,20 @@ public sealed partial class MainViewModel : ViewModelBase
         pages.AddRange(_visitedMaintenancePages);
         foreach (var reference in _detailPages)
             if (reference.TryGetTarget(out var page)) pages.Add(page);
+        if (OcrAccuracy.IsBusy) pages.Add(OcrAccuracy);
         // Resolve actual editors, not the maintenance wrapper: discard must reach the page which owns the changes.
         return pages.Where(page => page is not MaintenanceViewModel
             // A cancelled tab change can notify SelectionChanged before Settings.Activate loads its built-in rows.
             && (page is not SettingsViewModel settings || settings.GlobalVariables.Count > 0)).Distinct().ToList();
     }
 
-    private static bool HasRunningOperation(ViewModelBase page) => page switch
+    internal static bool HasRunningOperation(ViewModelBase page) => page switch
     {
-        WorkbenchViewModel workbench => workbench.IsAiBusy || workbench.IsImportBusy || EditorIsBusy(workbench.Editor),
+        WorkbenchViewModel workbench => workbench.IsAiBusy || workbench.IsImportBusy || workbench.IsExporting || EditorIsBusy(workbench.Editor),
         LibraryViewModel library => EditorIsBusy(library.Editor),
         MachinesViewModel machines => machines.IsReading,
         LabelsViewModel labels => labels.IsAuditing,
-        SettingsViewModel settings => settings.IsTesting,
-        HmiCaptureViewModel hmi => hmi.IsBusy,
+        SettingsViewModel settings => settings.IsTesting || settings.IsBackupBusy,
         OcrAccuracyViewModel ocr => ocr.IsBusy,
         ReferenceImportViewModel import => import.IsBusy,
         _ => false,
@@ -234,10 +244,21 @@ public sealed partial class MainViewModel : ViewModelBase
     /// Clicking the sidebar item that is already selected returns from a detail view (workbench, reference import) and
     /// refreshes the page otherwise. Unsaved edits still go through the shared prompt.
     /// </summary>
+    private async Task<bool> BlockNavigationIfBusyAsync()
+    {
+        var active = CurrentPage is MaintenanceViewModel ? CurrentMaintenancePage : CurrentPage;
+        if (!HasRunningOperation(active))
+            return false;
+        await _services.Dialogs.ShowMessageAsync("操作尚未完成", "当前页面正在处理任务，请等待完成或先取消后再切换页面。");
+        return true;
+    }
+
     public async Task ReopenCurrentPageAsync()
     {
         try
         {
+            if (await BlockNavigationIfBusyAsync())
+                return;
             if (CurrentPage is IUnsavedWork work
                 && !await PendingEdits.ResolveAsync(_services.Dialogs, work, "离开此页面前，要保存当前修改吗？"))
                 return;
@@ -276,6 +297,11 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private async Task NavigateAsync(int oldIndex, int newIndex)
     {
+        if (await BlockNavigationIfBusyAsync())
+        {
+            SetIndexSilently(oldIndex);
+            return;
+        }
         // Every page that can hold unsaved edits implements IUnsavedWork, so leaving it goes through one shared prompt.
         if (CurrentPage is IUnsavedWork work
             && !await PendingEdits.ResolveAsync(_services.Dialogs, work, "离开此页面前，要保存当前修改吗？"))

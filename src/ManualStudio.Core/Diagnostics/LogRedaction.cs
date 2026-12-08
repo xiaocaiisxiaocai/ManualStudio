@@ -26,8 +26,7 @@ internal static partial class LogRedaction
 
     public static string Text(string text, Exception? exception = null)
     {
-        // URLs are reduced to their origin before generic replacements, preserving the useful host and port.
-        var result = Url().Replace(text, match =>
+        var result = SafeReplace(Url(), text, match =>
             Uri.TryCreate(match.Value, UriKind.Absolute, out var uri)
                 ? uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped)
                 : "[接口地址已隐藏]");
@@ -49,21 +48,34 @@ internal static partial class LogRedaction
                     pending.Push(inner);
             }
         }
-        foreach (var value in values.OrderByDescending(value => value.Length))
+        foreach (var value in values.Where(v => v.Length >= 4).OrderByDescending(value => value.Length))
         {
             result = result.Replace(value, "[已隐藏]", StringComparison.Ordinal);
             // Proxies sometimes include the percent-encoded value rather than the original secret.
             result = result.Replace(Uri.EscapeDataString(value), "[已隐藏]", StringComparison.OrdinalIgnoreCase);
         }
-        result = Bearer().Replace(result, "Bearer [已隐藏]");
-        result = CredentialAssignment().Replace(result, match => match.Groups[1].Value + "[已隐藏]");
-        return OpenAiStyleKey().Replace(result, "[已隐藏]");
+        result = SafeReplace(Bearer(), result, match => match.Groups[1].Value + " [已隐藏]");
+        result = SafeReplace(CredentialAssignment(), result, match => match.Groups[1].Value + "[已隐藏]");
+        return SafeReplace(OpenAiStyleKey(), result, _ => "[已隐藏]");
     }
 
-    [GeneratedRegex("""https?://[^\s<>"']+""", RegexOptions.IgnoreCase, 200)]
+    private static string SafeReplace(Regex regex, string input, MatchEvaluator evaluator)
+    {
+        try
+        {
+            return regex.Replace(input, evaluator);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Never leak unredacted text or crash the logger if a pathological payload hits the regex timeout.
+            return "[日志内容脱敏超时已省略]";
+        }
+    }
+
+    [GeneratedRegex("""https?://[^\s<>"'，。；：、）】》」』]+""", RegexOptions.IgnoreCase, 200)]
     private static partial Regex Url();
 
-    [GeneratedRegex("""\bBearer\s+[^\s,;"']+""", RegexOptions.IgnoreCase, 200)]
+    [GeneratedRegex("""\b(Bearer|Basic)\s+[^\s,;"']+""", RegexOptions.IgnoreCase, 200)]
     private static partial Regex Bearer();
 
     [GeneratedRegex("""(["']?(?:api[_-]?key|access[_-]?token|token|password|secret)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)""", RegexOptions.IgnoreCase, 200)]

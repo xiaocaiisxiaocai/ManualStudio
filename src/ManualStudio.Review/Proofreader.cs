@@ -38,11 +38,12 @@ public static partial class Proofreader
         var issues = new List<Issue>();
         var modelPattern = ModelPattern(lineage.Machine.Code);
         var ownCodes = lineage.Chain.Select(m => CodeKey(m.Code)).ToHashSet();
-        // Normalize each code once: the check below runs for every text of every section.
+        // Compile boundary-aware patterns once so e.g. CSZR-103C does not false-positive inside CSZR-103C(TH) or MAX 100.
         var otherCodes = options.KnownMachineCodes
             .Where(c => !ownCodes.Contains(CodeKey(c)))
             .Select(c => (Code: c, Key: CodeKey(c)))
             .Where(c => c.Key.Length >= 4)
+            .Select(c => (c.Code, Pattern: ExactModelPattern(c.Code)))
             .ToList();
 
         foreach (var section in manual.AllSections())
@@ -57,9 +58,10 @@ public static partial class Proofreader
             // Text already marked 【待確認】 is reported as pending; mentioning the old model there is intentional.
             var leftovers = texts.Where(t => !InlineText.HasPendingMarker(t))
                 .SelectMany(t => FindOtherModels(t, modelPattern, ownCodes, otherCodes)).Distinct().ToList();
+            var sectionTitle = section.DisplayTitle;
             if (leftovers.Count > 0)
                 Add(IssueSeverity.Warning, "review.model-residue",
-                    $"「{section.Title}」提到其他機型「{string.Join("、", leftovers)}」，請確認是否為改機型時遺留的內容。");
+                    $"「{sectionTitle}」提到其他機型「{string.Join("、", leftovers)}」，請確認是否為改機型時遺留的內容。");
 
             // Screen labels are copied from the HMI exactly as shown, so only the prose around them must be Traditional.
             var prose = section.Blocks.SelectMany(b => b is ScreenBlock screen
@@ -70,38 +72,53 @@ public static partial class Proofreader
             var simplified = prose.SelectMany(t => ChineseConverter.Shared.SimplifiedCharacters(t)).Distinct().Take(8).ToList();
             if (simplified.Count > 0)
                 Add(IssueSeverity.Warning, "review.simplified",
-                    $"「{section.Title}」含有簡體字：{string.Join("、", simplified)}，請改為繁體。");
+                    $"「{sectionTitle}」含有簡體字：{string.Join("、", simplified)}，請改為繁體。");
 
             foreach (var message in CountMismatches(section.Blocks))
-                Add(IssueSeverity.Warning, "review.count-mismatch", $"「{section.Title}」{message}");
+                Add(IssueSeverity.Warning, "review.count-mismatch", $"「{sectionTitle}」{message}");
 
             foreach (var screen in section.Blocks.OfType<ScreenBlock>())
-                CheckScreen(screen, options, (severity, code, message) => Add(severity, code, $"「{section.Title}」{message}"));
+                CheckScreen(screen, options, (severity, code, message) => Add(severity, code, $"「{sectionTitle}」{message}"));
         }
         return issues;
     }
 
     // ---------- model codes ----------
 
-    private static string CodeKey(string code) => Regex.Replace(code, @"[\s\-_]", "").ToUpperInvariant();
+    private static string CodeKey(string code) =>
+        Regex.Replace(code, @"[\s\-_]", "").Replace('（', '(').Replace('）', ')').ToUpperInvariant();
 
-    /// <summary>Codes of the same family as the machine code: same letter prefix, e.g. CSZR-1102L for CSZR-103C.</summary>
+    /// <summary>Codes of the same family as the machine code, including compound prefixes (CSL/UF) and variant suffixes such as CSZR-103C(TH).</summary>
     private static Regex? ModelPattern(string machineCode)
     {
-        var prefix = new string(machineCode.TakeWhile(char.IsLetter).ToArray());
-        return prefix.Length < 2 ? null : new Regex($@"(?<![A-Za-z0-9\-]){Regex.Escape(prefix)}[\-\s]?\d+[A-Za-z0-9]*", RegexOptions.IgnoreCase);
+        var dash = machineCode.IndexOfAny(['-', '－']);
+        var prefix = dash >= 2 && machineCode[..dash].All(c => char.IsLetter(c) || c is '/' or '／')
+            ? machineCode[..dash]
+            : new string(machineCode.TakeWhile(char.IsLetter).ToArray());
+        return prefix.Length < 2
+            ? null
+            : new Regex($@"(?<![A-Za-z0-9\-/]){Regex.Escape(prefix)}[\-\s]?\d+[A-Za-z0-9]*(?:[ \t]*(?:\([A-Za-z0-9]{{1,6}}\)|（[A-Za-z0-9]{{1,6}}）))?(?![A-Za-z0-9])", RegexOptions.IgnoreCase);
+    }
+
+    private static Regex ExactModelPattern(string code)
+    {
+        // Allow whitespace/hyphen variations between parts, but enforce word/suffix boundaries so CSZR-103C does not match CSZR-103C(TH).
+        var normalized = code.Trim().Replace('（', '(').Replace('）', ')');
+        var parts = Regex.Split(normalized, @"[\s\-_]+").Where(p => p.Length > 0).Select(Regex.Escape);
+        var body = string.Join(@"[\s\-_]?", parts);
+        return new Regex($@"(?<![A-Za-z0-9\-/]){body}(?![A-Za-z0-9(（])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     }
 
     private static IEnumerable<string> FindOtherModels(string text, Regex? family, HashSet<string> ownCodes,
-        IReadOnlyList<(string Code, string Key)> otherCodes)
+        IReadOnlyList<(string Code, Regex Pattern)> otherCodes)
     {
         if (family is not null)
             foreach (Match match in family.Matches(text))
                 if (!ownCodes.Contains(CodeKey(match.Value)))
                     yield return match.Value;
-        var key = CodeKey(text);
+        var normalized = text.Replace('（', '(').Replace('）', ')');
         foreach (var other in otherCodes)
-            if (key.Contains(other.Key, StringComparison.Ordinal))
+            if (other.Pattern.IsMatch(normalized))
                 yield return other.Code;
     }
 
@@ -159,6 +176,8 @@ public static partial class Proofreader
         foreach (var element in elements)
         {
             var label = TextMatching.Normalize(element.Label);
+            // HMI labels stay verbatim (possibly Simplified), so compare opposite-word pairs in Traditional form as well.
+            var labelTraditional = TextMatching.Normalize(ChineseConverter.Shared.ToTraditional(element.Label));
             var description = TextMatching.Normalize(element.Description);
             if (description.Length == 0)
                 continue;
@@ -167,7 +186,7 @@ public static partial class Proofreader
             {
                 var t = TextMatching.Normalize(token);
                 var c = TextMatching.Normalize(contradiction);
-                if (label.Contains(t) && !label.Contains(c) && description.Contains(c) && !description.Contains(t))
+                if (labelTraditional.Contains(t) && !labelTraditional.Contains(c) && description.Contains(c) && !description.Contains(t))
                 {
                     add(IssueSeverity.Warning, "review.opposite",
                         $"中「{element.Label}」的說明寫的是「{contradiction}」，請確認是否複製錯誤。");

@@ -144,7 +144,7 @@ public sealed partial class ChapterDefaultsViewModel(AppServices services) : Vie
             Status = "已保存，此机型的新手册将自动带入所选内容。";
             return true;
         }
-        catch (InvalidOperationException ex) { Status = ex.Message; return false; }
+        catch (InvalidOperationException ex) { UiLog.Failure(ex); Status = ex.Message; return false; }
     }
 }
 

@@ -3,12 +3,8 @@ using ManualStudio.Core.Model;
 
 namespace ManualStudio.Assembly;
 
-/// <summary>
-/// A completeness issue found while rendering. <paramref name="NodeKey"/> is filled by the draft renderer where it can map
-/// the temporary node id back to the draft's stable node key, so review confirmations have one identity for one issue.
-/// </summary>
-public sealed record Issue(IssueSeverity Severity, string Code, string Message, int? NodeId = null, int? ModuleId = null,
-    Guid? NodeKey = null)
+/// <summary>A completeness or review issue found while rendering a manual.</summary>
+public sealed record Issue(IssueSeverity Severity, string Code, string Message, int? NodeId = null, int? ModuleId = null)
 {
     /// <summary>For <c>variable.missing</c>: the names of the data still to fill in, so the issue can offer to fill them.</summary>
     public IReadOnlyList<string> Missing { get; init; } = [];
@@ -67,7 +63,17 @@ public sealed class RenderedSection
     /// </summary>
     public bool IsLead { get; init; }
 
+    /// <summary>Parent chapter title/heading for lead sections whose own Title may be blank.</summary>
+    public string? ChapterTitle { get; init; }
+    public string? ChapterHeading { get; init; }
+
     public string Heading => Number is null ? Title : $"{Number} {Title}";
+
+    /// <summary>Human-readable title for issue messages, falling back to the chapter title for blank lead sections.</summary>
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? (ChapterTitle ?? "") : Title;
+
+    /// <summary>Non-empty heading for AI review and issue attribution.</summary>
+    public string EffectiveHeading => string.IsNullOrWhiteSpace(Heading) ? (ChapterHeading ?? DisplayTitle) : Heading;
 
     public IEnumerable<RenderedSection> SelfAndDescendants()
     {

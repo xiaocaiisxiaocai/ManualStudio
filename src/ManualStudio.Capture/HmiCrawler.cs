@@ -142,7 +142,14 @@ public sealed class HmiCrawler(IScreenSource? source, IOcrEngine ocr, string wor
         }
         finally
         {
-            File.Delete(path);
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 
@@ -299,6 +306,8 @@ public static class NavigationRules
          "RESET", "復歸", "复归", "清除", "歸零", "归零", "強制", "强制", "刪除", "删除", "ON", "OFF"];
 
     private static readonly string[] ScreenWords = ["畫面", "画面", "頁", "页"];
+    // Destructive actions must never be clicked even if their caption ends with "畫面"/"頁" (e.g. "刪除頁面", "清除畫面").
+    private static readonly string[] AlwaysBlockedWords = ["刪除", "删除", "清除", "強制", "强制", "歸零", "归零"];
 
     /// <param name="isLibraryNavigation">Whether the label library knows the text as a screen-change button.</param>
     public static Func<OcrText, bool> Create(IReadOnlyCollection<string> keywords, IReadOnlyCollection<string> blocked, Func<string, bool> isLibraryNavigation)
@@ -309,6 +318,8 @@ public static class NavigationRules
                 return false;
             var value = text.Text.Trim();
             bool Has(string word) => value.Contains(word, StringComparison.OrdinalIgnoreCase);
+            if (AlwaysBlockedWords.Any(Has))
+                return false;
             var namesScreen = ScreenWords.Any(w => value.EndsWith(w, StringComparison.Ordinal)
                 || value.Length > w.Length && value[..^1].EndsWith(w, StringComparison.Ordinal));
             if (!namesScreen && blocked.Any(b => b.Length <= 3 && b.All(char.IsAsciiLetter)

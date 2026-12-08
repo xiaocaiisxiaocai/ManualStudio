@@ -136,6 +136,7 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
     private bool _configurationStale;
     private PreviewImageScope? _previewImages;
     private Dictionary<string, string> _previewAssets = [];
+    private CancellationTokenSource? _readCts;
 
     public ObservableCollection<Machine> Machines { get; } = [];
     public ObservableCollection<ImportRowViewModel> Rows { get; } = [];
@@ -283,10 +284,10 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
         OnPropertyChanged(nameof(CanCreate));
     }
 
-    private static async Task<string> SourceHash(string path)
+    private static async Task<string> SourceHash(string path, CancellationToken cancellationToken = default)
     {
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        return Convert.ToHexString(await SHA256.HashDataAsync(stream));
+        return Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
     }
 
     [RelayCommand]
@@ -295,6 +296,9 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
         if (await services.Dialogs.PickFileAsync("选择旧手册", "Word 文件", ["*.doc", "*.docx"]) is { } path)
             FilePath = path;
     }
+
+    [RelayCommand]
+    private void CancelRead() => _readCts?.Cancel();
 
     [RelayCommand]
     private async Task Read()
@@ -307,41 +311,50 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
             Status = "请选择文件和目标机型。";
             return;
         }
+        using var cts = new CancellationTokenSource();
+        _readCts = cts;
         IsBusy = true;
         Status = "读取中…";
         try
         {
+            var token = cts.Token;
             var inputs = CurrentInputs()!;
             var targetCode = TargetMachine.Code;
             var hashBefore = await SourceHash(inputs.FilePath);
+            token.ThrowIfCancellationRequested();
             var options = new ImportOptions { ConvertToTaiwan = inputs.ConvertToTaiwan, DetectVariables = inputs.DetectVariables };
             var path = inputs.FilePath;
             var lineage = services.Machines.Lineage(inputs.MachineId);
             var (document, rows) = await Task.Run(() =>
             {
+                token.ThrowIfCancellationRequested();
                 var doc = services.Import.ReadDocument(path, options);
+                token.ThrowIfCancellationRequested();
                 try
                 {
                     // 螢幕的切換: drop the navigation bar and per-button pictures, list 「按鈕：釋義」 from the label library instead.
-                    NavigationStripConverter.ConvertAsync(doc, services.Ocr, services.Labels.Matcher(), services.Settings.OcrIgnore())
+                    NavigationStripConverter.ConvertAsync(doc, services.Ocr, services.Labels.Matcher(), services.Settings.OcrIgnore(), token)
                         .GetAwaiter().GetResult();
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     UiLog.Failure(ex);
                 }
+                token.ThrowIfCancellationRequested();
+                var matches = services.Import.MatchAll(doc, lineage);
                 var list = new List<ImportRowViewModel>();
                 void Walk(ImportedSection section, int depth)
                 {
-                    list.Add(new ImportRowViewModel(section, depth, services.Import.Candidates(section, lineage)));
+                    list.Add(new ImportRowViewModel(section, depth, matches.GetValueOrDefault(section, [])));
                     foreach (var child in section.Children)
                         Walk(child, depth + 1);
                 }
                 foreach (var section in doc.Sections)
                     Walk(section, 0);
                 return (doc, list);
-            });
+            }, token);
 
+            token.ThrowIfCancellationRequested();
             var hashAfter = await SourceHash(path);
             if (inputs != CurrentInputs() || hashBefore != hashAfter)
             {
@@ -381,6 +394,11 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
             Status = $"读取到 {rows.Count} 个章节、{document.Images.Count} 张图片；{reuse} 节建议改用模块库中已有的内容。{mapping}逐行确认后点「生成手册」。";
             OnPropertyChanged(nameof(CanCreate));
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            ResetReadResult();
+            Status = "已取消读取。";
+        }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             UiLog.Failure(ex);
@@ -389,6 +407,7 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
         }
         finally
         {
+            if (ReferenceEquals(_readCts, cts)) _readCts = null;
             IsBusy = false;
         }
     }
@@ -413,10 +432,14 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
         var manualNo = ManualNo.Trim();
         var fillVariables = FillVariables;
         var author = services.Author;
+        using var cts = new CancellationTokenSource();
+        _readCts = cts;
         IsBusy = true;
         try
         {
-            var currentHash = await SourceHash(readConfiguration.Inputs.FilePath);
+            var token = cts.Token;
+            var currentHash = await SourceHash(readConfiguration.Inputs.FilePath, token);
+            token.ThrowIfCancellationRequested();
             if (currentHash != readConfiguration.SourceHash || readConfiguration.Inputs != CurrentInputs())
             {
                 _configurationStale = true;
@@ -424,12 +447,20 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
                 Status = "源文件内容已改变，请重新读取后再生成手册。";
                 return;
             }
-            var result = services.Import.CreateManual(document, targetMachine.Id, manualTitle, manualNo,
-                decisions, fillVariables, author, modelMappings);
+            var result = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                return services.Import.CreateManual(document, targetMachine.Id, manualTitle, manualNo,
+                    decisions, fillVariables, author, modelMappings);
+            }, token);
             await services.Dialogs.ShowMessageAsync("参照导入完成", string.Join(Environment.NewLine, result.Notes)
                 + Environment.NewLine + Environment.NewLine + "接下来在工作台中检查导入的内容与完整性检查结果。");
             ResetReadResult();
             main.OpenWorkbench(result.Manual.Id);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            Status = "已取消生成手册。";
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException
             or UnauthorizedAccessException or AggregateException or Microsoft.EntityFrameworkCore.DbUpdateException)
@@ -442,13 +473,21 @@ public sealed partial class ReferenceImportViewModel(AppServices services, MainV
         }
         finally
         {
+            if (ReferenceEquals(_readCts, cts)) _readCts = null;
             IsBusy = false;
         }
     }
 
     [RelayCommand]
-    private void Back()
+    private async Task Back()
     {
+        if (IsBusy)
+        {
+            await services.Dialogs.ShowMessageAsync("操作尚未完成", "正在读取或生成手册，请等待完成或先取消后再返回。");
+            return;
+        }
+        if (HasUnsavedChanges && !await PendingEdits.ResolveAsync(services.Dialogs, this, "离开参照导入前，要放弃当前读取结果吗？"))
+            return;
         ResetReadResult();
         main.ShowManuals();
     }

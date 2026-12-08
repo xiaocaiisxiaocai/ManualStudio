@@ -83,6 +83,12 @@ namespace ManualStudio.Data.Migrations
 
                     b.HasIndex("Label");
 
+                    b.HasIndex("MachineId");
+
+                    b.HasIndex("SeriesId");
+
+                    b.HasIndex("Scope", "MachineId");
+
                     b.ToTable("LabelEntries");
                 });
 
@@ -230,6 +236,8 @@ namespace ManualStudio.Data.Migrations
 
                     b.HasIndex("MachineId");
 
+                    b.HasIndex("TemplateId");
+
                     b.ToTable("Manuals");
                 });
 
@@ -270,11 +278,11 @@ namespace ManualStudio.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ManualId");
-
                     b.HasIndex("ModuleId");
 
                     b.HasIndex("ParentId");
+
+                    b.HasIndex("ManualId", "ParentId", "SortOrder");
 
                     b.ToTable("ManualNodes");
                 });
@@ -304,7 +312,7 @@ namespace ManualStudio.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ManualId");
+                    b.HasIndex("ManualId", "CreatedAt");
 
                     b.ToTable("Snapshots");
                 });
@@ -333,6 +341,8 @@ namespace ManualStudio.Data.Migrations
 
                     b.HasIndex("Name")
                         .IsUnique();
+
+                    b.HasIndex("SeriesId");
 
                     b.ToTable("Templates");
                 });
@@ -395,9 +405,17 @@ namespace ManualStudio.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BaseModuleId");
+
                     b.HasIndex("Key");
 
+                    b.HasIndex("MachineId");
+
+                    b.HasIndex("SeriesId");
+
                     b.HasIndex("Type");
+
+                    b.HasIndex("Scope", "MachineId");
 
                     b.ToTable("Modules");
                 });
@@ -463,6 +481,19 @@ namespace ManualStudio.Data.Migrations
                     b.ToTable("Series");
                 });
 
+            modelBuilder.Entity("ManualStudio.Core.Model.LabelEntry", b =>
+                {
+                    b.HasOne("ManualStudio.Core.Model.Machine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("ManualStudio.Core.Model.ProductSeries", null)
+                        .WithMany()
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("ManualStudio.Core.Model.Machine", b =>
                 {
                     b.HasOne("ManualStudio.Core.Model.Machine", "BaseMachine")
@@ -497,6 +528,11 @@ namespace ManualStudio.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("ManualStudio.Core.Model.ManualTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Machine");
                 });
 
@@ -507,6 +543,11 @@ namespace ManualStudio.Data.Migrations
                         .HasForeignKey("ManualId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("ManualStudio.Core.Model.Module", null)
+                        .WithMany()
+                        .HasForeignKey("ModuleId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("ManualStudio.Core.Model.ManualNode", "Parent")
                         .WithMany("Children")
@@ -523,6 +564,32 @@ namespace ManualStudio.Data.Migrations
                         .HasForeignKey("ManualId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ManualStudio.Core.Model.ManualTemplate", b =>
+                {
+                    b.HasOne("ManualStudio.Core.Model.ProductSeries", null)
+                        .WithMany()
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("ManualStudio.Core.Model.Module", b =>
+                {
+                    b.HasOne("ManualStudio.Core.Model.Module", null)
+                        .WithMany()
+                        .HasForeignKey("BaseModuleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ManualStudio.Core.Model.Machine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ManualStudio.Core.Model.ProductSeries", null)
+                        .WithMany()
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("ManualStudio.Core.Model.ModuleRevision", b =>

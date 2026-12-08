@@ -141,8 +141,9 @@ public sealed partial class ChapterEditorViewModel(ManualNode node, string? disp
 }
 
 /// <summary>One step of the progress row: done steps are green with a check mark.</summary>
-public sealed class StepViewModel(string text, bool done)
+public sealed class StepViewModel(string text, bool done, bool showArrow = true)
 {
     public string Text { get; } = (done ? "✓ " : "") + text;
     public bool Done { get; } = done;
+    public bool ShowArrow { get; } = showArrow;
 }

@@ -31,7 +31,10 @@ public static partial class DocxReader
     {
         var result = new Dictionary<string, StyleInfo>(StringComparer.OrdinalIgnoreCase);
         var styles = main.StyleDefinitionsPart?.Styles?.Elements<Style>().ToList() ?? [];
-        var byId = styles.Where(s => s.StyleId?.Value is not null).ToDictionary(s => s.StyleId!.Value!, StringComparer.OrdinalIgnoreCase);
+        var byId = new Dictionary<string, Style>(StringComparer.OrdinalIgnoreCase);
+        foreach (var style in styles)
+            if (style.StyleId?.Value is { Length: > 0 } styleId)
+                byId.TryAdd(styleId, style);
 
         StyleInfo Resolve(Style style, int depth)
         {
@@ -144,14 +147,14 @@ public static partial class DocxReader
             .Where(id => id is not null);
         foreach (var id in ids)
         {
-            if (main.GetPartById(id!) is not ImagePart part)
+            if (!main.TryGetPartById(id!, out var openXmlPart) || openXmlPart is not ImagePart part)
                 continue;
             var extension = part.ContentType switch
             {
-                "image/jpeg" => ".jpg",
+                "image/jpeg" or "image/pjpeg" => ".jpg",
                 "image/png" => ".png",
                 "image/gif" => ".gif",
-                "image/bmp" => ".bmp",
+                "image/bmp" or "image/x-ms-bmp" => ".bmp",
                 _ => null,
             };
             if (extension is null)

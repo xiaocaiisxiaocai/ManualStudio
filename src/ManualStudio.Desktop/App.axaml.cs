@@ -40,8 +40,14 @@ public partial class App : Application
                 Converters.Assets = _services.Assets;
                 var window = new MainWindow();
                 _services.Dialogs = new DialogService(window);
-                window.DataContext = new MainViewModel(_services);
+                var mainViewModel = new MainViewModel(_services);
+                window.DataContext = mainViewModel;
                 desktop.MainWindow = window;
+                desktop.Exit += (_, _) =>
+                {
+                    Converters.ClearBitmapCache();
+                    _services?.Dispose();
+                };
             }
             catch (Exception ex)
             {

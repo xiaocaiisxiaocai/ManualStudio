@@ -122,9 +122,9 @@ public sealed class PreviewWorkbenchTests
                 window.CaptureRenderedFrame()!.Save(Path.Combine(output, "table-adjustment.png"), new PngBitmapEncoderOptions());
                 await tableSection.SaveCommand.ExecuteAsync(null);
                 dialogs.NextWordPath = Path.Combine(output, "preview-edited.docx");
-                await workbench.ExportDraftCommand.ExecuteAsync(null);
+                await workbench.ExportDraftForTestAsync();
                 using (var exported = WordprocessingDocument.Open(dialogs.NextWordPath, false))
-                    Assert.Contains("已核对规格", exported.MainDocumentPart!.Document.InnerText);
+                    Assert.Contains("已核对规格", exported.MainDocumentPart!.Document!.InnerText);
                 window.Width = 980; window.Height = 620;
                 Dispatcher.UIThread.RunJobs();
                 window.CaptureRenderedFrame()!.Save(Path.Combine(output, "preview-980.png"), new PngBitmapEncoderOptions());
@@ -169,15 +169,28 @@ public sealed class PreviewWorkbenchTests
                 var section = workbench.ManualPreview.First(s => s.Section.Blocks.OfType<NoticeBlock>().Any(n => n.Text.Contains("【待填：電源】")));
                 Assert.True(section.IsShared);
                 await section.AdjustCommand.ExecuteAsync(null);
-                var run = Assert.IsType<ModuleEditorViewModel>(section.Editor).Blocks.OfType<TextRunBlockViewModel>()
-                    .First(r => r.Markdown.Contains("【待填：電源】"));
+                var editorVm = Assert.IsType<ModuleEditorViewModel>(section.Editor);
+                var run = editorVm.Blocks.OfType<TextRunBlockViewModel>()
+                    .First(r => r.Markdown.Contains("{電源}"));
+                Assert.Null(run.ResolveField("電源"));
                 Dispatcher.UIThread.RunJobs();
+                // Verify the inline field pill rendered visually as an amber pending pill instead of raw braces.
+                var pills = window.GetVisualDescendants().OfType<Border>()
+                    .Where(b => b.Classes.Contains("field-pill") && Equals(b.Tag, "電源")).ToList();
+                Assert.NotEmpty(pills);
+                Assert.Contains("待填：電源", Assert.IsType<TextBlock>(pills[0].Child).Text);
                 var output = Path.Combine(RepoRoot(), "out", "preview-workbench-acceptance");
                 Directory.CreateDirectory(output);
                 window.CaptureRenderedFrame()!.Save(Path.Combine(output, "placeholder-editor.png"), new PngBitmapEncoderOptions());
 
-                // Select the orange marker (and the word after it) and type the value.
-                run.Markdown = run.Markdown.Replace("【待填：電源】 電源", "3相 380V 50Hz 電源");
+                // Click/fill the inline field pill: machine data updates while shared text keeps {電源}.
+                dialogs.NextText = "3相 380V 50Hz";
+                await run.FillFieldAsync("電源");
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("3相 380V 50Hz", run.ResolveField("電源"));
+                var updatedPill = window.GetVisualDescendants().OfType<Border>()
+                    .First(b => b.Classes.Contains("field-pill") && Equals(b.Tag, "電源"));
+                Assert.Equal("3相 380V 50Hz", Assert.IsType<TextBlock>(updatedPill.Child).Text);
                 await section.SaveCommand.ExecuteAsync(null);
 
                 Assert.True(services.Machines.Get(machine.Id)!.Variables.TryGetValue("電源", out var power),

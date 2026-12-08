@@ -101,10 +101,12 @@ public sealed class PlainManualWorkflowTests
                 // Text before the table is one box; the table keeps its own editor; the hidden option stays out of sight.
                 Assert.Equal(3, editor.DisplayBlocks.Count());
                 var texts = editor.Blocks.OfType<TextRunBlockViewModel>().ToList();
-                Assert.Equal($"设备 {machine.Code}，电源 380V。\n\n原说明", texts[0].Markdown);
-                Assert.DoesNotContain("{", texts.Last().Markdown);
+                // Real field tokens stay in Markdown and render visually as inline pills resolving to the machine's values.
+                Assert.Equal("设备 {型號}，电源 {電源}。\n\n原说明", texts[0].Markdown);
+                Assert.Equal(machine.Code, texts[0].ResolveField("型號"));
+                Assert.Equal("380V", texts[0].ResolveField("電源"));
                 Assert.Contains("{型號}", editor.BuildBlocks().OfType<ParagraphBlock>().First().Text);
-                texts[0].Markdown = $"设备 {machine.Code}，电源 380V。\n\n员工直接填写的新说明";
+                texts[0].Markdown = "设备 {型號}，电源 {電源}。\n\n员工直接填写的新说明";
                 editor.Blocks.OfType<TableBlockViewModel>().Single().SetCells(["项目", "内容"],
                     new List<IReadOnlyList<string>> { new[] { "电源", "380V" }, new[] { "备注", "改后的备注" } });
                 Dispatcher.UIThread.RunJobs();
@@ -128,9 +130,9 @@ public sealed class PlainManualWorkflowTests
                 dialogs.NextWordPath = Path.Combine(output, "plain-manual.docx");
                 main.OpenWorkbench(legacy.Id);
                 workbench = Assert.IsType<WorkbenchViewModel>(main.CurrentPage);
-                await workbench.ExportDraftCommand.ExecuteAsync(null);
+                await workbench.ExportDraftForTestAsync();
                 using var document = WordprocessingDocument.Open(dialogs.NextWordPath, false);
-                var text = document.MainDocumentPart!.Document.InnerText;
+                var text = document.MainDocumentPart!.Document!.InnerText;
                 Assert.Contains("员工直接填写的新说明", text);
                 Assert.Contains(machine.Code, text);
                 Assert.Contains("本册：" + workbench.ManualTitle, text);

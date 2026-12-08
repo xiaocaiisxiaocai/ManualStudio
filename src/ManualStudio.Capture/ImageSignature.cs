@@ -59,7 +59,7 @@ public sealed class ImageSignature
     /// <summary>Share of cells that differ noticeably (0 = identical, 1 = completely different).</summary>
     public double DifferenceTo(ImageSignature other)
     {
-        if (Math.Abs(Width * other.Height - other.Width * Height) > Math.Max(Width, other.Width) * 2)
+        if (Math.Abs((long)Width * other.Height - (long)other.Width * Height) > Math.Max(Width, other.Width) * 2L)
             return 1;
         var changed = 0;
         for (var i = 0; i < _mean.Length; i++)
@@ -79,19 +79,22 @@ public static class Images
         if (rect.Width <= 0 || rect.Height <= 0)
             throw new InvalidOperationException($"画面区域 {area.X},{area.Y},{area.Width}×{area.Height} 不在窗口内（窗口为 {bitmap.Width}×{bitmap.Height}）。");
         using var cropped = new SKBitmap(rect.Width, rect.Height);
-        bitmap.ExtractSubset(cropped, rect);
+        if (!bitmap.ExtractSubset(cropped, rect))
+            throw new InvalidOperationException($"无法裁剪画面区域（{rect.Width}×{rect.Height}）。");
         return Encode(cropped);
     }
 
     public static byte[] Encode(SKBitmap bitmap)
     {
-        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100)
+            ?? throw new InvalidOperationException("无法编码 PNG 图片。");
         return data.ToArray();
     }
 
     public static (int Width, int Height) SizeOf(byte[] image)
     {
-        using var codec = SKCodec.Create(new SKMemoryStream(image)) ?? throw new InvalidDataException("无法解码图片。");
+        using var stream = new SKMemoryStream(image);
+        using var codec = SKCodec.Create(stream) ?? throw new InvalidDataException("无法解码图片。");
         return (codec.Info.Width, codec.Info.Height);
     }
 }

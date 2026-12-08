@@ -16,10 +16,10 @@ public sealed record NodeContent(Module Module, int Version, string Title, List<
     public bool IsOutdated => Version < Module.Version;
 }
 
-/// <summary>Manual lifecycle and the workbench operations that touch both a manual and the library.</summary>
 /// <summary>A machine copy of a library module, the library version it was made from, and the library module now.</summary>
 public sealed record LibraryOrigin(Module Copy, Module Library, ModuleRevision? BasedOn);
 
+/// <summary>Manual lifecycle and the workbench operations that touch both a manual and the library.</summary>
 public sealed class ManualService(DataContextFactory factory, SettingsService settings, AssetStore assets)
 {
     /// <summary>For a node showing a machine copy of a library module (an override); null for anything else.</summary>
@@ -184,7 +184,42 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     public void Delete(int manualId)
     {
         using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
+        var moduleIds = db.ManualNodes.AsNoTracking()
+            .Where(n => n.ManualId == manualId && n.ModuleId != null)
+            .Select(n => n.ModuleId!.Value)
+            .Distinct()
+            .ToList();
         db.Manuals.Where(m => m.Id == manualId).ExecuteDelete();
+        var chapterPrefix = $"manual.chapter.{manualId}.";
+        db.Settings.Where(s => s.Key.StartsWith(chapterPrefix)).ExecuteDelete();
+        if (moduleIds.Count > 0)
+        {
+            // Fixed-point loop handles derived chains among per-manual modules while respecting bindings and skeletons.
+            var remaining = db.Modules.AsNoTracking().Where(m => moduleIds.Contains(m.Id)).ToList()
+                .Where(ManualChapterCatalogService.IsPerManual)
+                .ToList();
+            bool removedAny;
+            do
+            {
+                removedAny = false;
+                for (var i = remaining.Count - 1; i >= 0; i--)
+                {
+                    var candidate = remaining[i];
+                    if (db.ManualNodes.Any(n => n.ModuleId == candidate.Id)
+                        || db.Modules.Any(m => m.BaseModuleId == candidate.Id)
+                        || LibraryService.HasBindingDependency(db, candidate.Id, out _)
+                        || LibraryService.IsReferencedByTemplate(db, candidate))
+                        continue;
+                    db.Modules.Where(m => m.Id == candidate.Id).ExecuteDelete();
+                    db.Settings.Where(s => s.Key == ManualChapterCatalogService.SettingPrefix + candidate.Id).ExecuteDelete();
+                    remaining.RemoveAt(i);
+                    removedAny = true;
+                }
+            }
+            while (removedAny);
+        }
+        transaction.Commit();
     }
 
     /// <summary>
@@ -239,6 +274,129 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
             && db.ModuleRevisions.AsNoTracking().FirstOrDefault(r => r.ModuleId == module.Id && r.Version == pinned) is { } revision)
             return new NodeContent(module, pinned, revision.Title, revision.Blocks, revision.Condition);
         return new NodeContent(module, module.Version, module.Title, module.Blocks, module.Condition);
+    }
+
+    /// <summary>Loads content for every module node of a manual in one database round-trip instead of N+1 queries.</summary>
+    public Dictionary<ManualNode, NodeContent> LoadNodeContents(Manual manual)
+    {
+        var nodes = manual.Nodes.Where(n => n.ModuleId is not null).ToList();
+        if (nodes.Count == 0)
+            return [];
+        var moduleIds = nodes.Select(n => n.ModuleId!.Value).Distinct().ToList();
+        using var db = factory.Create();
+        var modules = db.Modules.AsNoTracking().Where(m => moduleIds.Contains(m.Id)).ToDictionary(m => m.Id);
+        var pinnedKeys = nodes
+            .Where(n => n.PinnedVersion is int p && modules.TryGetValue(n.ModuleId!.Value, out var m) && p != m.Version)
+            .Select(n => (ModuleId: n.ModuleId!.Value, Version: n.PinnedVersion!.Value))
+            .Distinct()
+            .ToList();
+        var revisions = new Dictionary<(int ModuleId, int Version), ModuleRevision>();
+        if (pinnedKeys.Count > 0)
+        {
+            var pinnedModuleIds = pinnedKeys.Select(k => k.ModuleId).Distinct().ToList();
+            foreach (var rev in db.ModuleRevisions.AsNoTracking().Where(r => pinnedModuleIds.Contains(r.ModuleId)).ToList())
+                revisions[(rev.ModuleId, rev.Version)] = rev;
+        }
+        var result = new Dictionary<ManualNode, NodeContent>();
+        foreach (var node in nodes)
+        {
+            if (!modules.TryGetValue(node.ModuleId!.Value, out var module))
+                continue;
+            if (node.PinnedVersion is int pinned && pinned != module.Version
+                && revisions.TryGetValue((module.Id, pinned), out var revision))
+                result[node] = new NodeContent(module, pinned, revision.Title, revision.Blocks, revision.Condition);
+            else
+                result[node] = new NodeContent(module, module.Version, module.Title, module.Blocks, module.Condition);
+        }
+        return result;
+    }
+
+    /// <summary>Atomically applies profile-value unification across multiple sections and stores the machine variable in one transaction.</summary>
+    internal ProfileUnifyResult ApplyProfileValues(Manual manual, string? variableKey, string? variableValue,
+        IReadOnlyList<(ManualNode Node, int ModuleId, bool IsShared, string Title, List<Block> Blocks, Condition? Condition, int Replacements, int Notices)> updates,
+        string? author)
+    {
+        if (updates.Count == 0 && (variableKey is null || variableValue is null))
+            return new ProfileUnifyResult(0, 0, 0);
+        using var state = new ManualObjectState(manual);
+        using var db = factory.Create();
+        using var transaction = db.Database.BeginTransaction();
+        var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
+        var lineage = DataHelpers.LoadLineage(db, manual.MachineId);
+        var structureChanged = false;
+        int modules = 0, replacements = 0, notices = 0;
+        var detachedSources = new HashSet<int>();
+
+        foreach (var item in updates)
+        {
+            var module = db.Modules.Find(item.ModuleId);
+            if (module is null)
+                continue;
+            // Never overwrite a newer shared library module with content loaded from a legacy pinned revision.
+            var pinnedOlder = item.Node.PinnedVersion is int pinned && pinned != module.Version;
+            if (item.IsShared && !pinnedOlder)
+            {
+                if (DataHelpers.ApplyContent(db, module, module.Title, item.Blocks, module.Condition, author, null))
+                    ManualWriteGuard.InvalidateReferences(db, module.Id, manual.Id);
+            }
+            else
+            {
+                var usedOutsideManual = db.ManualNodes.Any(n => n.ModuleId == module.Id && n.ManualId != manual.Id);
+                var usedElsewhereInManual = manual.Nodes.Any(n => n.ModuleId == module.Id && !ReferenceEquals(n, item.Node));
+                var sharedElsewhere = usedOutsideManual || usedElsewhereInManual;
+                if (pinnedOlder || ModuleResolver.RequiresCopyOnEdit(module, lineage) || sharedElsewhere)
+                {
+                    var baseVersion = item.Node.PinnedVersion ?? module.Version;
+                    var copy = ModuleEditing.CreateMachineCopy(module, baseVersion, lineage, item.Title, item.Blocks, item.Condition, trackBase: true);
+                    if (sharedElsewhere) copy.Key = $"manual.{manual.Id}.edit.{Guid.NewGuid():N}";
+                    var created = new EfModuleStore(db).Add(copy, author, $"由「{module.Title}」v{baseVersion} 建立本機型版本");
+                    ModuleEditing.Attach(item.Node, created);
+                    structureChanged = true;
+                    if (!usedOutsideManual && ManualChapterCatalogService.IsPerManual(module))
+                        detachedSources.Add(module.Id);
+                }
+                else
+                {
+                    DataHelpers.ApplyContent(db, module, item.Title, item.Blocks, item.Condition, author, null);
+                    if (item.Node.PinnedVersion is not null)
+                    {
+                        item.Node.PinnedVersion = null;
+                        structureChanged = true;
+                    }
+                }
+            }
+            modules++;
+            replacements += item.Replacements;
+            notices += item.Notices;
+        }
+
+        if (structureChanged)
+            SaveStructureCore(db, manual);
+        foreach (var sourceId in detachedSources)
+        {
+            var source = db.Modules.AsNoTracking().FirstOrDefault(m => m.Id == sourceId);
+            if (source is not null
+                && !db.ManualNodes.Any(n => n.ModuleId == sourceId)
+                && !db.Modules.Any(m => m.BaseModuleId == sourceId)
+                && !LibraryService.HasBindingDependency(db, sourceId, out _)
+                && !LibraryService.IsReferencedByTemplate(db, source))
+            {
+                db.Modules.Where(m => m.Id == sourceId).ExecuteDelete();
+                db.Settings.Where(s => s.Key == ManualChapterCatalogService.SettingPrefix + sourceId).ExecuteDelete();
+            }
+        }
+        if (variableKey is not null && variableValue is not null)
+        {
+            var machine = db.Machines.Find(manual.MachineId) ?? throw new InvalidOperationException("找不到機型。");
+            var variables = new Dictionary<string, string>(machine.Variables) { [variableKey] = variableValue };
+            machine.Variables = variables;
+            machine.UpdatedAt = DateTime.Now;
+        }
+        db.SaveChanges();
+        transaction.Commit();
+        manual.UpdatedAt = next;
+        state.Complete();
+        return new ProfileUnifyResult(modules, replacements, notices);
     }
 
     /// <summary>
@@ -338,8 +496,14 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         var overrideId = module.Id;
         SaveStructureCore(db, manual);
         // The reference count is checked in the same transaction as the rewrite, so nothing can slip in between.
-        if (!db.ManualNodes.Any(n => n.ModuleId == overrideId))
+        if (!db.ManualNodes.Any(n => n.ModuleId == overrideId)
+            && !db.Modules.Any(m => m.BaseModuleId == overrideId)
+            && !LibraryService.HasBindingDependency(db, overrideId, out _)
+            && !LibraryService.IsReferencedByTemplate(db, module))
+        {
             db.Modules.Where(m => m.Id == overrideId).ExecuteDelete();
+            db.Settings.Where(s => s.Key == ManualChapterCatalogService.SettingPrefix + overrideId).ExecuteDelete();
+        }
         db.SaveChanges();
         transaction.Commit();
         manual.UpdatedAt = next;
@@ -365,7 +529,7 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
         var next = ManualWriteGuard.Advance(db, manual.Id, manual.UpdatedAt);
         var module = new EfModuleStore(db).Add(new Module
             {
-                Key = $"m{manual.MachineId}.{Guid.NewGuid():N}"[..20],
+                Key = $"manual.{manual.Id}.local.{Guid.NewGuid():N}"[..32],
                 Title = title,
                 Type = type,
                 Scope = ModuleScope.Machine,
@@ -439,7 +603,7 @@ public sealed class ManualService(DataContextFactory factory, SettingsService se
     public ManualSnapshot CreateSnapshot(Manual manual, RenderedManual rendered, string? note)
         => CreateSnapshots(manual, [(rendered, note)]).Single();
 
-    /// <summary>Records every language of one release together; a failure never leaves a partial set of snapshots.</summary>
+    /// <summary>Records all snapshots of one formal release in one transaction so a failure never leaves partial state.</summary>
     public IReadOnlyList<ManualSnapshot> CreateSnapshots(Manual manual, IReadOnlyList<(RenderedManual Manual, string? Note)> releases)
     {
         using var db = factory.Create();

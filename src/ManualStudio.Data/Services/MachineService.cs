@@ -130,8 +130,19 @@ public sealed class MachineService(DataContextFactory factory)
         }
 
         // Released snapshots contain their own resolved text. Keep them and all asset files intact.
-        db.Modules.Where(m => moduleIds.Contains(m.Id)).ExecuteDelete();
-        // Machine-scope label entries have no foreign key; without this they would linger invisible forever.
+        if (moduleIds.Count > 0)
+        {
+            // Clear internal self-references among modules owned by this machine before deleting under FK enforcement.
+            db.Modules.Where(m => moduleIds.Contains(m.Id) && m.BaseModuleId != null)
+                .ExecuteUpdate(s => s.SetProperty(m => m.BaseModuleId, (int?)null));
+            db.Modules.Where(m => moduleIds.Contains(m.Id)).ExecuteDelete();
+        }
+        // Clear any legacy stray MachineId on non-Machine modules/labels so FK Restrict does not fail and FK Cascade never deletes shared labels.
+        db.Modules.Where(m => m.Scope != ModuleScope.Machine && m.MachineId == machineId)
+            .ExecuteUpdate(s => s.SetProperty(m => m.MachineId, (int?)null));
+        db.LabelEntries.Where(e => e.Scope != ModuleScope.Machine && e.MachineId == machineId)
+            .ExecuteUpdate(s => s.SetProperty(e => e.MachineId, (int?)null));
+        // Explicitly remove machine-scoped label entries (also enforced by FK_LabelEntries_Machines_MachineId Cascade).
         db.LabelEntries.Where(e => e.Scope == ModuleScope.Machine && e.MachineId == machineId).ExecuteDelete();
         var settingKeys = moduleIds.Select(id => ManualChapterCatalogService.SettingPrefix + id)
             .Append($"six-chapter.bindings.{machineId}").ToList();

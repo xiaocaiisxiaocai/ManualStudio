@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using ManualStudio.AI;
 using ManualStudio.Assembly;
 using ManualStudio.Core.Model;
@@ -24,13 +23,15 @@ public static class SixChapterConflictChecks
         var pressures = new List<(RenderedSection Section, string Key, string Value)>();
         foreach (var section in sections)
         {
+            var ownModelKey = VariableDetector.KeyOf(VariableDetector.Kind.Model, manual.MachineCode);
             foreach (var text in section.Blocks.SelectMany(b => b.Texts()))
             {
-                foreach (Match match in Regex.Matches(text, @"(?<![A-Z0-9])[A-Z]{2,8}[-－]\d{2,6}[A-Z0-9]*(?:\([A-Z]+\))?", RegexOptions.IgnoreCase))
+                foreach (var modelCode in VariableDetector.FindValues(VariableDetector.Kind.Model, text))
                 {
-                    if (match.Value.Equals(manual.MachineCode, StringComparison.OrdinalIgnoreCase)) continue;
-                    findings.Add(new AiFinding(section.Heading, text,
-                        $"出现其他型号 {match.Value}，请核对是否沿用旧内容。", "核实适用机型，料件和配套设备型号可记录为合理差异。", IssueSeverity.Warning, section.NodeId));
+                    if (string.Equals(VariableDetector.KeyOf(VariableDetector.Kind.Model, modelCode), ownModelKey, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    findings.Add(new AiFinding(section.EffectiveHeading, text,
+                        $"出现其他型号 {modelCode}，请核对是否沿用旧内容。", "核实适用机型，料件和配套设备型号可记录为合理差异。", IssueSeverity.Warning, section.NodeId));
                 }
                 // Supply voltages only, as at import: DC and 24V control circuits are not a second supply.
                 foreach (var value in VariableDetector.FindValues(VariableDetector.Kind.Power, text))
@@ -52,8 +53,8 @@ public static class SixChapterConflictChecks
         if (groups.Count < 2)
             return;
         var quote = string.Join("\n", groups.Select(g =>
-            $"{g.First().Value}（{g.Count()} 处）：{string.Join("、", g.Select(v => v.Section.Heading).Distinct())}"));
-        findings.Add(new AiFinding(found[0].Section.Heading, quote,
+            $"{g.First().Value}（{g.Count()} 处）：{string.Join("、", g.Select(v => v.Section.EffectiveHeading).Distinct())}"));
+        findings.Add(new AiFinding(found[0].Section.EffectiveHeading, quote,
             $"{problem} {string.Join("/", groups.Select(g => g.First().Value))}，请核对用途。", suggestion, IssueSeverity.Warning, found[0].Section.NodeId));
     }
 
@@ -64,10 +65,10 @@ public static class SixChapterConflictChecks
         foreach (var item in proposed)
         {
             var section = sections.FirstOrDefault(s => s.NodeId == item.NodeId)
-                ?? sections.FirstOrDefault(s => s.Heading == item.Section);
+                ?? sections.FirstOrDefault(s => s.Heading == item.Section || s.EffectiveHeading == item.Section);
             if (section is null || string.IsNullOrWhiteSpace(item.Quote)) continue;
             if (!ManualText.ContainsQuote(section.Blocks, item.Quote)) continue;
-            accepted.Add(item with { NodeId = section.NodeId, Section = section.Heading });
+            accepted.Add(item with { NodeId = section.NodeId, Section = section.EffectiveHeading });
         }
         return accepted.DistinctBy(f => (f.NodeId, f.Quote, f.Problem)).ToList();
     }

@@ -87,8 +87,15 @@ internal static class RealWindowTestEnvironment
     public static string? FindManualStudioExe()
     {
         var root = FindProjectRoot();
-        var path = root is null ? null : Path.Combine(root.FullName, "src", "ManualStudio.Desktop", "bin", "Debug", "net10.0", "win-x64", "ManualStudio.exe");
-        return path is not null && File.Exists(path) ? path : null;
+        if (root is null) return null;
+        var isRelease = AppContext.BaseDirectory.Contains($"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase);
+        var configs = isRelease ? new[] { "Release", "Debug" } : new[] { "Debug", "Release" };
+        foreach (var config in configs)
+        {
+            var path = Path.Combine(root.FullName, "src", "ManualStudio.Desktop", "bin", config, "net10.0", "win-x64", "ManualStudio.exe");
+            if (File.Exists(path)) return path;
+        }
+        return null;
     }
 
     public static string? DiscoverySkipReason()

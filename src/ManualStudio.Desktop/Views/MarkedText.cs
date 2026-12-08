@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
+using ManualStudio.Core.Text;
 
 namespace ManualStudio.Desktop.Views;
 
@@ -48,7 +49,10 @@ public static partial class MarkedText
         {
             if (marker is null)
             {
-                inlines.Add(new Run(text));
+                foreach (var run in InlineText.Parse(text))
+                    inlines.Add(run.Bold
+                        ? new Run(run.Text) { FontWeight = FontWeight.Bold }
+                        : new Run(run.Text));
                 continue;
             }
             var missing = marker == Kind.Missing;

@@ -33,6 +33,9 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     [ObservableProperty] public partial string Status { get; set; } = "";
 
     [ObservableProperty] public partial bool IsTesting { get; set; }
+    [ObservableProperty] public partial bool IsBackupBusy { get; set; }
+    private bool _restoreInProgress;
+    private CancellationTokenSource? _testAiCts;
 
     [ObservableProperty] public partial string AiEndpoint { get; set; } = "";
     [ObservableProperty] public partial string AiKey { get; set; } = "";
@@ -96,8 +99,7 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
         Author = services.Settings.Get(SettingKeys.Author) ?? "";
         TemplatePath = services.Settings.Get(SettingKeys.WordTemplate) ?? "";
         LogoAsset = services.Settings.Get(SettingKeys.CoverLogo);
-        LogoPreview?.Dispose();
-        LogoPreview = services.Assets.Exists(LogoAsset) ? new Bitmap(services.Assets.GetPath(LogoAsset!)) : null;
+        ReplaceLogoPreview(LoadLogoBitmap(LogoAsset));
 
         var values = services.Settings.GlobalVariables();
         GlobalVariables.Clear();
@@ -146,14 +148,49 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     [RelayCommand]
     private void ClearTemplate() => TemplatePath = "";
 
+    private Bitmap? LoadLogoBitmap(string? asset)
+    {
+        if (!services.Assets.Exists(asset))
+            return null;
+        try
+        {
+            using var stream = File.OpenRead(services.Assets.GetPath(asset!));
+            return new Bitmap(stream);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            return null;
+        }
+    }
+
+    private void ReplaceLogoPreview(Bitmap? next)
+    {
+        var previous = LogoPreview;
+        LogoPreview = next;
+        if (previous is null || ReferenceEquals(previous, next))
+            return;
+        if (Avalonia.Application.Current is not null && Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+            Avalonia.Threading.Dispatcher.UIThread.Post(previous.Dispose, Avalonia.Threading.DispatcherPriority.Background);
+        else
+            previous.Dispose();
+    }
+
     [RelayCommand]
     private async Task ChangeLogo()
     {
         if (await services.Dialogs.PickImageAsync() is not { } path)
             return;
-        LogoAsset = services.Assets.Import(path);
-        LogoPreview?.Dispose();
-        LogoPreview = new Bitmap(services.Assets.GetPath(LogoAsset));
+        try
+        {
+            LogoAsset = services.Assets.Import(path);
+            ReplaceLogoPreview(LoadLogoBitmap(LogoAsset));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            UiLog.Failure(ex);
+            Status = "无法加载图片：" + ex.Message;
+        }
     }
 
     [RelayCommand]
@@ -165,8 +202,7 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     private void ClearLogo()
     {
         LogoAsset = null;
-        LogoPreview?.Dispose();
-        LogoPreview = null;
+        ReplaceLogoPreview(null);
     }
 
     [RelayCommand]
@@ -178,12 +214,16 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     [RelayCommand]
     private async Task Backup()
     {
+        if (IsBackupBusy)
+            return;
         var name = $"ManualStudio备份-{DateTime.Now:yyyyMMdd-HHmm}.zip";
         if (await services.Dialogs.SaveFileAsync("备份全部数据", name, "备份文件", "zip", null) is not { } path)
             return;
+        IsBackupBusy = true;
+        BackupStatus = "正在创建备份…";
         try
         {
-            var info = services.Backups.Create(path);
+            var info = await Task.Run(() => services.Backups.Create(path));
             BackupStatus = $"已备份：机型 {info.Machines}，手册 {info.Manuals}，模块 {info.Modules}，图片 {info.Pictures} 张。请把备份文件另存到其他磁盘或网盘。";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
@@ -191,65 +231,88 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
             UiLog.Failure(ex);
             BackupStatus = "备份失败：" + ex.Message;
         }
+        finally
+        {
+            IsBackupBusy = false;
+        }
     }
 
     /// <summary>Replaces all data with a backup, after showing what it contains; the app then restarts.</summary>
     [RelayCommand]
     private async Task Restore()
     {
-        if (!await CanRestoreAsync()) return;
-        if (await services.Dialogs.PickFileAsync("从备份恢复", "备份文件", ["*.zip"]) is not { } path)
+        if (_restoreInProgress || IsBackupBusy)
             return;
-        BackupInfo info;
+        _restoreInProgress = true;
         try
         {
-            info = services.Backups.Inspect(path);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or System.Text.Json.JsonException)
-        {
-            UiLog.Failure(ex);
-            await services.Dialogs.ShowMessageAsync("无法读取备份", ex.Message);
-            return;
-        }
-        var pictures = info.HasPictures ? $"图片 {info.Pictures} 张" : "不含图片（自动备份，图片仍用数据文件夹中的）";
-        if (!await services.Dialogs.ConfirmAsync("从备份恢复",
-                $"备份时间：{info.CreatedAt:yyyy-MM-dd HH:mm}（ManualStudio {info.AppVersion}）\n内容：机型 {info.Machines}，手册 {info.Manuals}，模块 {info.Modules}，{pictures}\n\n"
-                + "恢复会用备份替换当前的全部数据；当前数据库会先另存为 manualstudio.before-restore-日期.db 留底。恢复后软件会自动重新启动。",
-                "恢复"))
-            return;
-        // File selection and confirmation yield to the dispatcher: a task may have started since the first check.
-        if (!await CanRestoreAsync()) return;
-        try
-        {
-            RestoreData(path);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or AggregateException)
-        {
-            UiLog.Failure(ex);
-            await services.Dialogs.ShowMessageAsync("恢复失败", ex.Message);
-            return;
-        }
-        // Do this before showing any asynchronous dialog: closing now must not save old form values into the new DB.
-        prepareForRestoredDataExit?.Invoke();
-        try
-        {
-            await services.Dialogs.ShowMessageAsync("恢复完成", "已从备份恢复。ManualStudio 现在重新启动。");
-            System.Diagnostics.Process.Start(Environment.ProcessPath!);
-        }
-        catch (Exception ex)
-        {
-            UiLog.Failure(ex);
+            if (!await CanRestoreAsync()) return;
+            if (await services.Dialogs.PickFileAsync("从备份恢复", "备份文件", ["*.zip"]) is not { } path)
+                return;
+            BackupInfo info;
             try
             {
-                await services.Dialogs.ShowMessageAsync("请重新打开软件",
-                    "数据已恢复，但未能自动重新启动。关闭后请重新打开 ManualStudio。\n" + ex.Message);
+                info = await Task.Run(() => services.Backups.Inspect(path));
             }
-            catch (Exception dialogError) { UiLog.Failure(dialogError); }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or System.Text.Json.JsonException)
+            {
+                UiLog.Failure(ex);
+                await services.Dialogs.ShowMessageAsync("无法读取备份", ex.Message);
+                return;
+            }
+            var pictures = info.HasPictures ? $"图片 {info.Pictures} 张" : "不含图片（自动备份，图片仍用数据文件夹中的）";
+            if (!await services.Dialogs.ConfirmAsync("从备份恢复",
+                    $"备份时间：{info.CreatedAt:yyyy-MM-dd HH:mm}（ManualStudio {info.AppVersion}）\n内容：机型 {info.Machines}，手册 {info.Manuals}，模块 {info.Modules}，{pictures}\n\n"
+                    + "恢复会用备份替换当前的全部数据；当前数据库会先另存为 manualstudio.before-restore-日期.db 留底。恢复后软件会自动重新启动。",
+                    "恢复"))
+                return;
+            // File selection and confirmation yield to the dispatcher: a task may have started since the first check.
+            if (!await CanRestoreAsync()) return;
+            IsBackupBusy = true;
+            try
+            {
+                // Release cached file handles on bitmaps before backup restore replaces assets on disk.
+                Converters.ClearBitmapCache();
+                ReplaceLogoPreview(null);
+                await Task.Run(() => RestoreData(path));
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or AggregateException)
+            {
+                UiLog.Failure(ex);
+                ReplaceLogoPreview(LoadLogoBitmap(LogoAsset));
+                await services.Dialogs.ShowMessageAsync("恢复失败", ex.Message);
+                return;
+            }
+            finally
+            {
+                IsBackupBusy = false;
+            }
+            // Do this before showing any asynchronous dialog: closing now must not save old form values into the new DB.
+            prepareForRestoredDataExit?.Invoke();
+            try
+            {
+                await services.Dialogs.ShowMessageAsync("恢复完成", "已从备份恢复。ManualStudio 现在重新启动。");
+                System.Diagnostics.Process.Start(Environment.ProcessPath!);
+            }
+            catch (Exception ex)
+            {
+                UiLog.Failure(ex);
+                try
+                {
+                    await services.Dialogs.ShowMessageAsync("请重新打开软件",
+                        "数据已恢复，但未能自动重新启动。关闭后请重新打开 ManualStudio。\n" + ex.Message);
+                }
+                catch (Exception dialogError) { UiLog.Failure(dialogError); }
+            }
+            finally
+            {
+                // Never return to forms bound to the database which has just been replaced, even if relaunch failed.
+                (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            }
         }
         finally
         {
-            // Never return to forms bound to the database which has just been replaced, even if relaunch failed.
-            (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            _restoreInProgress = false;
         }
     }
 
@@ -267,6 +330,86 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
         Directory.CreateDirectory(services.Paths.BackupsDir);
         services.Dialogs.OpenWithShell(services.Paths.BackupsDir);
     }
+
+    [RelayCommand]
+    private async Task CleanupUnusedAssets()
+    {
+        if (IsBackupBusy)
+            return;
+        if (hasRunningOperations?.Invoke() == true)
+        {
+            BackupStatus = "当前有进行中的任务，请等待完成后再清理未引用图片。";
+            return;
+        }
+        IsBackupBusy = true;
+        BackupStatus = "正在扫描未引用图片…";
+        try
+        {
+            var preview = await Task.Run(() => services.AssetGc.Preview());
+            if (preview.AbortedOnError)
+            {
+                BackupStatus = "未执行清理：扫描引用记录时出现异常，已中止以避免误删（" + preview.Error + "）。";
+                return;
+            }
+            if (preview.DeletedFiles == 0 && preview.CleanedTempFiles == 0 && preview.CleanedCalloutFiles == 0)
+            {
+                BackupStatus = preview.SkippedRecent > 0
+                    ? $"暂无可立即清理的旧文件（共扫描 {preview.ScannedFiles} 张，引用中 {preview.ReferencedFiles} 张；另有 {preview.SkippedRecent} 张 24 小时内新建的未引用图片已保留保护）。"
+                    : $"无需清理：共扫描 {preview.ScannedFiles} 张图片，全部都在手册、历史版本或自动备份中。";
+                return;
+            }
+            var summary = $"发现可安全清理的旧文件：\n"
+                + $"· 未引用图片：{preview.DeletedFiles} 张（约 {FormatBytes(preview.DeletedBytes)}）\n"
+                + $"· 临时文件：{preview.CleanedTempFiles} 个\n"
+                + $"· 标注缓存：{preview.CleanedCalloutFiles} 个\n\n"
+                + "已自动保护：所有手册、历史版本、已发布快照及最近 7 天自动备份引用的图片"
+                + (preview.SkippedRecent > 0 ? $"，以及 {preview.SkippedRecent} 张 24 小时内新建的图片" : "")
+                + "。\n\n确定永久删除这些无用文件吗？";
+            if (!await services.Dialogs.ConfirmAsync("清理无用图片", summary, "清理"))
+            {
+                BackupStatus = "已取消清理无用图片。";
+                return;
+            }
+            if (hasRunningOperations?.Invoke() == true)
+            {
+                BackupStatus = "当前有进行中的任务，已取消清理未引用图片。";
+                return;
+            }
+            BackupStatus = "正在清理未引用图片…";
+            var report = await Task.Run(() => services.AssetGc.Collect());
+            if (report.AbortedOnError)
+            {
+                BackupStatus = "未执行清理：扫描引用记录时出现异常，已中止以避免误删（" + report.Error + "）。";
+            }
+            else if (report.DeletedFiles == 0 && report.CleanedTempFiles == 0 && report.CleanedCalloutFiles == 0)
+            {
+                BackupStatus = report.SkippedRecent > 0
+                    ? $"暂无可立即清理的旧文件（共扫描 {report.ScannedFiles} 张，引用中 {report.ReferencedFiles} 张；另有 {report.SkippedRecent} 张 24 小时内新建的未引用图片已保留保护）。"
+                    : $"无需清理：共扫描 {report.ScannedFiles} 张图片，全部都在手册、历史版本或自动备份中。";
+            }
+            else
+            {
+                BackupStatus = $"清理完成：删除未引用图片 {report.DeletedFiles} 张（释放 {FormatBytes(report.DeletedBytes)}），临时文件 {report.CleanedTempFiles} 个，标注缓存 {report.CleanedCalloutFiles} 个；保留近期图片 {report.SkippedRecent} 张。";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException
+            or InvalidDataException or System.Text.Json.JsonException or NotSupportedException or FormatException)
+        {
+            UiLog.Failure(ex);
+            BackupStatus = "清理失败：" + ex.Message;
+        }
+        finally
+        {
+            IsBackupBusy = false;
+        }
+    }
+
+    private static string FormatBytes(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / (1024.0 * 1024.0):0.##} MB",
+        >= 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => $"{bytes} B",
+    };
 
     [RelayCommand]
     private void OpenLogs()
@@ -292,12 +435,27 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
         }
     }
 
+    [RelayCommand]
+    private void CancelTestAi() => _testAiCts?.Cancel();
+
     /// <summary>Saves the AI settings and sends one short request with them.</summary>
     [RelayCommand]
     private async Task TestAi()
     {
-        if (!SaveCore())
+        if (IsTesting)
+            return;
+        try
         {
+            if (!SaveCore())
+            {
+                AiStatus = "未执行连接测试：" + Status;
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "保存失败：" + ex.Message;
             AiStatus = "未执行连接测试：" + Status;
             return;
         }
@@ -307,14 +465,20 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
             AiStatus = problem;
             return;
         }
+        using var cts = new CancellationTokenSource();
+        _testAiCts = cts;
         IsTesting = true;
         AiStatus = "测试中…";
         try
         {
-            var result = await services.Ai.TestAsync(services.Ai.Options());
+            var result = await services.Ai.TestAsync(services.Ai.Options(), cts.Token);
             AiStatus = $"连接成功，JSON 输出检查通过。请求模型：{result.RequestedModel}；接口返回标识：{result.ReportedModel ?? "未提供"}。";
             if (result.ReportedModel is not null && !string.Equals(result.RequestedModel, result.ReportedModel, StringComparison.OrdinalIgnoreCase))
                 AiStatus += " 返回标识与请求不同，请核对接口的模型映射。";
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            AiStatus = "已取消连接测试。";
         }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {
@@ -323,6 +487,7 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
         }
         finally
         {
+            if (ReferenceEquals(_testAiCts, cts)) _testAiCts = null;
             IsTesting = false;
         }
     }
@@ -330,10 +495,18 @@ public sealed partial class SettingsViewModel(AppServices services, LibraryViewM
     [RelayCommand]
     private void Save()
     {
-        if (!SaveCore())
-            return;
-        Activate();
-        Status = "设置已保存。";
+        try
+        {
+            if (!SaveCore())
+                return;
+            Activate();
+            Status = "设置已保存。";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            Status = "保存失败：" + ex.Message;
+        }
     }
 
     /// <summary>

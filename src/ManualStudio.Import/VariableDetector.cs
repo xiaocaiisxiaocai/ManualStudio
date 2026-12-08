@@ -16,10 +16,28 @@ public static partial class VariableDetector
     [GeneratedRegex(@"(?<![A-Za-z0-9\-])(?:[A-Z]{3,6}(?:[/／][A-Z]{1,6}|(?:\([A-Z0-9]{1,4}\)|（[A-Z0-9]{1,4}）)[A-Z]{0,4})?)-\d{2,5}[A-Z0-9]{0,6}(?:[ \t]*(?:\([A-Z0-9]{1,6}\)|（[A-Z0-9]{1,6}）))?(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex ModelCode();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:(?:3|三|單|单|1)\s*相(?:\s*(?:3|4|5|三|四|五)\s*[線线])?\s*)?(?:AC\s*)?(?:110|200|220|230|380|400|415|440)\s*V(?:\s*/?\s*\d{2}\s*H[Zz])?", RegexOptions.IgnoreCase)]
+    private static readonly HashSet<string> NonModelPrefixes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ISO", "IEC", "CNS", "DIN", "JIS", "ANSI", "IEEE", "SEMI", "ROHS", "REACH",
+        "NFPA", "NEMA", "ASTM",
+        "ALM", "ERR", "WAR", "WARN", "MSG",
+        "USB", "TCP", "UDP", "COM", "CAN", "LED", "LCD", "PLC", "HMI", "CPU",
+        "HDMI", "DVI", "GPIO", "UART", "MODBUS",
+    };
+
+    /// <summary>True when a code looks like an industry standard, alarm code or interface tag rather than a machine model.</summary>
+    public static bool IsNonModelCode(string value)
+    {
+        var dash = value.IndexOfAny(['-', '－']);
+        return dash > 0 && NonModelPrefixes.Contains(value[..dash]);
+    }
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9\-])(?:(?:3|三|單|单|1)\s*相(?:\s*(?:3|4|5|三|四|五)\s*[線线])?\s*)?(?:AC\s*)?(?:110|200|220|230|380|400|415|440)\s*V(?:AC)?(?:\s*/?\s*\d{2}(?:\s*[/／]\s*\d{2})?\s*H[Zz])?(?!\s*DC\b)", RegexOptions.IgnoreCase)]
     private static partial Regex SupplyVoltage();
 
-    [GeneratedRegex(@"\d+(?:\.\d+)?\s*MPa", RegexOptions.IgnoreCase)]
+    // Captures single values (0.5 MPa) as well as range/tolerance specs (0.4~0.6 MPa, 0.4-0.6 MPa, 0.5±0.05 MPa) as one unit.
+    // Restrict hyphen ranges to decimal lower bounds so numbered prefixes like "2-0.5 MPa" do not absorb the item number.
+    [GeneratedRegex(@"(?<![\d.])(?:(?:\d+(?:\.\d+)?\s*[~～–—±]|\d+\.\d+\s*\-)\s*)?\d+(?:\.\d+)?\s*MPa", RegexOptions.IgnoreCase)]
     private static partial Regex AirPressure();
 
     [GeneratedRegex(@"\s+")]
@@ -29,7 +47,7 @@ public static partial class VariableDetector
 
     /// <summary>Distinct model references in one string, preserving their first spelling and order.</summary>
     public static IReadOnlyList<string> FindModels(string text) =>
-        Distinct(ModelCode().Matches(text).Cast<Match>().Select(m => m.Value), VariableCatalog.Model);
+        Distinct(ModelCode().Matches(text).Cast<Match>().Select(m => m.Value).Where(v => !IsNonModelCode(v)), VariableCatalog.Model);
 
     /// <summary>The machine values a reference manual can disagree on: supply, air pressure and model references.</summary>
     public enum Kind { Power, Air, Model }
@@ -48,9 +66,11 @@ public static partial class VariableDetector
         _ => ModelCode(),
     };
 
-    /// <summary>Spellings of one kind in a text (DC voltages excluded), in order of appearance.</summary>
+    /// <summary>Spellings of one kind in a text (DC voltages and standard/alarm codes excluded), in order of appearance.</summary>
     public static IReadOnlyList<string> FindValues(Kind kind, string text) =>
-        PatternOf(kind).Matches(text).Cast<Match>().Where(m => kind != Kind.Power || !IsDcVoltage(text, m)).Select(m => m.Value.Trim()).ToList();
+        PatternOf(kind).Matches(text).Cast<Match>()
+            .Where(m => AcceptMatch(kind, text, m))
+            .Select(m => m.Value.Trim()).ToList();
 
     /// <summary>Spellings that mean the same value (AC220V, 220 V, 220v) share a key.</summary>
     public static string KeyOf(Kind kind, string value) => ValueKey(VariableOf(kind), value);
@@ -58,8 +78,15 @@ public static partial class VariableDetector
     /// <summary>Replaces the values for which <paramref name="pick"/> is true (given the key) with the kind's variable.</summary>
     public static string ReplaceValues(Kind kind, string text, Func<string, bool> pick) =>
         PatternOf(kind).Replace(text, match =>
-            (kind != Kind.Power || !IsDcVoltage(text, match)) && pick(KeyOf(kind, match.Value.Trim()))
+            AcceptMatch(kind, text, match) && pick(KeyOf(kind, match.Value.Trim()))
                 ? "{" + VariableOf(kind) + "}" : match.Value);
+
+    private static bool AcceptMatch(Kind kind, string text, Match match) => kind switch
+    {
+        Kind.Power => !IsDcVoltage(text, match),
+        Kind.Model => !IsNonModelCode(match.Value),
+        _ => true,
+    };
 
     /// <summary>The 【待確認】 notice that the import puts into every section naming one of several values of this kind.</summary>
     public static bool IsConflictNotice(Kind kind, Block block) =>
@@ -73,7 +100,7 @@ public static partial class VariableDetector
     /// <summary>Collects and safely applies model, supply-voltage and air-pressure variables to a structured import.</summary>
     public static void Apply(ImportedDocument document)
     {
-        var modelOccurrences = Collect(document, ModelCode());
+        var modelOccurrences = Collect(document, ModelCode(), (_, match) => !IsNonModelCode(match.Value));
         var powerOccurrences = Collect(document, SupplyVoltage(), (text, match) => !IsDcVoltage(text, match));
         var airOccurrences = Collect(document, AirPressure());
         var modelValues = Distinct(modelOccurrences.Select(o => o.Value), VariableCatalog.Model);
@@ -88,6 +115,8 @@ public static partial class VariableDetector
         if (modelVariables.Count > 0)
             Map(document, (text, section) => ModelCode().Replace(text, match =>
             {
+                if (IsNonModelCode(match.Value))
+                    return match.Value;
                 var original = modelValues.First(v => SameValue(VariableCatalog.Model, v, match.Value));
                 var variable = modelVariables[original];
                 document.Replacements.Add(new VariableReplacement(section.Title, match.Value, variable));
@@ -195,12 +224,17 @@ public static partial class VariableDetector
         var key = Spaces().Replace(value, "").ToUpperInvariant()
             .Replace('（', '(').Replace('）', ')').Replace('／', '/')
             .Replace('线', '線').Replace('单', '單');
+        if (variable == "氣壓")
+            key = key.Replace('～', '~').Replace('-', '~').Replace('–', '~').Replace('—', '~');
         return variable == "電源" ? key.Replace("AC", "", StringComparison.Ordinal) : key;
     }
 
     private static bool IsDcVoltage(string text, Match match)
     {
         var prefix = text[..match.Index];
-        return Regex.IsMatch(prefix, @"DC\s*[-:：]?\s*$", RegexOptions.IgnoreCase);
+        if (Regex.IsMatch(prefix, @"DC\s*[-:：]?\s*$", RegexOptions.IgnoreCase))
+            return true;
+        var after = text[(match.Index + match.Length)..];
+        return Regex.IsMatch(after, @"^\s*DC(?![A-Za-z])", RegexOptions.IgnoreCase);
     }
 }

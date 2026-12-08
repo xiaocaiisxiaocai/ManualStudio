@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace ManualStudio.Desktop.Services;
 
 /// <summary>Application-wide services, created once at startup.</summary>
-public sealed class AppServices
+public sealed class AppServices : IDisposable
 {
     private readonly Lazy<PaddleOcrEngine> _ocr = new(() => new PaddleOcrEngine());
 
@@ -20,6 +20,7 @@ public sealed class AppServices
         Paths = paths;
         var factory = new DataContextFactory(paths);
         Assets = new AssetStore(paths);
+        AssetGc = new AssetGarbageCollector(paths, factory);
         Settings = new SettingsService(factory);
         Library = new LibraryService(factory);
         Machines = new MachineService(factory);
@@ -63,6 +64,7 @@ public sealed class AppServices
 
     public AppPaths Paths { get; }
     public AssetStore Assets { get; }
+    public AssetGarbageCollector AssetGc { get; }
     public SettingsService Settings { get; }
     public LibraryService Library { get; }
     public MachineService Machines { get; }
@@ -91,4 +93,10 @@ public sealed class AppServices
 
     /// <param name="chatClients">Replaces the OpenAI-compatible client, for tests.</param>
     public static AppServices Create(Func<AiOptions, IChatClient>? chatClients = null) => new(AppPaths.Default(), chatClients);
+
+    public void Dispose()
+    {
+        if (_ocr.IsValueCreated)
+            _ocr.Value.Dispose();
+    }
 }

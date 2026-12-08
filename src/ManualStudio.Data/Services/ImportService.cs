@@ -2,6 +2,7 @@ using ManualStudio.Assembly;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Model;
+using ManualStudio.Export;
 using ManualStudio.Import.Word;
 using ManualStudio.Import;
 using Microsoft.EntityFrameworkCore;
@@ -30,6 +31,16 @@ public sealed class ImportService(DataContextFactory factory, AssetStore assets,
     /// <summary>Library modules the target machine can use, scored against a section.</summary>
     public IReadOnlyList<SectionMatch> Candidates(ImportedSection section, MachineLineage lineage) =>
         ReferenceMatcher.Candidates(section, library.ListVisible(lineage));
+
+    /// <summary>Loads visible library modules once and scores every imported section against them.</summary>
+    public Dictionary<ImportedSection, IReadOnlyList<SectionMatch>> MatchAll(ImportedDocument document, MachineLineage lineage)
+    {
+        var visible = library.ListVisible(lineage);
+        var result = new Dictionary<ImportedSection, IReadOnlyList<SectionMatch>>();
+        foreach (var section in document.AllSections())
+            result[section] = ReferenceMatcher.Candidates(section, visible);
+        return result;
+    }
 
     /// <summary>
     /// Builds a manual from the decisions: sections with sub-sections become chapters (their own text becomes a module
@@ -90,20 +101,27 @@ public sealed class ImportService(DataContextFactory factory, AssetStore assets,
                 return alreadyStored;
             if (!document.Images.TryGetValue(source, out var picture))
                 return source;
-            var name = AssetStore.ContentName(picture.Data, picture.Extension);
+            AssetStore.ValidateBytes(picture.Extension, picture.Data);
+            var normalizedData = ImageNormalizer.NormalizeForStorage(picture.Data, picture.Extension);
+            var name = AssetStore.ContentName(normalizedData, picture.Extension);
             var path = assets.GetPath(name);
             if (File.Exists(path))
             {
-                if (!assets.HasContent(name, picture.Data))
+                if (!assets.HasContent(name, normalizedData))
                     throw new InvalidDataException($"圖片「{source}」與現有資產內容不符，已停止匯入。");
+                AssetStore.Touch(path);
+            }
+            else if (AssetStore.WriteAtomically(path, stream => stream.Write(normalizedData), overwrite: false))
+            {
+                createdAssets.Add(path);
+            }
+            else if (!assets.HasContent(name, normalizedData))
+            {
+                throw new InvalidDataException($"圖片「{source}」與現有資產內容不符，已停止匯入。");
             }
             else
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                // CreateNew prevents a concurrent import from being overwritten or cleaned up as our own file.
-                using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                createdAssets.Add(path);
-                stream.Write(picture.Data);
+                AssetStore.Touch(path);
             }
             savedAssets[source] = name;
             return name;

@@ -78,8 +78,8 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
         settings.Set(HmiSettingKeys.ClickMode, value.ClickMode.ToString());
         settings.Set(HmiSettingKeys.Keywords, string.Join('\n', value.Keywords));
         settings.Set(HmiSettingKeys.Blocked, string.Join('\n', value.Blocked));
-        settings.Set(HmiSettingKeys.Delay, value.DelayMilliseconds.ToString(CultureInfo.InvariantCulture));
-        settings.Set(HmiSettingKeys.MaxScreens, value.MaxScreens.ToString(CultureInfo.InvariantCulture));
+        settings.Set(HmiSettingKeys.Delay, Math.Clamp(value.DelayMilliseconds, 100, 10_000).ToString(CultureInfo.InvariantCulture));
+        settings.Set(HmiSettingKeys.MaxScreens, Math.Clamp(value.MaxScreens, 1, 200).ToString(CultureInfo.InvariantCulture));
     }
 
     private IReadOnlyList<string>? List(string key) =>
@@ -100,9 +100,10 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
     public IReadOnlyList<ExistingScreen> Screens(Manual manual)
     {
         var result = new List<ExistingScreen>();
+        var contents = manuals.LoadNodeContents(manual);
         foreach (var node in ManualTree.Flatten(manual).Where(n => n.ModuleId is not null))
         {
-            if (manuals.LoadNodeContent(node) is not { } content)
+            if (!contents.TryGetValue(node, out var content))
                 continue;
             var screens = content.Blocks.OfType<ScreenBlock>().ToList();
             for (var i = 0; i < screens.Count; i++)
@@ -223,7 +224,7 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
             old.AddRange(textLines.SelectMany(t => t.Elements));
             block.Elements = Elements(old, upload, out var retained);
             // Text that now lives in an element row is not kept twice.
-            var kept = block.Elements.Select(e => e.Label).ToHashSet();
+            var kept = block.Elements.Select(e => TextMatching.Normalize(e.Label)).ToHashSet();
             foreach (var line in textLines)
                 line.Remove(kept);
             block.Asset = upload.Asset;
@@ -287,7 +288,7 @@ public sealed class HmiService(DataContextFactory factory, SettingsService setti
         string? Remaining(string text, IReadOnlyList<ScreenElement> elements, HashSet<string> kept)
         {
             var lines = text.Split(['\n', '\r', '\v'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var left = lines.Where(l => !kept.Contains(StructureBuilder.ElementLineOf(l)!.Value.Label)).ToList();
+            var left = lines.Where(l => !kept.Contains(TextMatching.Normalize(StructureBuilder.ElementLineOf(l)!.Value.Label))).ToList();
             return left.Count == 0 ? null : string.Join("\n", left);
         }
 

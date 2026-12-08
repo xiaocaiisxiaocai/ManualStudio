@@ -28,31 +28,58 @@ public static class LibreOffice
             return null;
         }
         Directory.CreateDirectory(outputDirectory);
+        var profileDir = Path.Combine(Path.GetTempPath(), "ManualStudio", "lo-profile-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(profileDir);
+        var profileUri = new Uri(profileDir).AbsoluteUri;
         var started = Stopwatch.GetTimestamp();
-        using var process = Process.Start(new ProcessStartInfo(soffice)
+        try
         {
-            ArgumentList = { "--headless", "--convert-to", format, "--outdir", outputDirectory, input },
-            CreateNoWindow = true,
-            UseShellExecute = false,
-        });
-        if (process is null)
-        {
-            Log.LogWarning("无法启动 LibreOffice：{Path}", soffice);
-            return null;
+            using var process = Process.Start(new ProcessStartInfo(soffice)
+            {
+                ArgumentList = { $"-env:UserInstallation={profileUri}", "--headless", "--convert-to", format, "--outdir", outputDirectory, input },
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+            if (process is null)
+            {
+                Log.LogWarning("无法启动 LibreOffice：{Path}", soffice);
+                return null;
+            }
+            if (!process.WaitForExit(TimeSpan.FromMinutes(3)))
+            {
+                Log.LogWarning("LibreOffice 转换超过 3 分钟，已终止：{File} → {Format}", Path.GetFileName(input), format);
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(5000);
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                return null;
+            }
+            var expected = Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(input) + "." + format);
+            if (!File.Exists(expected))
+            {
+                Log.LogWarning("LibreOffice 没有生成文件：{File} → {Format}，退出码 {ExitCode}", Path.GetFileName(input), format, process.ExitCode);
+                return null;
+            }
+            Log.LogInformation("LibreOffice 已把 {File} 转为 {Format}，{Ms} ms", Path.GetFileName(input), format, AppLog.Since(started));
+            return expected;
         }
-        if (!process.WaitForExit(TimeSpan.FromMinutes(3)))
+        finally
         {
-            Log.LogWarning("LibreOffice 转换超过 3 分钟，已终止：{File} → {Format}", Path.GetFileName(input), format);
-            process.Kill(entireProcessTree: true);
-            return null;
+            try
+            {
+                if (Directory.Exists(profileDir))
+                    Directory.Delete(profileDir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
-        var expected = Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(input) + "." + format);
-        if (!File.Exists(expected))
-        {
-            Log.LogWarning("LibreOffice 没有生成文件：{File} → {Format}，退出码 {ExitCode}", Path.GetFileName(input), format, process.ExitCode);
-            return null;
-        }
-        Log.LogInformation("LibreOffice 已把 {File} 转为 {Format}，{Ms} ms", Path.GetFileName(input), format, AppLog.Since(started));
-        return expected;
     }
 }

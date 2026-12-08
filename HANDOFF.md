@@ -1,5 +1,14 @@
 # 项目踩坑记录
 
+## 1.1.0 架构升级、全面审计修复与收尾（2026-12-07）
+
+- **数据库外键/索引迁移与 WAL**：`20261207081119_AddForeignKeysAndIndexes` 在重建表前先清理悬空外键（含 `Machines.BaseMachineId`、悬空 `SeriesId`/`MachineId` 降级为 `Builtin`、自环 `ParentId`、`Snapshots`/`ManualNodes`/`MachineDocuments`/`ModuleRevisions` 孤儿），确保老库升级后 `PRAGMA foreign_key_check` 为空。`ConfigureWal` 会核对 `PRAGMA journal_mode = WAL;` 返回值，仅确认进入 WAL 才设 `synchronous = NORMAL`。
+- **资产 GC 仅限手动触发**：已删除后台 `AssetGcScheduler`，保留设置页手动按钮「清理无用图片」，先 `Preview()` 再弹窗二次确认后执行 `Collect()`。扫描器会只读检查 `<data>/backups/自动备份-*.zip` 中的近 7 日数据库备份，避免清理掉自动备份依赖的旧图片；`AssetStore` 与 `ImportService` 复用已有内容哈希图片时会 `Touch` 时间戳，避免命中 24 小时边界。备份、恢复、手动 GC、库包导入通过 `DataMaintenanceGate` 串行化。
+- **内联 `{變數}` 胶囊与共用字段确认**：`MarkdownTextBox` 直接以可点击原子胶囊渲染 `{變數}`（`FieldPillGenerator` 共享静态 `HandCursor` 避免句柄泄漏）；共用正文允许删除胶囊，但 `ModuleEditorViewModel.RemovedSharedFields` 会在 `LibraryViewModel.SaveCoreAsync` 与 `WorkbenchViewModel.PersistEditorAsync` 弹出二次确认；章节库正文与胶囊填值通过 `LibraryService.SaveWithFields` 单事务提交。注意 `{   }` 空白大括号校验正则必须用 `\{(?=[ \t]*[^\s{}])([^{}\r\n]{1,40})\}`（`\S` 会误匹配 `}`）。
+- **图片 EXIF 自动旋正与脱敏**：用户入库路径（`AssetStore.Import`/`ImportBytes`/`ImportBytesAs`、`ImportService.StorePicture`）调用 `ImageNormalizer.NormalizeForStorage` 自动旋正并剥离 JPEG APP1/APP13/COM 与 PNG `eXIf`；老库未归一化旋转图由 `ImageInfo` 与 `CalloutRenderer` 透明旋正。`LibraryPack.Import` 刻意不做字节重编码以保持跨机同步与种子资产的字节一致性（仍保留 `ValidateBytes` 与 `Touch`）。
+- **桌面端与清理**：修复 `TableCellEditorView`/`TablePreviewView` 在 `DataGrid` 虚拟化回收行时的错行串写、`DebouncedText` 空值初态未挂钩与卸载丢输入、`MainViewModel`/`MaintenanceViewModel` 在途任务期间禁止切页；移除无入口 `HmiCaptureView`、工作台禁用占位语言标签（`OtherLanguages`）、十余个无按钮旧命令、根目录 `verify_doc*.py` 及 11 个已合并本地分支。
+- **安装脚本加固**：`uninstall.ps1` 在目录被占用失败时同时保留 `.manualstudio-install` 与 `uninstall.ps1` 以便重试，`build/test-installer.ps1` 已新增锁定文件重试卸载回归；`publish.ps1` 默认拒绝脏树并自动生成 `.sha256` 与 `release.json`。
+
 ## 原生发行验收中的可选输入与构建配置（2026-11-17）
 
 - 「新增一节」留空作为本章正文必须走 `AskOptionalTextAsync`；通用 `AskAsync` 仍拒绝空白。只用 AutoDialogs 返回空字符串不能证明真实弹窗允许空值，`DialogServiceTests` 已直接打开真实 Avalonia 模态窗点击确认覆盖此路径。

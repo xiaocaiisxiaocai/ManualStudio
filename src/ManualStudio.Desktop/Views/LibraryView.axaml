@@ -14,7 +14,7 @@
                             HorizontalContentAlignment="Center" />
                     <ComboBox ItemsSource="{Binding ChapterFilters}" SelectedItem="{Binding ChapterFilter}"
                               HorizontalAlignment="Stretch" />
-                    <TextBox Text="{Binding Search}" PlaceholderText="搜索章节内容" />
+                    <TextBox views:DebouncedText.Text="{Binding Search, Mode=TwoWay}" PlaceholderText="搜索章节内容" />
                 </StackPanel>
                 <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}">
                     <ListBox.ItemTemplate>

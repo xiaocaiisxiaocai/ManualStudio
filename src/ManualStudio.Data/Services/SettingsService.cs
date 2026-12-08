@@ -121,14 +121,4 @@ public sealed class SettingsService(DataContextFactory factory)
             .ToList()
             .ToDictionary(s => s.Key[SettingKeys.VariablePrefix.Length..], s => s.Value);
     }
-
-    public void SetGlobalVariables(IReadOnlyDictionary<string, string> variables)
-    {
-        using var db = factory.Create();
-        db.Settings.RemoveRange(db.Settings.Where(s => s.Key.StartsWith(SettingKeys.VariablePrefix)));
-        foreach (var (key, value) in variables)
-            if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
-                db.Settings.Add(new AppSetting { Key = SettingKeys.VariablePrefix + key.Trim(), Value = value.Trim() });
-        db.SaveChanges();
-    }
 }

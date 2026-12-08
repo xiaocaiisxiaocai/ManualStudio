@@ -72,7 +72,7 @@ public sealed partial class LabelMatcher
     public static bool IsVisible(LabelEntry entry, MachineLineage? lineage) => entry.Scope switch
     {
         ModuleScope.Builtin => true,
-        ModuleScope.Series => lineage is not null && entry.SeriesId == lineage.SeriesId,
+        ModuleScope.Series => lineage is not null && entry.SeriesId is not null && entry.SeriesId == lineage.SeriesId,
         ModuleScope.Machine => lineage is not null && entry.MachineId is int id && lineage.Depth(id) >= 0,
         _ => false,
     };

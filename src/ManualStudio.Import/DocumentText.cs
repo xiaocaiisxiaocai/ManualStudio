@@ -14,7 +14,8 @@ namespace ManualStudio.Import;
 public static class DocumentText
 {
     public static IReadOnlyList<string> TextExtensions { get; } = [".txt", ".csv", ".tsv", ".xlsx", ".xlsm", ".docx", ".doc", ".pdf"];
-    public static IReadOnlyList<string> ImageExtensions { get; } = [".png", ".jpg", ".jpeg", ".bmp"];
+    public static IReadOnlyList<string> ImageExtensions { get; } = [".png", ".jpg", ".jpeg", ".bmp", ".gif"];
+    private const int MaxSpreadsheetRows = 20_000;
 
     static DocumentText() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -127,14 +128,20 @@ public static class DocumentText
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<string>> Table(string path)
     {
+        var info = new FileInfo(path);
+        if (info.Length > 100L * 1024 * 1024)
+            throw new InvalidDataException($"表格文件超过 100 MB（{info.Length / 1024 / 1024:N0} MB），请先拆分后再导入。");
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
             case ".xlsx" or ".xlsm":
+                WordDocumentReader.ValidatePackage(path, maxExpandedBytes: 512L * 1024 * 1024);
                 using (var workbook = new XLWorkbook(path))
                 {
                     var used = workbook.Worksheets.Select(w => w.RangeUsed()).FirstOrDefault(r => r is not null);
                     if (used is null)
                         return [];
+                    if (used.RowCount() > MaxSpreadsheetRows)
+                        throw new InvalidDataException($"表格超过 {MaxSpreadsheetRows:N0} 行上限，请拆分后再导入。");
                     return used.Rows()
                         .Select(r => (IReadOnlyList<string>)r.Cells(1, used.ColumnCount()).Select(c => c.GetFormattedString().Trim()).ToList())
                         .ToList();
@@ -202,6 +209,7 @@ public static class DocumentText
 
     private static string Workbook(string path)
     {
+        WordDocumentReader.ValidatePackage(path, maxExpandedBytes: 512L * 1024 * 1024);
         using var workbook = new XLWorkbook(path);
         var text = new StringBuilder();
         foreach (var sheet in workbook.Worksheets)
@@ -209,6 +217,8 @@ public static class DocumentText
             var used = sheet.RangeUsed();
             if (used is null)
                 continue;
+            if (used.RowCount() > MaxSpreadsheetRows)
+                throw new InvalidDataException($"工作表「{sheet.Name}」超过 {MaxSpreadsheetRows:N0} 行上限，请拆分后再导入。");
             if (workbook.Worksheets.Count > 1)
                 text.Append("## ").Append(sheet.Name).Append('\n');
             text.Append(JoinRows(used.Rows().Select(r => r.Cells().Select(c => c.GetFormattedString())))).Append("\n\n");
@@ -246,11 +256,10 @@ public static class DocumentText
     private static string Pdf(string path)
     {
         using var document = PdfDocument.Open(path);
-        var pages = document.GetPages().ToList();
-        if (pages.Count > MaxPdfPages)
-            throw new InvalidDataException($"PDF 有 {pages.Count} 页，超过 {MaxPdfPages} 页上限；请拆分后再导入。");
+        if (document.NumberOfPages > MaxPdfPages)
+            throw new InvalidDataException($"PDF 有 {document.NumberOfPages} 页，超过 {MaxPdfPages} 页上限；请拆分后再导入。");
         var text = new StringBuilder();
-        foreach (var page in pages)
+        foreach (var page in document.GetPages())
         {
             string pageText;
             try

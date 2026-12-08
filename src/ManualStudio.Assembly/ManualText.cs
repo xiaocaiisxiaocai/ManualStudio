@@ -12,7 +12,7 @@ public static class ManualText
     public static IReadOnlyList<(string Heading, string Text)> Sections(RenderedManual manual) =>
         manual.AllSections()
             .Where(s => s.ModuleType != ModuleType.Bom && s.Blocks.Count > 0)
-            .Select(s => (s.Heading, Of(s.Blocks)))
+            .Select(s => (s.EffectiveHeading, Of(s.Blocks)))
             .ToList();
 
     public static string Of(IEnumerable<Block> blocks)

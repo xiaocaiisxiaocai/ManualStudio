@@ -5,7 +5,7 @@
 @media(max-width:760px){main{padding:12px 8px}header,section{padding:18px 14px}.table{overflow:auto}table{min-width:850px}}
 @media print{body{background:white}main{padding:0;max-width:none}tr{break-inside:avoid}h2{break-after:avoid}}
 </style></head><body><main>
-<header><p class="meta">2026-11-16 · D:\Temp\操作手册 · 分支 codex/fix-audit-data-safety</p><h1>审查问题修复与验证结果</h1>
+<header><p class="meta">2026-11-16 · 分支 codex/fix-audit-data-safety</p><h1>审查问题修复与验证结果</h1>
 <p><strong>已按优先级完成 6 项 P1 和 12 项 P2。</strong>另外修复简体原标签往返、恢复期间后台写入和错误日志脱敏问题，并补上集成复核发现的保存基线与事务边界。</p>
 <div class="stats"><div><b>457 / 457</b>完整本地测试</div><div><b>39 / 39</b>末次补充验证</div><div><b>133</b>新增审计回归用例</div><div><b>0</b>Release 构建错误</div></div>
 <p>全量与补充验证合计覆盖 <strong>458 个不同用例</strong>，均通过。全量运行无跳过，排除了外部 AI 测试；133 个审计回归用例分布于 19 个新增测试文件。P1 已先形成提交 <code>064a5f2</code>；其余修复与本报告作为后续本地提交保存。</p>
@@ -64,16 +64,16 @@
 <section><h2>本机 .NET 环境变化</h2>
 <p>最终收尾时，本机 Windows Installer 出现成功卸载 .NET 10/11 组件的记录，包括 17:02 的 .NET 11 SDK、17:06 的 .NET Host。系统 dotnet 随后只识别 SDK 8，最后一次旧环境测试虽返回 457 项通过，其 TRX 未落盘。卸载发起者未确定。<a href="../../out/audit-fix-20261116/environment-uninstall-events.json">安装器事件记录</a>。</p>
 <p>经用户要求继续排查验证后，使用微软官方 ZIP，核对 SHA-512 后解压到项目隔离目录，重新完成全量测试。当前独立环境为 SDK 10.0.404 / Runtime 10.0.15；没有运行系统安装器、修改系统 PATH 或注册表。<a href="https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script">微软目录安装说明</a> · <a href="https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json">官方发布元数据</a> · <a href="../../out/audit-fix-20261116/portable-sdk.json">校验记录</a>。</p>
-<p class="note">为保证本机后续可复验，保留了 <code>D:\Temp\操作手册\out\audit-fix-20261116\toolchain</code>；该目录被 Git 忽略。下载 ZIP 已移入回收站。系统注册的 .NET 环境没有被本次操作重装，直接运行系统 <code>dotnet</code> 仍可能选中 SDK 8。</p>
+<p class="note">为保证本机后续可复验，保留了 <code>&lt;repo-root&gt;\out\audit-fix-20261116\toolchain</code>；该目录被 Git 忽略。下载 ZIP 已移入回收站。系统注册的 .NET 环境没有被本次操作重装，直接运行系统 <code>dotnet</code> 仍可能选中其他版本。</p>
 <details><summary>使用独立 SDK 重新运行本地测试</summary>
-<pre>$sdk = 'D:\Temp\操作手册\out\audit-fix-20261116\toolchain'
+<pre>$sdk = '&lt;repo-root&gt;\out\audit-fix-20261116\toolchain'
 $env:DOTNET_ROOT = $sdk
 $env:DOTNET_ROOT_X64 = $sdk
 $env:DOTNET_MULTILEVEL_LOOKUP = '0'
 $env:MANUALSTUDIO_TEST_CONFIGURED_AI = '0'
-$env:MANUALSTUDIO_DATA = 'D:\Temp\操作手册\out\audit-fix-20261116\fallback-data'
-$env:MANUALSTUDIO_REAL_MANUALS = 'C:\Users\SAC\Downloads\操作手册制作流程\操作手册制作流程'
-&amp; "$sdk\dotnet.exe" test 'D:\Temp\操作手册\tests\ManualStudio.Tests\ManualStudio.Tests.csproj' --no-restore --filter 'Category!=External'</pre>
+$env:MANUALSTUDIO_DATA = '&lt;repo-root&gt;\out\audit-fix-20261116\fallback-data'
+$env:MANUALSTUDIO_REAL_MANUALS = '&lt;real-manuals-dir&gt;'
+&amp; "$sdk\dotnet.exe" test '&lt;repo-root&gt;\tests\ManualStudio.Tests\ManualStudio.Tests.csproj' --no-restore --filter 'Category!=External'</pre>
 </details>
 <p class="meta">TRX、日志、截图与隔离 SDK 位于本机 out 目录，不纳入 Git。回归源码、修复源码和本报告纳入功能分支。</p>
 </section>

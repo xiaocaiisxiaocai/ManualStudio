@@ -20,10 +20,16 @@ internal sealed class CompoundFile
 
     private CompoundFile(byte[] data)
     {
+        if (data.Length < 512)
+            throw new InvalidDataException("Word (.doc) 文件头长度不足，文件可能已损坏。");
         _data = data;
-        _sectorSize = 1 << U16(30);
-        _miniSectorSize = 1 << U16(32);
-        _miniCutoff = U32(56);
+        var sectorShift = U16(30);
+        var miniShift = U16(32);
+        if (sectorShift is not (9 or 12) || miniShift != 6)
+            throw new InvalidDataException($"Word (.doc) 复合文件扇区参数无效（{sectorShift}/{miniShift}）。");
+        _sectorSize = 1 << sectorShift;
+        _miniSectorSize = 1 << miniShift;
+        _miniCutoff = Math.Min(U32(56), 4096u);
         var fatSectors = U32(44);
         var directoryStart = U32(48);
         var miniFatStart = U32(60);
@@ -34,25 +40,32 @@ internal sealed class CompoundFile
         for (var i = 0; i < 109; i++)
             difat.Add(U32(76 + i * 4));
         var next = difatStart;
-        for (var i = 0; i < difatCount && next < MaxRegular; i++)
+        var seenDifat = new HashSet<uint>();
+        for (var i = 0; i < difatCount && next < MaxRegular && seenDifat.Add(next); i++)
         {
             var offset = SectorOffset(next);
+            if (offset < 0 || offset + _sectorSize > _data.Length)
+                break;
             var perSector = _sectorSize / 4;
             for (var j = 0; j < perSector - 1; j++)
                 difat.Add(U32(offset + j * 4));
             next = U32(offset + (perSector - 1) * 4);
         }
-        foreach (var sector in difat.Take((int)fatSectors))
-            ReadUInts(SectorOffset(sector), _sectorSize / 4, _fat);
+        var fatLimit = (int)Math.Min(fatSectors, (uint)difat.Count);
+        foreach (var sector in difat.Take(fatLimit))
+            if (sector < MaxRegular)
+                ReadUInts(SectorOffset(sector), _sectorSize / 4, _fat);
 
         var directory = ReadChain(directoryStart, null);
         for (var i = 0; i + 128 <= directory.Length; i += 128)
         {
-            var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(directory.AsSpan(i + 64));
+            var nameLength = Math.Min((int)BinaryPrimitives.ReadUInt16LittleEndian(directory.AsSpan(i + 64)), 64);
             var name = nameLength >= 2 ? Encoding.Unicode.GetString(directory, i, nameLength - 2) : "";
             _entries.Add((name, directory[i + 66], BinaryPrimitives.ReadUInt32LittleEndian(directory.AsSpan(i + 116)),
                 (long)(BinaryPrimitives.ReadUInt64LittleEndian(directory.AsSpan(i + 120)) & 0xFFFFFFFF)));
         }
+        if (_entries.Count == 0)
+            throw new InvalidDataException("Word (.doc) 复合文件缺少目录项。");
 
         foreach (var sector in Chain(miniFatStart))
             ReadUInts(SectorOffset(sector), _sectorSize / 4, _miniFat);
@@ -84,16 +97,24 @@ internal sealed class CompoundFile
                 throw new InvalidDataException($"Word 文件中的流 «{name}» 长度异常（{size} 字节），文件可能已损坏。");
             if (size < _miniCutoff)
             {
+                if (size > _miniStream.Length)
+                    throw new InvalidDataException($"Word 文件中的微型流 «{name}» 超出容器长度，文件可能已损坏。");
                 var result = new byte[size];
                 var written = 0;
                 var sector = start;
-                while (sector < MaxRegular && written < size)
+                var seenMini = new HashSet<uint>();
+                while (sector < MaxRegular && written < size && seenMini.Add(sector))
                 {
+                    var sourceOffset = (long)sector * _miniSectorSize;
                     var count = (int)Math.Min(_miniSectorSize, size - written);
-                    Array.Copy(_miniStream, sector * _miniSectorSize, result, written, count);
+                    if (sourceOffset < 0 || sourceOffset + count > _miniStream.Length)
+                        throw new InvalidDataException($"Word 文件中的微型流 «{name}» 扇区越界，文件可能已损坏。");
+                    Array.Copy(_miniStream, (int)sourceOffset, result, written, count);
                     written += count;
                     sector = sector < _miniFat.Count ? _miniFat[(int)sector] : EndOfChain;
                 }
+                if (written < size)
+                    throw new InvalidDataException($"Word 文件中的微型流 «{name}» 扇区链不完整，文件可能已损坏。");
                 return result;
             }
             return ReadChain(start, size);
@@ -101,7 +122,11 @@ internal sealed class CompoundFile
         return null;
     }
 
-    private int SectorOffset(uint sector) => (int)((sector + 1) * _sectorSize);
+    private int SectorOffset(uint sector)
+    {
+        var offset = ((long)sector + 1L) * _sectorSize;
+        return offset >= 0 && offset < _data.Length ? (int)offset : -1;
+    }
 
     private ushort U16(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(offset));
 
@@ -109,6 +134,8 @@ internal sealed class CompoundFile
 
     private void ReadUInts(int offset, int count, List<uint> target)
     {
+        if (offset < 0)
+            return;
         for (var i = 0; i < count && offset + i * 4 + 4 <= _data.Length; i++)
             target.Add(U32(offset + i * 4));
     }
@@ -126,7 +153,12 @@ internal sealed class CompoundFile
         foreach (var sector in Chain(start))
         {
             var offset = SectorOffset(sector);
-            buffer.Write(_data, offset, Math.Min(_sectorSize, _data.Length - offset));
+            if (offset < 0)
+                break;
+            var toWrite = Math.Min(_sectorSize, _data.Length - offset);
+            if (buffer.Length + toWrite > MaxStreamBytes)
+                throw new InvalidDataException("Word 文件中的流长度超出安全上限，文件可能已损坏。");
+            buffer.Write(_data, offset, toWrite);
         }
         var bytes = buffer.ToArray();
         return size is long length && length < bytes.Length ? bytes[..(int)length] : bytes;

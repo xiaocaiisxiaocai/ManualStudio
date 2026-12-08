@@ -462,11 +462,19 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
     {
         if (await services.Dialogs.AskAsync("新增产品系列", "系列名称") is not { } form)
             return;
-        var series = services.Machines.AddSeries(form.Text);
-        var choice = new Choice(series.Name, series.Id);
-        if (SeriesChoices.All(c => (int)c.Value != series.Id))
-            SeriesChoices.Add(choice);
-        SelectedSeries = SeriesChoices.First(c => (int)c.Value == series.Id);
+        try
+        {
+            var series = services.Machines.AddSeries(form.Text);
+            var choice = new Choice(series.Name, series.Id);
+            if (SeriesChoices.All(c => (int)c.Value != series.Id))
+                SeriesChoices.Add(choice);
+            SelectedSeries = SeriesChoices.First(c => (int)c.Value == series.Id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+            await services.Dialogs.ShowMessageAsync("无法新增系列", ex.Message);
+        }
     }
 
     [RelayCommand]

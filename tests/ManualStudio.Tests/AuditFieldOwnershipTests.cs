@@ -32,7 +32,12 @@ public sealed class AuditFieldOwnershipTests
             var section = workbench.ManualPreview.Single();
             await section.AdjustCommand.ExecuteAsync(null);
             var editor = Assert.IsType<ModuleEditorViewModel>(section.Editor);
-            editor.Blocks.OfType<TextRunBlockViewModel>().Single().Markdown = $"資料：{value}。";
+            var run = editor.Blocks.OfType<TextRunBlockViewModel>().Single();
+            Assert.Equal($"資料：{{{key}}}。", run.Markdown);
+            Assert.Null(run.ResolveField(key));
+            ((AutoDialogs)services.Dialogs).NextText = value;
+            await run.FillFieldAsync(key);
+            Assert.Equal(value, run.ResolveField(key));
             await section.SaveCommand.ExecuteAsync(null);
 
             Assert.False(workbench.HasUnsavedChanges);

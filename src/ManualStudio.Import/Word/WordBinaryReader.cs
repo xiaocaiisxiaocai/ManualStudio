@@ -17,11 +17,11 @@ public static partial class WordBinaryReader
     // the outer .doc size: the FIB can claim billions of characters even in a tiny compound file.
     private const uint MaxTextCharacters = 16_000_000;
 
-    private sealed record ParagraphProps(int Istd, bool InTable, bool RowEnd, int? OutlineLevel, bool IsListItem);
+    internal sealed record ParagraphProps(int Istd, bool InTable, bool RowEnd, int? OutlineLevel, bool IsListItem);
 
-    private sealed record Run(uint FcStart, uint FcEnd, ParagraphProps? Paragraph, uint? PictureOffset);
+    internal sealed record Run(uint FcStart, uint FcEnd, ParagraphProps? Paragraph, uint? PictureOffset);
 
-    private sealed record Style(int Sti, string Name);
+    internal sealed record Style(int Sti, string Name);
 
     [GeneratedRegex(@"^(heading|標題|标题)\s*(\d)$", RegexOptions.IgnoreCase)]
     private static partial Regex HeadingStyleName();
@@ -30,6 +30,8 @@ public static partial class WordBinaryReader
     {
         var compound = CompoundFile.Open(file);
         var word = compound.GetStream("WordDocument") ?? throw new InvalidDataException("找不到 WordDocument 資料流。");
+        if (word.Length < 68)
+            throw new InvalidDataException("Word 文件头长度不足，文件可能已损坏。");
         if (U16(word, 0) != 0xA5EC)
             throw new InvalidDataException("不是有效的 Word 文件。");
         var flags = U16(word, 0x0A);
@@ -41,11 +43,25 @@ public static partial class WordBinaryReader
         // FIB: variable-length blocks, then FibRgFcLcb pairs.
         var csw = U16(word, 32);
         var cslwOffset = 34 + csw * 2;
+        if (cslwOffset + 2 > word.Length)
+            throw new InvalidDataException("Word 文件头索引区越界，文件可能已损坏。");
         var cslw = U16(word, cslwOffset);
         var longsOffset = cslwOffset + 2;
         var fcLcbOffset = longsOffset + cslw * 4 + 2;
+        if (longsOffset + 16 > word.Length || fcLcbOffset < 0 || fcLcbOffset > word.Length)
+            throw new InvalidDataException("Word 文件头结构越界，文件可能已损坏。");
         var ccpText = U32(word, longsOffset + 12);
-        (int Fc, int Lcb) FcLcb(int index) => ((int)U32(word, fcLcbOffset + index * 8), (int)U32(word, fcLcbOffset + index * 8 + 4));
+        (int Fc, int Lcb) FcLcb(int index)
+        {
+            var pos = (long)fcLcbOffset + (long)index * 8;
+            if (pos < 0 || pos + 8 > word.Length)
+                throw new InvalidDataException("Word 文件头偏移表越界，文件可能已损坏。");
+            var fc = U32(word, (int)pos);
+            var lcb = U32(word, (int)pos + 4);
+            if (fc > int.MaxValue || lcb > int.MaxValue)
+                throw new InvalidDataException("Word 文件头偏移值无效，文件可能已损坏。");
+            return ((int)fc, (int)lcb);
+        }
 
         var styles = ReadStyles(table, FcLcb(1));
         var (text, fcs) = ReadText(word, table, FcLcb(33), ccpText);
@@ -153,7 +169,7 @@ public static partial class WordBinaryReader
     private static Dictionary<int, Style> ReadStyles(byte[] table, (int Fc, int Lcb) position)
     {
         var styles = new Dictionary<int, Style>();
-        if (position.Lcb < 4)
+        if (position.Fc < 0 || position.Lcb < 6 || position.Fc > table.Length || position.Lcb > table.Length - position.Fc)
             return styles;
         var stsh = table.AsSpan(position.Fc, position.Lcb);
         var cbStshi = BinaryPrimitives.ReadUInt16LittleEndian(stsh);
@@ -201,17 +217,19 @@ public static partial class WordBinaryReader
 
     private static IEnumerable<(uint Start, uint End, byte[] Page, int Index, int Count)> FkpRuns(byte[] word, byte[] table, (int Fc, int Lcb) position)
     {
-        if (position.Lcb < 4)
+        if (position.Fc < 0 || position.Lcb < 4 || position.Fc > table.Length || position.Lcb > table.Length - position.Fc)
             yield break;
         var plc = table.AsSpan(position.Fc, position.Lcb).ToArray();
         var n = (position.Lcb - 4) / 8;
         for (var k = 0; k < n; k++)
         {
             var pn = (int)(BinaryPrimitives.ReadUInt32LittleEndian(plc.AsSpan(4 * (n + 1) + 4 * k)) & 0x3FFFFF);
-            if ((pn + 1) * 512 > word.Length)
+            if (pn < 0 || (long)(pn + 1) * 512 > word.Length)
                 continue;
             var page = word.AsSpan(pn * 512, 512).ToArray();
             int count = page[511];
+            if (4 * (count + 1) > 511)
+                continue;
             for (var r = 0; r < count; r++)
                 yield return (BinaryPrimitives.ReadUInt32LittleEndian(page.AsSpan(4 * r)),
                     BinaryPrimitives.ReadUInt32LittleEndian(page.AsSpan(4 * (r + 1))), page, r, count);
@@ -223,11 +241,16 @@ public static partial class WordBinaryReader
         var runs = new List<Run>();
         foreach (var (start, end, page, r, count) in FkpRuns(word, table, position))
         {
-            var bOffset = page[4 * (count + 1) + 13 * r];
+            var entryOffset = 4 * (count + 1) + 13 * r;
+            if (entryOffset >= 511)
+                continue;
+            var bOffset = page[entryOffset];
             var props = new ParagraphProps(0, false, false, null, false);
             if (bOffset != 0)
             {
                 var p = bOffset * 2;
+                if (p >= 510)
+                    continue;
                 int length, dataStart;
                 if (page[p] == 0)
                 {
@@ -239,17 +262,20 @@ public static partial class WordBinaryReader
                     length = 2 * page[p] - 1;
                     dataStart = p + 1;
                 }
-                length = Math.Min(length, 511 - dataStart);
-                if (length >= 2)
+                if (dataStart < 511)
                 {
-                    var istd = BinaryPrimitives.ReadUInt16LittleEndian(page.AsSpan(dataStart));
-                    var sprms = Sprms(page.AsSpan(dataStart + 2, length - 2));
-                    props = new ParagraphProps(
-                        istd,
-                        sprms.TryGetValue(0x2416, out var inTable) && inTable[0] != 0,
-                        sprms.TryGetValue(0x2417, out var ttp) && ttp[0] != 0,
-                        sprms.TryGetValue(0x2640, out var outline) && outline[0] < 9 ? outline[0] + 1 : null,
-                        sprms.TryGetValue(0x460B, out var ilfo) && BinaryPrimitives.ReadUInt16LittleEndian(ilfo) > 0);
+                    length = Math.Min(length, 511 - dataStart);
+                    if (length >= 2)
+                    {
+                        var istd = BinaryPrimitives.ReadUInt16LittleEndian(page.AsSpan(dataStart));
+                        var sprms = Sprms(page.AsSpan(dataStart + 2, length - 2));
+                        props = new ParagraphProps(
+                            istd,
+                            sprms.TryGetValue(0x2416, out var inTable) && inTable[0] != 0,
+                            sprms.TryGetValue(0x2417, out var ttp) && ttp[0] != 0,
+                            sprms.TryGetValue(0x2640, out var outline) && outline[0] < 9 ? outline[0] + 1 : null,
+                            sprms.TryGetValue(0x460B, out var ilfo) && BinaryPrimitives.ReadUInt16LittleEndian(ilfo) > 0);
+                    }
                 }
             }
             runs.Add(new Run(start, end, props, null));
@@ -262,12 +288,15 @@ public static partial class WordBinaryReader
         var runs = new List<Run>();
         foreach (var (start, end, page, r, count) in FkpRuns(word, table, position))
         {
-            var offset = page[4 * (count + 1) + r] * 2;
-            if (offset == 0)
+            var entryOffset = 4 * (count + 1) + r;
+            if (entryOffset >= 511)
+                continue;
+            var offset = page[entryOffset] * 2;
+            if (offset == 0 || offset >= 510)
                 continue;
             var cb = page[offset];
             var sprms = Sprms(page.AsSpan(offset + 1, Math.Min(cb, 511 - offset - 1)));
-            if (sprms.TryGetValue(0x6A03, out var location))
+            if (sprms.TryGetValue(0x6A03, out var location) && location.Length >= 4)
                 runs.Add(new Run(start, end, null, BinaryPrimitives.ReadUInt32LittleEndian(location)));
         }
         return runs.OrderBy(x => x.FcStart).ToList();
@@ -327,9 +356,9 @@ public static partial class WordBinaryReader
     /// <summary>Finds the first PNG or JPEG blip inside the picture record at <paramref name="offset"/> of the Data stream.</summary>
     private static DocImage? ReadPicture(byte[] data, uint offset)
     {
-        if (offset + 4 > data.Length)
+        if ((long)offset + 4 > data.Length)
             return null;
-        var length = (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)offset)), data.Length - offset);
+        var length = (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)offset)), (long)data.Length - offset);
         var region = data.AsSpan((int)offset, length);
         for (var i = 0; i + 8 <= region.Length; i++)
         {
@@ -343,13 +372,13 @@ public static partial class WordBinaryReader
             if (extension is null)
                 continue;
             var instance = BinaryPrimitives.ReadUInt16LittleEndian(region[i..]) >> 4;
-            var recordLength = (int)BinaryPrimitives.ReadUInt32LittleEndian(region[(i + 4)..]);
+            var recordLength = BinaryPrimitives.ReadUInt32LittleEndian(region[(i + 4)..]);
             var uids = (instance & 1) == 1 ? 2 : 1;
-            var start = i + 8 + 16 * uids + 1;
-            var end = i + 8 + recordLength;
-            if (recordLength <= 0 || end > region.Length || start >= end)
+            var start = (long)i + 8 + 16 * uids + 1;
+            var end = (long)i + 8 + recordLength;
+            if (recordLength == 0 || end > region.Length || start >= end)
                 continue;
-            var bytes = region[start..end];
+            var bytes = region[(int)start..(int)end];
             var valid = extension == ".png"
                 ? bytes.Length > 8 && bytes[0] == 0x89 && bytes[1] == (byte)'P'
                 : bytes.Length > 2 && bytes[0] == 0xFF && bytes[1] == 0xD8;
@@ -361,12 +390,13 @@ public static partial class WordBinaryReader
 
     // ---------- assembly ----------
 
-    private static List<DocElement> BuildElements(string text, uint[] fcs, List<Run> paragraphRuns, List<Run> characterRuns,
+    internal static List<DocElement> BuildElements(string text, uint[] fcs, List<Run> paragraphRuns, List<Run> characterRuns,
         Dictionary<int, Style> styles, byte[] data)
     {
         var elements = new List<DocElement>();
         var current = new StringBuilder();
         var pendingImages = new List<DocImage>();
+        var tableImages = new List<DocImage>();
         var cellParagraphs = new List<string>();
         var row = new List<string>();
         var rows = new List<IReadOnlyList<string>>();
@@ -383,6 +413,11 @@ public static partial class WordBinaryReader
             {
                 elements.Add(new DocTable(rows.ToList()));
                 rows.Clear();
+            }
+            if (tableImages.Count > 0)
+            {
+                elements.AddRange(tableImages);
+                tableImages.Clear();
             }
         }
 
@@ -456,7 +491,12 @@ public static partial class WordBinaryReader
                     row.Add(string.Join("\n", cellParagraphs.Where(p => p.Length > 0)));
                 }
                 cellParagraphs.Clear();
-                pendingImages.Clear();
+                if (pendingImages.Count > 0)
+                {
+                    // Preserve inline images inside tables right after the table, matching DocxReader.
+                    tableImages.AddRange(pendingImages);
+                    pendingImages.Clear();
+                }
                 continue;
             }
 

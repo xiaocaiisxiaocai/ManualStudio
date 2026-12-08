@@ -12,11 +12,11 @@ namespace ManualStudio.Tests;
 [Collection(nameof(GlobalLogCollection))]
 public sealed class SixChapterScreenUploadTests
 {
-    [Fact]
+    [Csu713ManualFact]
     [Trait("Category","Slow")]
     public async Task Real_uploaded_manual_image_uses_OCR_and_standard_explanations_in_same_workbench()
     {
-        var original = @"C:\Users\SAC\Downloads\操作手册制作流程\操作手册制作流程\2106802-1 CSC-1100A  操作說明書改机型CSU-713B.doc";
+        var original = Csu713ManualFiles.PathOrEmpty();
         var parts = WordBinaryReader.Read(File.ReadAllBytes(original));
         var image = parts.SkipWhile(p => p is not ManualStudio.Import.DocParagraph { HeadingLevel: 1 } h || !h.Text.StartsWith("3."))
             .OfType<ManualStudio.Import.DocImage>().First();
@@ -30,7 +30,7 @@ public sealed class SixChapterScreenUploadTests
             using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
             await session.Dispatch(async () =>
             {
-                var services = AppServices.Create(_ => new FakeChatClient("{}"));
+                using var services = AppServices.Create(_ => new FakeChatClient("{}"));
                 var window = new Window();
                 var dialogs = new AutoDialogs(new DialogService(window)) { NextFiles = [imagePath] };
                 services.Dialogs = dialogs;

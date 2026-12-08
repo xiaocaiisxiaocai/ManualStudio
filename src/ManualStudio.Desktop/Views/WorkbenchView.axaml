@@ -7,9 +7,6 @@
  x:DataType="vm:WorkbenchViewModel">
  <UserControl.Styles>
   <Style Selector="Border.chip"><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="10,3"/><Setter Property="Background" Value="#EAF2FF"/><Setter Property="BorderBrush" Value="#BFD7FF"/><Setter Property="BorderThickness" Value="1"/></Style>
-  <Style Selector="Border.chip.off"><Setter Property="Background" Value="#F3F4F6"/><Setter Property="BorderBrush" Value="#E5E7EB"/><Setter Property="Opacity" Value="0.7"/></Style>
-  <!-- Thai and Vietnamese need a font that has their letters; the window default is a Chinese font. -->
-  <Style Selector="Border.chip.off TextBlock"><Setter Property="FontFamily" Value="Leelawadee UI, Segoe UI, Microsoft YaHei UI"/></Style>
   <Style Selector="Border.chip.data"><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#CBD5E1"/></Style>
   <Style Selector="Border.step"><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="10,3"/><Setter Property="Background" Value="#F3F4F6"/></Style>
   <Style Selector="Border.step.done"><Setter Property="Background" Value="#DCFCE7"/></Style>
@@ -41,6 +38,13 @@
    </Border>
   </DataTemplate>
  </UserControl.Resources>
+ <DockPanel>
+  <Border DockPanel.Dock="Top" IsVisible="{Binding IsImportBusy}" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="0,0,0,1" Padding="16,6">
+   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+    <TextBlock Text="{Binding Status}" FontSize="12" Foreground="#1E40AF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    <Button Grid.Column="1" Content="取消上传" Command="{Binding CancelImportCommand}" Classes="danger small"/>
+   </Grid>
+  </Border>
  <Grid RowDefinitions="Auto,Auto,Auto,*" IsEnabled="{Binding !IsImportBusy}">
   <!-- Title: where am I, and the manual's own details. -->
   <Grid Margin="16,12,16,4" ColumnDefinitions="Auto,*,Auto,Auto">
@@ -52,12 +56,13 @@
     <Button Content="检查手册" Command="{Binding CheckManualCommand}" IsEnabled="{Binding !IsAiBusy}"/>
     <Button Content="AI 校对" Command="{Binding ReviewWithAiCommand}" IsEnabled="{Binding !IsAiBusy}"
             ToolTip.Tip="用大模型通读全文，找错别字和前后矛盾；不按不检查"/>
+    <Button Content="取消 AI" Command="{Binding CancelAiCommand}" IsVisible="{Binding IsAiBusy}" Classes="danger small"/>
     <Button Content="AI 补齐按钮说明" Command="{Binding DraftDescriptionsWithAiCommand}" IsVisible="{Binding HasUndescribedElements}" IsEnabled="{Binding !IsAiBusy}"/>
     <Button Content="全部转为繁体" Command="{Binding ConvertToTraditionalCommand}" IsVisible="{Binding HasSimplifiedText}"/>
     <Button Content="清除 AI 意见" Command="{Binding ClearAiFindingsCommand}" IsVisible="{Binding HasAiFindings}"/>
     <Button Content="{Binding ProblemCount, StringFormat='下一处 ↓（{0}）'}" Command="{Binding NextProblemCommand}" IsVisible="{Binding HasAnyProblem}"
             ToolTip.Tip="依次跳到正文中还要处理的地方"/>
-    <Button Content="生成 Word" Command="{Binding ExportFormalCommand}" Background="#15803D" Foreground="White" FontWeight="SemiBold"/>
+    <Button Content="生成 Word" Command="{Binding ExportFormalCommand}" IsEnabled="{Binding !IsExporting}" Background="#15803D" Foreground="White" FontWeight="SemiBold"/>
    </WrapPanel>
    <ContentControl Grid.Column="3"><Button Content="手册信息 ▾" HorizontalAlignment="Right"><Button.Flyout><Flyout><StackPanel Spacing="8" Width="240">
        <TextBlock Text="手册名称" Classes="form-label"/><TextBox Text="{Binding ManualTitle}"/>
@@ -68,18 +73,11 @@
       </StackPanel></Flyout></Button.Flyout></Button></ContentControl>
   </Grid>
 
-  <!-- What the manual is made from, and the daily actions. Other languages wait for translation to return. -->
+  <!-- What the manual is made from, and the daily actions. -->
   <Grid Grid.Row="1" Margin="16,4,16,4">
    <WrapPanel VerticalAlignment="Center">
     <WrapPanel.Styles><Style Selector="WrapPanel > Border"><Setter Property="Margin" Value="0,0,8,4"/></Style></WrapPanel.Styles>
     <Border Classes="chip data"><TextBlock Text="{Binding MachineLabel}" FontWeight="SemiBold" FontSize="12"/></Border>
-    <Border Classes="chip"><TextBlock Text="✓ 繁中" FontSize="12" Foreground="#1D4ED8"/></Border>
-    <ItemsControl ItemsSource="{Binding OtherLanguages}">
-     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-     <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String">
-      <Border Classes="chip off" Margin="0,0,0,4" ToolTip.Tip="翻译暂未开放"><TextBlock Text="{Binding}" FontSize="12"/></Border>
-     </DataTemplate></ItemsControl.ItemTemplate>
-    </ItemsControl>
     <Border Classes="chip data"><TextBlock Text="{Binding ScreenCountText}" FontSize="12"/></Border>
     <Border Classes="chip data"><TextBlock Text="{Binding PartsCountText}" FontSize="12"/></Border>
     <Border Classes="chip data"><TextBlock Text="{Binding DocumentCountText}" FontSize="12"/></Border>
@@ -93,7 +91,7 @@
     <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:StepViewModel">
      <StackPanel Orientation="Horizontal" Spacing="6">
       <Border Classes="step" Classes.done="{Binding Done}"><TextBlock Text="{Binding Text}"/></Border>
-      <TextBlock Text="›" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+      <TextBlock Text="›" Foreground="#9CA3AF" VerticalAlignment="Center" IsVisible="{Binding ShowArrow}"/>
      </StackPanel>
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
@@ -116,6 +114,7 @@
        </UniformGrid>
        <Button Content="删除所选" Command="{Binding RemoveNodeCommand}" Classes="danger" HorizontalAlignment="Stretch"/>
        <Separator/>
+       <Button Content="转为本册独有" Command="{Binding ConvertToLocalCommand}" HorizontalAlignment="Stretch"/>
        <Button Content="恢复共用内容" Command="{Binding RevertToLibraryCommand}" HorizontalAlignment="Stretch"/>
       </StackPanel></Flyout></Button.Flyout>
      </Button>
@@ -123,7 +122,7 @@
     <Expander DockPanel.Dock="Bottom" Header="插入已有内容" Margin="0,8,0,0" IsExpanded="False" HorizontalAlignment="Stretch">
      <DockPanel MaxHeight="320">
       <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,8">
-       <TextBox Text="{Binding LibrarySearch}" PlaceholderText="搜索内容"/>
+       <TextBox views:DebouncedText.Text="{Binding LibrarySearch, Mode=TwoWay}" PlaceholderText="搜索内容"/>
        <ComboBox ItemsSource="{Binding LibraryTypes}" SelectedItem="{Binding LibraryType}" HorizontalAlignment="Stretch"/>
       </StackPanel>
       <Button DockPanel.Dock="Bottom" Content="插入到所选位置" Command="{Binding InsertModuleCommand}"/>
@@ -148,16 +147,10 @@
    </DockPanel>
    <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{DynamicResource CardBorder}"/>
 
-   <!-- The document: language tabs (only Traditional Chinese for now) above the paper. -->
+   <!-- The document: Traditional Chinese preview and inline editor. -->
    <DockPanel Grid.Column="2">
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="16,12,16,0">
      <Border Classes="chip"><TextBlock Text="繁體中文" FontSize="12" FontWeight="SemiBold" Foreground="#1D4ED8"/></Border>
-     <ItemsControl ItemsSource="{Binding OtherLanguages}">
-      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String">
-       <Border Classes="chip off" ToolTip.Tip="翻译暂未开放"><TextBlock Text="{Binding}" FontSize="12"/></Border>
-      </DataTemplate></ItemsControl.ItemTemplate>
-     </ItemsControl>
     </StackPanel>
     <ScrollViewer x:Name="DocumentScroll" HorizontalScrollBarVisibility="Disabled">
      <ThemeVariantScope RequestedThemeVariant="Light">
@@ -187,7 +180,20 @@
           <TextBlock Text="暂无内容" Classes="muted" IsVisible="{Binding IsEmptySection}"/>
           <Button Content="＋ 写正文" Command="{Binding WriteCommand}" IsVisible="{Binding IsEmptyChapter}" HorizontalAlignment="Left"/>
          </StackPanel>
-         <StackPanel IsVisible="{Binding IsAdjusting}">
+         <StackPanel IsVisible="{Binding IsAdjusting}" Spacing="6">
+          <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" Padding="8,6">
+           <Grid ColumnDefinitions="*,Auto">
+            <WrapPanel VerticalAlignment="Center" IsVisible="{Binding IsShared}">
+             <TextBlock Text="共用：保存将同步更新所有手册" FontSize="12" Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,8,0" TextWrapping="Wrap"/>
+             <Button Content="仅改本册" Command="{Binding ConvertToLocalCommand}" Classes="small"
+                     ToolTip.Tip="建立本机型独立副本，之后修改仅影响本册"/>
+            </WrapPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0,0,0">
+             <Button Content="放弃修改" Command="{Binding CancelWithConfirmCommand}" Classes="small"/>
+             <Button Content="完成" Command="{Binding SaveCommand}" Classes="accent small"/>
+            </StackPanel>
+           </Grid>
+          </Border>
           <views:InlineSectionEditorView DataContext="{Binding Editor}"/>
          </StackPanel>
         </StackPanel>
@@ -201,4 +207,5 @@
    </DockPanel>
   </Grid>
  </Grid>
+ </DockPanel>
 </UserControl>

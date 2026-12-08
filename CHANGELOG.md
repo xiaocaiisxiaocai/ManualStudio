@@ -2,6 +2,20 @@
 
 版本号见 `Directory.Build.props`；正式发行的快照另记在手册的发行记录中。
 
+## 1.1.0 - 2026-12-07
+
+### 架构升级与数据安全
+- **数据库外键与索引迁移 (`AddForeignKeysAndIndexes`)**：为 `Modules`、`Templates`、`LabelEntries`、`ManualNodes`、`MachineDocuments` 等表补齐外键约束与高频查询索引；迁移前置清理历史悬空外键、自环节点及孤儿记录，自动降级悬空系列/机型范围模块，确保迁移后 `PRAGMA foreign_key_check` 零违规。
+- **SQLite WAL 模式与并发维护门禁**：启动时启用 `PRAGMA journal_mode = WAL` 并核验生效结果（不支持 WAL 的存储自动回退并记录日志）；备份、恢复、手动图片清理与共用包导入统一经过进程内维护锁 (`DataMaintenanceGate`) 串行化，避免并发冲突；恢复与重试清理 `-wal`/`-shm`/`-journal` 旁路文件。
+- **手动资产清理（关闭后台自动 GC）**：移除后台自动定时 GC，仅保留「系统设置 → 数据与备份 → 清理无用图片」手动入口；点击前先扫描预览并弹出二次确认框，自动保护所有手册、历史版本、已发布快照、**最近 7 天自动备份**引用的图片，以及 24 小时内新建或刚复用的图片。
+- **正文内联字段胶囊与共用字段删除确认**：正文中的 `{變數}` 渲染为可点击内联胶囊（已填蓝底显示实值、待填橙底），点击直接弹窗填写并按归属存入本册/机型/公司资料；共用正文允许删除自动填写项，但保存前弹出二次确认（取消留在编辑器，确认后同步更新共用库）；章节库保存共用正文与胶囊填值改为单事务原子提交 (`SaveWithFields`)。
+- **图片 EXIF 自动旋正与元数据脱敏**：用户导入或参照导入的 JPEG/PNG 在入库时自动按 EXIF 方向旋正并剥离 APP1/APP13/COM/`eXIf` 等隐私元数据；老库已有的历史旋转图在预览尺寸读取 (`ImageInfo`) 与标注导出 (`CalloutRenderer`) 时自动旋正，无需迁移旧图；跨机共用包同步保持字节一致。
+
+### 修复与工程清理
+- **桌面端交互修复**：修复 `TableCellEditorView` 与 `TablePreviewView` 在 `DataGrid` 行虚拟化复用时的错行绑定与串写；修复 `DebouncedText` 从空值起打不生效及页面卸载前丢失防抖输入；修复 `SettingsView` 封面标志与编辑块位图释放顺序；新增在途任务（AI/导入/备份/导出）期间的侧栏与维护页签导航拦截；进度条「生成 Word」改为按正式发行记录亮绿并去掉末尾多余箭头。
+- **核心引擎与校对修复**：修复 `MarkdownKeys` 在 CRLF 空前缀行与 `- **a**` 行首的退格/移动边界、`BlockMarkdown` CRLF 换行与 `-30°C` 负数误判为列表、`InlineText` 空白大括号与纯 `【待確認】` 判断、`ManualRenderer` 含变量首节重复报错、`Proofreader` 型号前缀边界误报与简体按键反义词漏检、`DocxExporter` 空表格/BOM  literal `**`/窄高缩略图尺寸保护、`LibreOffice` 并发隔离配置目录、`AI` 提示词闭合标签防绕过及输入预算前置校验。
+- **界面与仓库清理**：移除无入口的 `HmiCaptureView`（保留 `ManualStudio.Capture` 核心引擎与工作台「上传画面」）、工作台禁用占位语言标签（`English / ไทย / Tiếng Việt`）、十余个无按钮旧命令、根目录诊断脚本 `verify_doc*.py` 及 11 个已合并本地旧分支；加固 `publish.ps1`（脏树检查、自动产出 `.sha256` 与 `release.json`）及 `install.ps1`/`uninstall.ps1`（卸载被锁文件时保留 `uninstall.ps1` 以便重试）。
+
 ## 1.0.2 - 2026-11-17
 
 - 合并数据安全审查修复：保护共用字段、技术参数和异步编辑，保留 OCR 漏识的旧说明，关闭窗口检查未保存内容。

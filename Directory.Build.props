@@ -1,10 +1,12 @@
 <Project>
   <PropertyGroup>
     <!-- One version for the whole product; shown in Settings, written to every log and used for the package name. -->
-    <Version>1.0.2</Version>
+    <Version>1.1.0</Version>
     <Product>ManualStudio</Product>
     <Company>ManualStudio</Company>
     <!-- Symbols inside the DLLs: stack traces in user logs keep file names and line numbers without shipping .pdb files. -->
     <DebugType>embedded</DebugType>
+    <!-- Offline-first local builds avoid 60-90s NuGet audit stalls and NU1900 noise; CI can override with -p:NuGetAudit=true. -->
+    <NuGetAudit Condition="'$(NuGetAudit)' == ''">false</NuGetAudit>
   </PropertyGroup>
 </Project>

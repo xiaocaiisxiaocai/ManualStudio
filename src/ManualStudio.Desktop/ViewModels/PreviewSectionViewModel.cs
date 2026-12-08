@@ -27,6 +27,8 @@ public sealed partial class PreviewSectionViewModel(WorkbenchViewModel owner, Re
     [RelayCommand] private Task AdjustAsync() => owner.BeginPreviewEditAsync(Section.NodeId);
     [RelayCommand] private Task SaveAsync() => owner.SaveEditorCommand.ExecuteAsync(null);
     [RelayCommand] private void Cancel() => owner.CancelPreviewEdit();
+    [RelayCommand] private Task CancelWithConfirmAsync() => owner.CancelPreviewEditWithConfirmAsync();
+    [RelayCommand] private Task ConvertToLocalAsync() => owner.ConvertInlineSectionToLocalAsync(Section.NodeId);
 
     /// <summary>What still needs a person in this section, shown under its heading (there is no separate issue list).</summary>
     public ObservableCollection<IssueViewModel> Problems { get; } = [];

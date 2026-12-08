@@ -121,6 +121,7 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
 
     private PackReport Merge(string zipPath, bool apply, string? author)
     {
+        using var maintenanceLock = apply ? DataMaintenanceGate.Enter(assets.DataRoot) : null;
         using var zip = ZipFile.OpenRead(zipPath);
         ArchiveInput.Validate(zip, ArchiveInput.PackLimit, ArchiveInput.PackEntryLimit);
         T? Read<T>(string name) where T : class =>
@@ -138,6 +139,7 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
         var picturePlans = pictureEntries.Select(entry =>
         {
             var data = ArchiveInput.ReadBytes(entry, ArchiveInput.AssetLimit);
+            AssetStore.ValidateBytes(entry.Name, data);
             var name = entry.Name;
             if (assets.Exists(name) && !assets.HasContent(name, data))
             {
@@ -157,20 +159,28 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
         {
             if (apply)
             {
-                foreach (var picture in picturePlans.Where(p => p.IsNew))
+                foreach (var picture in picturePlans)
                 {
                     var target = assets.GetPath(picture.TargetName);
+                    if (!picture.IsNew)
+                    {
+                        AssetStore.Touch(target);
+                        continue;
+                    }
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     if (File.Exists(target))
                     {
                         if (!assets.HasContent(picture.TargetName, picture.Data))
                             throw new IOException($"写入图片时发现同名文件已被其他操作改动：{picture.TargetName}");
+                        AssetStore.Touch(target);
                         continue;
                     }
                     if (AssetStore.WriteAtomically(target, stream => stream.Write(picture.Data), overwrite: false))
                         createdAssets.Add(target);
                     else if (!assets.HasContent(picture.TargetName, picture.Data))
                         throw new IOException($"写入图片时发现同名文件已被其他操作改动：{picture.TargetName}");
+                    else
+                        AssetStore.Touch(target);
                 }
             }
 
@@ -195,8 +205,8 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
         int chapterAdded = 0, chapterUpdated = 0, chapterSame = 0, chapterConflicts = 0;
         var store = new EfModuleStore(db);
         var existingModules = db.Modules.Where(m => m.Scope != ModuleScope.Machine).ToList();
-        var effectiveChapters = ManualChapterCatalogService.ResolveAll(db).ToDictionary(pair => pair.Key, pair => pair.Value);
         var explicitChapters = ReadExplicitChapters(db);
+        var effectiveChapters = ManualChapterCatalogService.ResolveAll(db, explicitChapters).ToDictionary(pair => pair.Key, pair => pair.Value);
         foreach (var seed in modules.Where(m => m.Scope != ModuleScope.Machine))
         {
             var seriesId = SeriesId(seed.Series);
@@ -445,19 +455,27 @@ public sealed class LibraryPackService(DataContextFactory factory, AssetStore as
                 {
                     element.Id = Guid.Empty;
                     element.Box = null;
+                    element.OcrScore = null;
                 }
             }
         }
         return $"{title}\n{type}\n{sortOrder}\n{notes}\n{ManualJson.Serialize(copies)}\n{ManualJson.Serialize(condition)}";
     }
 
-    private static Dictionary<int, ManualChapter> ReadExplicitChapters(ManualStudioDbContext db) =>
-        db.Settings.AsNoTracking()
-            .Where(setting => setting.Key.StartsWith(ManualChapterCatalogService.SettingPrefix))
-            .ToList()
-            .ToDictionary(
-                setting => int.Parse(setting.Key[ManualChapterCatalogService.SettingPrefix.Length..], System.Globalization.CultureInfo.InvariantCulture),
-                setting => (ManualChapter)int.Parse(setting.Value, System.Globalization.CultureInfo.InvariantCulture));
+    private static Dictionary<int, ManualChapter> ReadExplicitChapters(ManualStudioDbContext db)
+    {
+        var result = new Dictionary<int, ManualChapter>();
+        foreach (var setting in db.Settings.AsNoTracking()
+                     .Where(setting => setting.Key.StartsWith(ManualChapterCatalogService.SettingPrefix))
+                     .ToList())
+        {
+            if (int.TryParse(setting.Key[ManualChapterCatalogService.SettingPrefix.Length..], System.Globalization.CultureInfo.InvariantCulture, out var id)
+                && int.TryParse(setting.Value, System.Globalization.CultureInfo.InvariantCulture, out var chapter)
+                && Enum.IsDefined(typeof(ManualChapter), chapter))
+                result[id] = (ManualChapter)chapter;
+        }
+        return result;
+    }
 
     private static string ChapterLabel(ManualChapter chapter) =>
         chapter == ManualChapter.Unclassified ? "「未分类」" : $"「第 {(int)chapter} 章」";

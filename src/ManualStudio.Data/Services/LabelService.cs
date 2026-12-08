@@ -63,7 +63,15 @@ public sealed class LabelService(DataContextFactory factory)
     {
         if (string.IsNullOrWhiteSpace(edited.Label))
             throw new InvalidOperationException("画面文字不能为空。");
+        if (edited.Scope == ModuleScope.Machine && edited.MachineId is null)
+            throw new InvalidOperationException("机型范围的释义条目必须指定机型。");
+        if (edited.Scope == ModuleScope.Series && edited.SeriesId is null)
+            throw new InvalidOperationException("系列范围的释义条目必须指定系列。");
         using var db = factory.Create();
+        if (edited.Scope == ModuleScope.Machine && !db.Machines.Any(m => m.Id == edited.MachineId))
+            throw new InvalidOperationException("所选机型已不存在，请重新选择后再保存。");
+        if (edited.Scope == ModuleScope.Series && !db.Series.Any(s => s.Id == edited.SeriesId))
+            throw new InvalidOperationException("所选产品系列已不存在，请重新选择后再保存。");
         var entry = edited.Id == 0 ? new LabelEntry() : db.LabelEntries.Find(edited.Id)
             ?? throw new InvalidOperationException("释义条目已被删除。");
         if (entry.Id != 0 && entry.Description != edited.Description && entry.Description.Length > 0)
@@ -87,11 +95,14 @@ public sealed class LabelService(DataContextFactory factory)
 
     public void AddAlias(int entryId, string alias, string? author)
     {
+        var trimmed = alias.Trim();
+        if (trimmed.Length == 0)
+            return;
         using var db = factory.Create();
         var entry = db.LabelEntries.Find(entryId) ?? throw new InvalidOperationException("释义条目已被删除。");
-        if (!LabelMatcher.Matches(entry, TextMatching.Normalize(alias)))
+        if (!LabelMatcher.Matches(entry, TextMatching.Normalize(trimmed)))
         {
-            entry.Aliases = [.. entry.Aliases, alias.Trim()];
+            entry.Aliases = [.. entry.Aliases, trimmed];
             entry.UpdatedAt = DateTime.Now;
             entry.UpdatedBy = author;
             db.SaveChanges();

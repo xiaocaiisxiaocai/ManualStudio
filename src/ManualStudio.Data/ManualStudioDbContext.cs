@@ -1,13 +1,17 @@
+using System.Data.Common;
+using ManualStudio.Core.Diagnostics;
 using ManualStudio.Core.Json;
 using ManualStudio.Core.Model;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.Extensions.Logging;
 
 namespace ManualStudio.Data;
 
-public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioDbContext> options) : DbContext(options)
+public sealed class ManualStudioDbContext(DbContextOptions<ManualStudioDbContext> options) : DbContext(options)
 {
     public DbSet<ProductSeries> Series => Set<ProductSeries>();
     public DbSet<Machine> Machines => Set<Machine>();
@@ -24,8 +28,38 @@ public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioD
 
     public static DbContextOptions<ManualStudioDbContext> CreateOptions(string databasePath) =>
         new DbContextOptionsBuilder<ManualStudioDbContext>()
-            .UseSqlite($"Data Source={databasePath}")
+            .UseSqlite(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = databasePath }.ToString())
+            .AddInterceptors(SqlitePragmaInterceptor.Instance)
             .Options;
+
+    /// <summary>Switches the SQLite database file into WAL journal mode (persistent in the database header) and applies synchronous=NORMAL only when WAL is active.</summary>
+    public static void ConfigureWal(ManualStudioDbContext db)
+    {
+        var conn = db.Database.GetDbConnection();
+        var shouldClose = conn.State != System.Data.ConnectionState.Open;
+        if (shouldClose)
+            db.Database.OpenConnection();
+        try
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA journal_mode = WAL;";
+            var mode = Convert.ToString(cmd.ExecuteScalar())?.Trim();
+            if (string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
+            {
+                cmd.CommandText = "PRAGMA synchronous = NORMAL;";
+                cmd.ExecuteNonQuery();
+            }
+            else
+            {
+                AppLog.For("Data").LogWarning("SQLite 未进入 WAL 模式（当前为 {Mode}），保持默认同步级别以保证崩溃安全", mode ?? "未知");
+            }
+        }
+        finally
+        {
+            if (shouldClose)
+                db.Database.CloseConnection();
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -45,6 +79,13 @@ public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioD
         {
             e.HasIndex(x => x.Key);
             e.HasIndex(x => x.Type);
+            e.HasIndex(x => new { x.Scope, x.MachineId });
+            e.HasIndex(x => x.SeriesId);
+            e.HasIndex(x => x.MachineId);
+            e.HasIndex(x => x.BaseModuleId);
+            e.HasOne<ProductSeries>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Machine>().WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Module>().WithMany().HasForeignKey(x => x.BaseModuleId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Type).HasConversion<string>();
             e.Property(x => x.Scope).HasConversion<string>();
             e.Property(x => x.Blocks).HasJson();
@@ -62,12 +103,16 @@ public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioD
         model.Entity<ManualTemplate>(e =>
         {
             e.HasIndex(x => x.Name).IsUnique();
+            e.HasIndex(x => x.SeriesId);
+            e.HasOne<ProductSeries>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
             e.Property(x => x.Nodes).HasJson();
         });
 
         model.Entity<Manual>(e =>
         {
             e.HasOne(x => x.Machine).WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<ManualTemplate>().WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.TemplateId);
             e.HasMany(x => x.Nodes).WithOne().HasForeignKey(x => x.ManualId).OnDelete(DeleteBehavior.Cascade);
             e.Ignore(x => x.Roots);
         });
@@ -75,20 +120,30 @@ public sealed partial class ManualStudioDbContext(DbContextOptions<ManualStudioD
         model.Entity<ManualNode>(e =>
         {
             e.HasOne(x => x.Parent).WithMany(x => x.Children).HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Module>().WithMany().HasForeignKey(x => x.ModuleId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.ModuleId);
+            e.HasIndex(x => new { x.ManualId, x.ParentId, x.SortOrder });
             e.Property(x => x.Kind).HasConversion<string>();
             e.Property(x => x.Mode).HasConversion<string>();
             e.Ignore(x => x.OrderedChildren);
         });
 
         model.Entity<ManualSnapshot>(e =>
-            e.HasOne<Manual>().WithMany().HasForeignKey(x => x.ManualId).OnDelete(DeleteBehavior.Cascade));
+        {
+            e.HasOne<Manual>().WithMany().HasForeignKey(x => x.ManualId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ManualId, x.CreatedAt });
+        });
 
         model.Entity<AppSetting>(e => e.HasKey(x => x.Key));
 
         model.Entity<LabelEntry>(e =>
         {
             e.HasIndex(x => x.Label);
+            e.HasIndex(x => new { x.Scope, x.MachineId });
+            e.HasIndex(x => x.SeriesId);
+            e.HasIndex(x => x.MachineId);
+            e.HasOne<ProductSeries>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Machine>().WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.Kind).HasConversion<string>();
             e.Property(x => x.Scope).HasConversion<string>();
             e.Property(x => x.Aliases).HasJson();
@@ -119,6 +174,39 @@ internal static class JsonColumnExtensions
             v => ManualJson.Deserialize<T>(v),
             comparer);
         return property;
+    }
+}
+
+/// <summary>Ensures every SQLite connection enforces foreign keys and waits through short write contention.</summary>
+internal sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
+{
+    public static SqlitePragmaInterceptor Instance { get; } = new();
+
+    public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
+        command.ExecuteNonQuery();
+        command.CommandText = "PRAGMA journal_mode;";
+        if (string.Equals(Convert.ToString(command.ExecuteScalar())?.Trim(), "wal", StringComparison.OrdinalIgnoreCase))
+        {
+            command.CommandText = "PRAGMA synchronous = NORMAL;";
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public override async Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        command.CommandText = "PRAGMA journal_mode;";
+        if (string.Equals(Convert.ToString(await command.ExecuteScalarAsync(cancellationToken))?.Trim(), "wal", StringComparison.OrdinalIgnoreCase))
+        {
+            command.CommandText = "PRAGMA synchronous = NORMAL;";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
     }
 }
 

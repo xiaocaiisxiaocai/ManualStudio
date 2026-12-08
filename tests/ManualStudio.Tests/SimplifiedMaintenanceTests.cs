@@ -65,7 +65,9 @@ public sealed class SimplifiedMaintenanceTests
             library.EditContentCommand.Execute(null);
             var editor = library.Editor!;
             var paragraph = editor.DisplayBlocks.OfType<TextRunBlockViewModel>().Single();
-            Assert.DoesNotContain("{", paragraph.Markdown);
+            Assert.Equal("设备 {型號} 使用 {電源} 电源，按键启动。", paragraph.Markdown);
+            Assert.Equal(second.Code, paragraph.ResolveField("型號"));
+            Assert.Equal("220V", paragraph.ResolveField("電源"));
             paragraph.Markdown += " 操作前先检查。";
             await library.SaveCommand.ExecuteAsync(null);
             var saved = services.Library.Get(shared.Id)!;
@@ -77,15 +79,16 @@ public sealed class SimplifiedMaintenanceTests
             // Manuals follow shared content: the existing manual shows the new wording too.
             Assert.Contains("操作前先检查", services.Manuals.LoadNodeContent(oldNode)!.Blocks.OfType<ParagraphBlock>().First().Text);
 
+            // Clicking a field pill updates the preview machine's parameter while preserving {電源} in the shared library.
             library.EditContentCommand.Execute(null);
-            library.Editor!.DisplayBlocks.OfType<TextRunBlockViewModel>().Single().Markdown = "设备 SIMPLE-2 使用 110V 电源，按键启动。";
-            await library.SaveCommand.ExecuteAsync(null);
-            Assert.Equal(saved.Version, services.Library.Get(shared.Id)!.Version);
+            dialogs.NextText = "110V";
+            await library.Editor!.FillFieldAsync("電源");
+            Assert.Equal("110V", library.Editor!.ResolveFieldValue("電源"));
             Assert.True(library.HasUnsavedChanges);
-            Assert.Contains(dialogs.Messages, message => message.StartsWith("无法保存", StringComparison.Ordinal));
             dialogs.NextSave = SaveDecision.Discard;
             await library.CancelContentCommand.ExecuteAsync(null);
             Assert.False(library.HasUnsavedChanges);
+            Assert.Equal("220V", services.Machines.Get(second.Id)!.Variables["電源"]);
 
             library.Scope = library.ScopeChoices.Single(choice => (ModuleScope)choice.Value == ModuleScope.Machine);
             library.MachineChoice = library.MachineChoices.Single(choice => (int)choice.Value == first.Id);

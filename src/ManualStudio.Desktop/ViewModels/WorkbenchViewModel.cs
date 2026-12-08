@@ -23,7 +23,7 @@ public enum DropPlacement
 /// The assembly workbench for one manual: library on the left, structure tree in the middle,
 /// block editor / preview on the right and completeness issues at the bottom.
 /// </summary>
-public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
+public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork, IDisposable
 {
     internal sealed class PendingExport(string language, string stagedPath, string finalPath)
     {
@@ -63,6 +63,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     private string _savedManualTitle;
     private string? _sourceChapterTitle;
     private string? _displayChapterTitle;
+    private CancellationTokenSource? _aiCts;
+    private CancellationTokenSource? _importCts;
 
     /// <summary>Incremented for every editor switch, so an older switch that finishes late cannot win.</summary>
     private int _switchVersion;
@@ -93,9 +95,6 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     /// <summary>The steps of making a manual, each done or still to do; they follow the real state of the manual.</summary>
     public ObservableCollection<StepViewModel> Steps { get; } = [];
 
-    /// <summary>Languages other than Traditional Chinese are placeholders until translation comes back.</summary>
-    public IReadOnlyList<string> OtherLanguages { get; } = ["English", "ไทย", "Tiếng Việt"];
-
     private void RefreshOverview(RenderedManual rendered, IReadOnlyList<Issue> issues)
     {
         var screens = _services.Hmi.Screens(_manual).Count;
@@ -106,12 +105,14 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         PartsCountText = $"料件清单 {parts} 行";
         DocumentCountText = $"规格/PLC/报警 {documents} 份";
         var blocking = issues.Count(ReleaseRules.Blocks);
+        var exported = _services.Manuals.Snapshots(_manual.Id)
+            .Any(s => s.Note?.StartsWith(ReleaseRules.FormalNotePrefix, StringComparison.Ordinal) == true);
         Steps.Clear();
         Steps.Add(new StepViewModel("章节组装", true));
         Steps.Add(new StepViewModel(screens > 0 ? $"人机画面 {screens} 张" : "人机画面", screens > 0));
         Steps.Add(new StepViewModel(parts > 0 ? $"料件清单 {parts} 行" : "料件清单", parts > 0));
         Steps.Add(new StepViewModel("检查", blocking == 0));
-        Steps.Add(new StepViewModel("生成 Word", false));
+        Steps.Add(new StepViewModel("生成 Word", exported, showArrow: false));
     }
     public IReadOnlyList<Choice> LibraryTypes => Labels.AllModuleTypes;
     public ObservableCollection<LibraryItemViewModel> LibraryItems { get; } = [];
@@ -138,6 +139,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [ObservableProperty] public partial RenderedSection? PreviewSection { get; set; }
     [ObservableProperty] public partial bool IsAiBusy { get; set; }
     [ObservableProperty] public partial bool IsImportBusy { get; set; }
+    [ObservableProperty] public partial bool IsExporting { get; set; }
     public ObservableCollection<PreviewSectionViewModel> ManualPreview { get; } = [];
 
     /// <summary>
@@ -150,7 +152,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         if (node is null || node == _inlineEditingNode) return;
         if (HasPendingEdits)
         {
-            if (!await TryAsync(PersistEditor)) return;
+            if (!await PersistEditorAsync()) return;
             Rebuild(node);
         }
         var target = Roots.SelectMany(n => n.SelfAndDescendants()).FirstOrDefault(n => n.Node == node);
@@ -175,7 +177,76 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         RefreshInlineEditors();
     }
 
-    partial void OnEditorChanged(ViewModelBase? value) => RefreshInlineEditors();
+    internal async Task CancelPreviewEditWithConfirmAsync()
+    {
+        if (HasPendingEdits && !await _services.Dialogs.ConfirmAsync("放弃修改", "放弃当前小节尚未保存的修改吗？", "放弃"))
+            return;
+        CancelPreviewEdit();
+    }
+
+    internal async Task ConvertInlineSectionToLocalAsync(int nodeId)
+    {
+        var node = _manual.Nodes.FirstOrDefault(n => n.Id == nodeId && n.Kind == NodeKind.Module);
+        if (node is null)
+            return;
+        var title = _sections.TryGetValue(node.Id, out var sec) ? sec.DisplayTitle : "当前小节";
+        if (!await _services.Dialogs.ConfirmAsync("转为本册独有",
+                $"为「{title}」建立本机型专用副本，之后修改仅影响本机型，不再改动共用模块。继续？", "转为独有"))
+            return;
+
+        // If the user already typed edits in this inline shared editor, carry them to the new local copy
+        // instead of writing them to the shared module or discarding them.
+        (string Title, List<Core.Content.Block> Blocks, Condition? Condition, Dictionary<string, string> Filled)? pending = null;
+        if (node == _editorNode && Editor is ModuleEditorViewModel module && module.IsDirty)
+        {
+            if (!await TryAsync(() =>
+                {
+                    var builtTitle = module.BuildTitle();
+                    var builtBlocks = module.BuildBlocks();
+                    var builtCondition = module.BuildCondition();
+                    pending = (builtTitle, builtBlocks, builtCondition, new Dictionary<string, string>(module.FilledValues, StringComparer.Ordinal));
+                }))
+                return;
+        }
+        else if (HasPendingEdits && !await PersistEditorAsync())
+        {
+            return;
+        }
+
+        var converted = false;
+        var ok = await TryAsync(() =>
+        {
+            _services.Manuals.ConvertToLocal(_manual, node, _services.Author);
+            converted = true;
+            if (pending is { } draft)
+                _services.Manuals.SaveNodeContent(_manual, node, draft.Title, draft.Blocks, draft.Condition, _services.Author, draft.Filled);
+        });
+        if (!ok)
+        {
+            if (converted)
+                Rebuild(node);
+            return;
+        }
+        if (pending is { } saved)
+            RefreshFilledData(saved.Filled);
+        Rebuild(node);
+        await BeginPreviewEditAsync(node.Id);
+        Status = $"「{title}」已转为本机型独立副本，后续修改仅影响本机型。";
+    }
+
+    partial void OnEditorChanged(ViewModelBase? oldValue, ViewModelBase? newValue)
+    {
+        RefreshInlineEditors();
+        if (!ReferenceEquals(oldValue, newValue) && oldValue is IDisposable disposable)
+            disposable.Dispose();
+    }
+
+    public void Dispose()
+    {
+        _aiCts?.Cancel();
+        _importCts?.Cancel();
+        Editor = null;
+    }
 
     private void RefreshInlineEditors()
     {
@@ -205,7 +276,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         LoadEditor(SelectedNode);
     }
 
-    public async Task<bool> TrySavePendingAsync() => await TryAsync(PersistEditor);
+    public Task<bool> TrySavePendingAsync() => PersistEditorAsync();
 
     // ---------- library ----------
 
@@ -263,7 +334,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 Roots.Add(BuildNode(root, null, collapsed, flagged));
 
             Issues.Clear();
-            var whereById = render.Manual.AllSections().ToDictionary(s => s.NodeId, s => s.Heading);
+            var whereById = render.Manual.AllSections().ToDictionary(s => s.NodeId, s => s.EffectiveHeading);
             string WhereOf(int? nodeId) => nodeId is int id && whereById.TryGetValue(id, out var heading) ? heading : "";
             foreach (var issue in render.Issues.OrderByDescending(i => i.Severity))
                 Issues.Add(new IssueViewModel(issue) { Where = WhereOf(issue.NodeId) });
@@ -279,7 +350,14 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             HasUndescribedElements = render.Issues.Any(i => i.Code == "screen.element-undescribed");
 
             // Node ids change when the structure is saved, so AI findings are re-linked by section heading.
-            var byHeading = render.Manual.AllSections().GroupBy(s => s.Heading).ToDictionary(g => g.Key, g => g.First().NodeId);
+            var byHeading = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var section in render.Manual.AllSections())
+            {
+                if (!string.IsNullOrWhiteSpace(section.Heading))
+                    byHeading.TryAdd(section.Heading, section.NodeId);
+                if (!string.IsNullOrWhiteSpace(section.EffectiveHeading))
+                    byHeading.TryAdd(section.EffectiveHeading, section.NodeId);
+            }
             foreach (var finding in _aiFindings)
             {
                 var issue = AiIssue(finding, byHeading.TryGetValue(finding.Section, out var id) ? id : null);
@@ -471,6 +549,12 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     /// <summary>Shown while some screen buttons have no description.</summary>
     [ObservableProperty] public partial bool HasUndescribedElements { get; set; }
 
+    [RelayCommand]
+    private void CancelAi() => _aiCts?.Cancel();
+
+    [RelayCommand]
+    private void CancelImport() => _importCts?.Cancel();
+
     /// <summary>
     /// AI drafts for every button the label library and the manual could not explain. Drafts are saved with 【待確認】,
     /// so each one still has to be read before the Word can be released.
@@ -478,6 +562,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [RelayCommand]
     private async Task DraftDescriptionsWithAi()
     {
+        if (IsAiBusy)
+            return;
         if (_services.Ai.Problem is { } problem)
         {
             await _services.Dialogs.ShowMessageAsync("尚未设置大模型", problem + "请在「设置」页填写大模型接口。");
@@ -485,13 +571,15 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         }
         if (!await EnsureEditorSavedAsync("AI 补齐说明前，要保存当前修改吗？"))
             return;
+        using var cts = new CancellationTokenSource();
+        _aiCts = cts;
         IsAiBusy = true;
         Status = "AI 正在起草按钮说明…";
         var acceptProgress = true;
         try
         {
             var outcome = await _services.Ai.DraftScreenDescriptionsAsync(_manual, _services.Hmi.Screens(_manual), _services.Author,
-                new Progress<string>(message => { if (acceptProgress) Status = message; }), beforeApply: async () =>
+                new Progress<string>(message => { if (acceptProgress) Status = message; }), cancellationToken: cts.Token, beforeApply: async () =>
                 {
                     if (!await EnsureEditorSavedAsync("应用 AI 说明前保存当前修改。"))
                         throw new InvalidOperationException("当前修改未能保存，AI 说明未应用。请先保存当前修改后再试。");
@@ -504,6 +592,10 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             if (outcome.Failed.Count > 0) parts.Add($"{outcome.Failed.Count} 张画面起草失败：{outcome.Failed[0]}");
             Status = string.Join("；", parts) + "。";
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            Status = "已取消 AI 补齐按钮说明。";
+        }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {
             UiLog.Failure(ex);
@@ -512,6 +604,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         finally
         {
             acceptProgress = false;
+            if (ReferenceEquals(_aiCts, cts)) _aiCts = null;
             IsAiBusy = false;
         }
     }
@@ -562,6 +655,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [RelayCommand]
     private async Task ReviewWithAi()
     {
+        if (IsAiBusy)
+            return;
         if (_services.Ai.Problem is { } problem)
         {
             await _services.Dialogs.ShowMessageAsync("尚未设置大模型", problem + "请在「设置」页填写大模型接口。");
@@ -572,11 +667,13 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         Rebuild(_editorNode);
         var checkedManual = _services.Manuals.Render(_manual).Manual;
         var fingerprint = SixChapterConflictChecks.Fingerprint(checkedManual);
+        using var cts = new CancellationTokenSource();
+        _aiCts = cts;
         IsAiBusy = true;
         Status = "AI 正在校对全文…（较长的手册需要几分钟）";
         try
         {
-            var findings = (await _services.Ai.ReviewAsync(_manual)).ToList();
+            var findings = (await _services.Ai.ReviewAsync(_manual, cts.Token)).ToList();
             if (!await EnsureEditorSavedAsync("AI 校对期间编辑区有未保存的修改，显示结果前要保存吗？"))
             {
                 Status = "AI 校对结果没有显示：编辑区有未保存的修改，请先保存（或放弃修改）后再校对一次。";
@@ -594,6 +691,10 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             Status = $"AI 检查完成，可定位意见 {_aiFindings.Count} 条。";
             if (findings.Count > _aiFindings.Count) Status += $"另有 {findings.Count - _aiFindings.Count} 条建议缺少可核对原文，请重新检查。";
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            Status = "已取消 AI 校对。";
+        }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {
             UiLog.Failure(ex);
@@ -602,53 +703,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         }
         finally
         {
-            IsAiBusy = false;
-        }
-    }
-
-    /// <summary>
-    /// Asks which library modules to add, which sections do not fit the machine and what is missing; listed like review findings.
-    /// </summary>
-    [RelayCommand]
-    private async Task SuggestWithAi()
-    {
-        if (_services.Ai.Problem is { } problem)
-        {
-            await _services.Dialogs.ShowMessageAsync("尚未设置大模型", problem + "请在「设置」页填写大模型接口。");
-            return;
-        }
-        if (!await EnsureEditorSavedAsync("开始 AI 组装建议前，要保存当前修改吗？"))
-            return;
-        Rebuild(_editorNode);
-        IsAiBusy = true;
-        Status = "AI 正在根据机型资料与参考资料检查手册组成…";
-        try
-        {
-            var suggestions = await _services.Ai.SuggestModulesAsync(_manual);
-            if (!await EnsureEditorSavedAsync("AI 运行期间编辑区有未保存的修改，显示结果前要保存吗？"))
-            {
-                Status = "AI 组装建议没有显示：编辑区有未保存的修改，请先保存（或放弃修改）后再运行一次。";
-                return;
-            }
-            _aiFindings = suggestions.Select(s => s.Kind switch
-            {
-                SuggestionKind.Add => new AiFinding(s.Title, "", $"建議加入此模組（可在左側模組庫搜尋 {s.Key}）：{s.Reason}", "", IssueSeverity.Info),
-                SuggestionKind.Remove => new AiFinding(s.Title, "", $"可能不適用本機：{s.Reason}", "", IssueSeverity.Warning, s.NodeId),
-                _ => new AiFinding("缺少內容", "", $"{s.Title}：{s.Reason}", "", IssueSeverity.Info),
-            }).ToList();
-            Rebuild();
-            Status = suggestions.Count == 0
-                ? "AI 组装建议：没有需要增删的内容。"
-                : $"AI 组装建议：建议加入 {suggestions.Count(s => s.Kind == SuggestionKind.Add)} 个模块，{suggestions.Count(s => s.Kind == SuggestionKind.Remove)} 节可能不适用，{suggestions.Count(s => s.Kind == SuggestionKind.Missing)} 项缺少内容。";
-        }
-        catch (Exception ex) when (AiErrors.IsExpected(ex))
-        {
-            UiLog.Failure(ex);
-            Status = "";
-            await _services.Dialogs.ShowMessageAsync("AI 组装建议失败", AiErrors.Describe(ex));
-        }
-        finally
-        {
+            if (ReferenceEquals(_aiCts, cts)) _aiCts = null;
             IsAiBusy = false;
         }
     }
@@ -670,8 +725,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             return;
         if (HasPendingEdits)
         {
-            // Leaving a section saves it; only a failed save keeps the user where they were.
-            if (!await TryAsync(PersistEditor))
+            // Leaving a section saves it; only a failed or cancelled save keeps the user where they were.
+            if (!await PersistEditorAsync())
             {
                 RestoreNodeSelection();
                 return;
@@ -731,11 +786,17 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         var module = content.Module;
         var shared = _shared.Contains(module.Id);
         string info;
-        if (ModuleResolver.RequiresCopyOnEdit(module, _lineage))
+        if (shared)
+        {
+            info = $"共用模块「{module.Key}」v{content.Version}。直接保存会同步更新所有使用它的手册；如仅改本机型，请点「仅改本册」。";
+            if (content.IsOutdated)
+                info += $" 模块库中已有 v{module.Version}。";
+        }
+        else if (ModuleResolver.RequiresCopyOnEdit(module, _lineage))
         {
             info = $"{OwnerLabel(module)}模块「{module.Key}」v{content.Version}。在这里修改并保存后，会为本机型建立独立版本，模块库中的原版本不受影响。";
             if (content.IsOutdated)
-                info += $"模块库中已有 v{module.Version}，可点「更新到最新版」。";
+                info += $" 模块库中已有 v{module.Version}。";
         }
         else
         {
@@ -749,6 +810,26 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         // Shared text is saved into the library, so machine values shown in it must go back as their fields.
         Editor = new ModuleEditorViewModel(_services, module.Type, content.Title, content.Blocks.Select(b => b.Clone()),
             content.Condition, info, _lineage, module.Key, values, preserveAutomaticFields: shared);
+    }
+
+    /// <summary>Confirms when shared text removes automatic fields, then writes the open editor.</summary>
+    private async Task<bool> PersistEditorAsync()
+    {
+        if (Editor is ModuleEditorViewModel module && module.IsDirty && _editorNode is not null
+            && _editorNode.ModuleId is int sharedId && _shared.Contains(sharedId)
+            && _services.Library.Get(sharedId) is { } sharedLibrary
+            && (_editorNode.PinnedVersion is not int pinned || pinned >= sharedLibrary.Version))
+        {
+            IReadOnlyList<string> removed = [];
+            if (!await TryAsync(() => removed = module.RemovedSharedFields()))
+                return false;
+            if (removed.Count > 0 && !await _services.Dialogs.ConfirmAsync(
+                "确认移除自动填写项",
+                $"当前共用正文移除了自动填写项：{string.Join("、", removed)}。\n\n保存后所有使用本节的手册都会同步更新，确定继续保存吗？",
+                "仍然保存"))
+                return false;
+        }
+        return await TryAsync(PersistEditor);
     }
 
     /// <summary>Writes the open editor to the database without rebuilding. Returns true when something was saved.</summary>
@@ -796,14 +877,17 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                 return true;
             case ModuleEditorViewModel module when module.IsDirty && _editorNode is not null:
                 _aiFindings = [];
+                var sharedUpdated = false;
                 if (_editorNode.ModuleId is int sharedId && _shared.Contains(sharedId)
-                    && _services.Library.Get(sharedId) is { } library)
+                    && _services.Library.Get(sharedId) is { } library
+                    && (_editorNode.PinnedVersion is not int pinned || pinned >= library.Version))
                 {
                     // Shared content is maintained once: every manual using it shows the change.
                     library.Title = module.BuildTitle();
                     library.Blocks = module.BuildBlocks();
                     library.Condition = module.BuildCondition();
                     _services.Manuals.SaveSharedContent(_manual, library, _services.Author, module.FilledValues);
+                    sharedUpdated = true;
                     Status = "共用内容已更新，所有使用它的手册都会显示新内容。";
                 }
                 else
@@ -811,7 +895,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
                     _services.Manuals.SaveNodeContent(_manual, _editorNode, module.BuildTitle(), module.BuildBlocks(), module.BuildCondition(), _services.Author,
                         module.FilledValues);
                 }
-                RefreshFilledData(module.FilledValues);
+                RefreshFilledData(module.FilledValues, appendToStatus: sharedUpdated);
                 module.IsDirty = false;
                 return true;
             default:
@@ -827,7 +911,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         RefreshFilledData(filled);
     }
 
-    private void RefreshFilledData(IReadOnlyDictionary<string, string> filled)
+    private void RefreshFilledData(IReadOnlyDictionary<string, string> filled, bool appendToStatus = false)
     {
         if (filled.Count == 0) return;
         ManualNo = _manual.ManualNo;
@@ -835,7 +919,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         _savedManualTitle = ManualTitles.Resolve(_manual, _services.Machines.Lineage(_manual.MachineId), _services.Settings.GlobalVariables());
         ManualTitle = _savedManualTitle;
         _lineage = _services.Machines.Lineage(_manual.MachineId);
-        Status = $"已填写 {string.Join("、", filled.Keys)}，相关资料已更新。";
+        var filledMessage = $"已填写 {string.Join("、", filled.Keys)}，相关资料已更新。";
+        Status = appendToStatus && !string.IsNullOrWhiteSpace(Status) ? $"{Status} {filledMessage}" : filledMessage;
         MachineLabel = $"{_lineage.Machine.Code}  {_lineage.Machine.Name}";
         OnPropertyChanged(nameof(MachineLabel));
     }
@@ -893,16 +978,13 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     private async Task SaveEditor()
     {
         var before = Status;
-        if (await TryAsync(PersistEditor))
+        if (await PersistEditorAsync())
         {
             Rebuild(_editorNode);
             if (Status == before)
                 Status = "已保存。";
         }
     }
-
-    [RelayCommand]
-    private void DiscardEditor() => LoadEditor(SelectedNode);
 
     // ---------- structure commands ----------
 
@@ -963,7 +1045,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             return;
         var (parent, index) = DropPoint(target, placement);
         if (await TryAsync(() => ManualTree.Move(_manual, source.Node, parent, index)))
-            SaveAndRebuild(source.Node);
+            await SaveAndRebuildAsync(source.Node);
     }
 
     [RelayCommand]
@@ -976,7 +1058,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         var (parent, index) = InsertionPoint();
         ManualNode? node = null;
         if (await TryAsync(() => node = ManualTree.AddChapter(_manual, parent, form.Text, index: index)))
-            SaveAndRebuild(node);
+            await SaveAndRebuildAsync(node);
     }
 
     [RelayCommand]
@@ -1027,7 +1109,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
             return;
         var next = selected.Parent?.Node;
         if (await TryAsync(() => ManualTree.Remove(_manual, selected.Node)))
-            SaveAndRebuild(next);
+            await SaveAndRebuildAsync(next);
     }
 
     [RelayCommand]
@@ -1036,12 +1118,6 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     [RelayCommand]
     private Task MoveDown() => StructureOpAsync(ManualTree.MoveDown);
 
-    [RelayCommand]
-    private Task Indent() => StructureOpAsync(ManualTree.Indent);
-
-    [RelayCommand]
-    private Task Outdent() => StructureOpAsync(ManualTree.Outdent);
-
     private async Task StructureOpAsync(Func<Manual, ManualNode, bool> operation)
     {
         if (SelectedNode?.Node is not { } node)
@@ -1049,24 +1125,13 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         if (!await EnsureEditorSavedAsync("调整结构前，要保存编辑区中未保存的修改吗？"))
             return;
         if (operation(_manual, node))
-            SaveAndRebuild(node);
+            await SaveAndRebuildAsync(node);
     }
 
-    private void SaveAndRebuild(ManualNode? select)
+    private async Task SaveAndRebuildAsync(ManualNode? select)
     {
-        _services.Manuals.SaveStructure(_manual);
-        Rebuild(select);
-    }
-
-    [RelayCommand]
-    private async Task UpdateToLatest()
-    {
-        if (SelectedNode?.Node is not { } node)
-            return;
-        if (!await EnsureEditorSavedAsync("更新版本前，要保存编辑区中未保存的修改吗？"))
-            return;
-        if (await TryAsync(() => _services.Manuals.UpdateToLatest(_manual, node)))
-            Rebuild(node);
+        if (await TryAsync(() => _services.Manuals.SaveStructure(_manual)))
+            Rebuild(select);
     }
 
     [RelayCommand]
@@ -1100,135 +1165,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         }
     }
 
-    /// <summary>Imports an ERP BOM (.xlsx) into one of the machine's BOM modules and makes sure the manual shows it.</summary>
-    [RelayCommand]
-    private async Task ImportBom()
-    {
-        if (await _services.Dialogs.PickFileAsync("选择 BOM（Excel）", "Excel 文件", ["*.xlsx", "*.xlsm"]) is not { } path)
-            return;
-        if (!await EnsureEditorSavedAsync("导入 BOM 前，要保存编辑区中未保存的修改吗？"))
-            return;
-        BomTable table;
-        try
-        {
-            table = BomImporter.Read(path);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or IOException)
-        {
-            UiLog.Failure(ex);
-            await _services.Dialogs.ShowMessageAsync("无法读取 BOM", ex.Message);
-            return;
-        }
-
-        var machineId = _lineage.Machine.Id;
-        var existing = _services.Import.MachineBomModules(machineId);
-        var choices = existing.Select(m => new Choice($"替换「{m.Title}」（新版本）", m.Key)).ToList();
-        foreach (var (key, name) in new[] { ("bom.mechanical", "機構件清單"), ("bom.electrical", "電料清單") })
-            if (existing.All(m => m.Key != key))
-                choices.Add(new Choice($"新建「{name}」", key));
-        choices.Add(new Choice("新建其他清单…", ""));
-        if (await _services.Dialogs.AskAsync("导入 BOM", null, "", $"读取到 {table.Rows.Count} 行（工作表「{table.Sheet}」，列：{string.Join("、", table.Header)}）。导入到：", choices) is not { } target)
-            return;
-
-        var targetKey = (string)target.Choice!;
-        var title = existing.FirstOrDefault(m => m.Key == targetKey)?.Title
-            ?? (targetKey == "bom.mechanical" ? "機構件清單" : targetKey == "bom.electrical" ? "電料清單" : null);
-        if (targetKey.Length == 0)
-        {
-            if (await _services.Dialogs.AskAsync("新建清单", "清单标题", "外購件清單") is not { } named)
-                return;
-            title = named.Text;
-            targetKey = $"bom.{Guid.NewGuid():N}"[..12];
-        }
-
-        Module? module = null;
-        if (!await TryAsync(() => module = _services.Import.ImportBom(machineId, table, targetKey, title!, _services.Author)))
-            return;
-
-        _manual = _services.Manuals.Load(_manual.Id)!;
-
-        ManualNode? node = _manual.Nodes.FirstOrDefault(n => n.ModuleId == module!.Id);
-        if (node is null)
-        {
-            var bomNode = _manual.Nodes.FirstOrDefault(n => n.ModuleId is int id && _modules.TryGetValue(id, out var m) && m.Type == ModuleType.Bom);
-            var parent = bomNode?.Parent;
-            node = ManualTree.AddModule(_manual, parent, module!, index: bomNode is null ? null : ManualTree.Siblings(_manual, parent).Count);
-            _services.Manuals.SaveStructure(_manual);
-        }
-
-        var mechanisms = BomImporter.Mechanisms(table);
-        if (mechanisms.Count > 0 && !mechanisms.SequenceEqual(_lineage.Machine.Mechanisms)
-            && await _services.Dialogs.ConfirmAsync("更新机构清单", $"BOM 中有 {mechanisms.Count} 个机构：\n{string.Join("、", mechanisms)}\n\n用它更新机型资料中的机构清单吗？", "更新"))
-        {
-            var machine = _services.Machines.Get(machineId)!;
-            machine.Mechanisms = [.. mechanisms];
-            _services.Machines.Save(machine);
-        }
-        Rebuild(node);
-        Status = $"已导入 BOM：{table.Rows.Count} 行 → 「{module!.Title}」v{module.Version}。";
-    }
-
     // ---------- manual-level commands ----------
-
-    [RelayCommand]
-    private async Task SaveInfo()
-    {
-        if (!await EnsureEditorSavedAsync("保存手册信息前，要保存编辑区中未保存的修改吗？"))
-            return;
-        if (ManualTitle != _savedManualTitle) _manual.Title = ManualTitle.Trim();
-        _manual.ManualNo = ManualNo.Trim();
-        _manual.Version = ManualVersion.Trim();
-        if (await TryAsync(() => _services.Manuals.SaveStructure(_manual)))
-        {
-            Rebuild();
-            Status = "手册信息已保存。";
-        }
-    }
-
-    [RelayCommand]
-    private async Task Check()
-    {
-        if (!await EnsureEditorSavedAsync("检查前要保存当前修改吗？"))
-            return;
-        RefreshLibrary();
-        Rebuild();
-        Status = IssueSummary;
-    }
-
-    /// <summary>Shows what this machine's copy changed against the library version (or what the library changed since).</summary>
-    [RelayCommand]
-    private async Task CompareWithLibrary()
-    {
-        if (SelectedNode?.Node is not { ModuleId: not null } node)
-            return;
-        if (_services.Manuals.LibraryOrigin(node) is not { } origin)
-        {
-            await _services.Dialogs.ShowMessageAsync("没有库版本", "这一节不是由模块库的模块改出来的本机型版本，没有可以对比的库版本。");
-            return;
-        }
-        var library = origin.Library;
-        (string Title, List<Core.Content.Block> Blocks, int Version) compareTo = (library.Title, library.Blocks, library.Version);
-        if (origin.BasedOn is { } basedOn)
-        {
-            compareTo = (basedOn.Title, basedOn.Blocks, basedOn.Version);
-            if (basedOn.Version != library.Version)
-            {
-                List<Choice> choices =
-                [
-                    new($"建立副本时的库版本 v{basedOn.Version}（看本机型改了什么）", "base"),
-                    new($"库中最新的 v{library.Version}（看库后来又改了什么）", "latest"),
-                ];
-                if (await _services.Dialogs.AskAsync("与库版本对比", null, "", "和哪个库版本对比？", choices) is not { } answer)
-                    return;
-                if (answer.Choice as string == "latest")
-                    compareTo = (library.Title, library.Blocks, library.Version);
-            }
-        }
-        var diff = TextDiff.Lines(TextDiff.ModuleLines(compareTo.Title, compareTo.Blocks), TextDiff.ModuleLines(origin.Copy.Title, origin.Copy.Blocks));
-        var unsaved = HasPendingEdits ? "（编辑区中尚未保存的修改不在对比中）" : "";
-        await _services.Dialogs.ShowDiffAsync($"与库版本对比：{origin.Copy.Title}",
-            $"红色：库版本 v{compareTo.Version} 有、本机型版本没有；绿色：本机型版本新增。{unsaved}", diff);
-    }
 
     /// <summary>Lists the formal releases and exports one again exactly as it was released.</summary>
     [RelayCommand]
@@ -1238,7 +1175,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         if (releases.Count == 0)
         {
             await _services.Dialogs.ShowMessageAsync("发行记录",
-                "这本手册还没有正式发行过。用「导出正式版」发行后，每次发行都会记在这里，以后可以重新导出当时的内容。");
+                "这本手册还没有正式发行过。用「生成 Word」发行后，每次发行都会记在这里，以后可以重新导出当时的内容。");
             return;
         }
         var choices = releases.Select(r =>
@@ -1274,10 +1211,9 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     }
 
     [RelayCommand]
-    private Task ExportDraft() => ExportAsync(formal: false);
-
-    [RelayCommand]
     private Task ExportFormal() => ExportAsync(formal: true);
+
+    internal Task ExportDraftForTestAsync() => ExportAsync(formal: false);
 
     /// <summary>
     /// A draft is marked as such on the cover and every page header and can always be exported. A formal version must pass
@@ -1285,6 +1221,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     /// </summary>
     private async Task ExportAsync(bool formal)
     {
+        if (IsExporting)
+            return;
         if (!await EnsureEditorSavedAsync("导出前要保存当前修改吗？"))
             return;
         Rebuild();
@@ -1350,35 +1288,43 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         var written = new List<string>();
         var snapshots = 0;
         var preserveRecoveryDirectory = false;
+        IsExporting = true;
+        Status = $"正在生成 Word（{kind}）…";
         try
         {
-            Directory.CreateDirectory(stagingDirectory);
-            var pending = new List<PendingExport>();
             var assets = _services.Assets;
             var logo = _services.Settings.Get(SettingKeys.CoverLogo);
-            for (var i = 0; i < languages.Count; i++)
+            var templatePath = _services.Settings.Get(SettingKeys.WordTemplate);
+            var coverLogoPath = assets.Exists(logo) ? assets.GetPath(logo!) : null;
+            var pending = await Task.Run(() =>
             {
-                var language = languages[i];
-                var staged = Path.Combine(stagingDirectory, $"{i:D2}-{Path.GetFileName(finalPaths[i])}");
-                var options = new ExportOptions
+                Directory.CreateDirectory(stagingDirectory);
+                var list = new List<PendingExport>();
+                for (var i = 0; i < languages.Count; i++)
                 {
-                    TemplatePath = _services.Settings.Get(SettingKeys.WordTemplate),
-                    CoverLogoPath = assets.Exists(logo) ? assets.GetPath(logo!) : null,
-                    ResolveAsset = name => assets.Exists(name) ? assets.GetPath(name) : null,
-                    Draft = !formal,
-                };
-                DocxExporter.Export(renders[language].Manual, staged, options);
-                pending.Add(new PendingExport(language, staged, finalPaths[i]));
-            }
+                    var language = languages[i];
+                    var staged = Path.Combine(stagingDirectory, $"{i:D2}-{Path.GetFileName(finalPaths[i])}");
+                    var options = new ExportOptions
+                    {
+                        TemplatePath = templatePath,
+                        CoverLogoPath = coverLogoPath,
+                        ResolveAsset = name => assets.Exists(name) ? assets.GetPath(name) : null,
+                        Draft = !formal,
+                    };
+                    DocxExporter.Export(renders[language].Manual, staged, options);
+                    list.Add(new PendingExport(language, staged, finalPaths[i]));
+                }
 
-            Action? afterPublish = null;
-            if (formal)
-            {
-                afterPublish = () => _services.Manuals.CreateSnapshots(_manual, pending.Select(export =>
-                    (Manual: renders[export.Language].Manual,
-                     Note: (string?)$"{ReleaseRules.FormalNotePrefix} {export.Language}：{Path.GetFileName(export.FinalPath)}")).ToList());
-            }
-            PublishExports(pending, stagingDirectory, afterPublish);
+                Action? afterPublish = null;
+                if (formal)
+                {
+                    afterPublish = () => _services.Manuals.CreateSnapshots(_manual, list.Select(export =>
+                        (Manual: renders[export.Language].Manual,
+                         Note: (string?)$"{ReleaseRules.FormalNotePrefix} {export.Language}：{Path.GetFileName(export.FinalPath)}")).ToList());
+                }
+                PublishExports(list, stagingDirectory, afterPublish);
+                return list;
+            });
             written.AddRange(pending.Select(p => p.FinalPath));
             snapshots = formal ? pending.Count : 0;
         }
@@ -1408,6 +1354,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         }
         finally
         {
+            IsExporting = false;
             try
             {
                 if (!preserveRecoveryDirectory && Directory.Exists(stagingDirectory))
@@ -1420,6 +1367,8 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
         }
 
         var remaining = issues.Count(i => i.Severity != IssueSeverity.Info);
+        if (formal && Steps.Count > 0)
+            Steps[^1] = new StepViewModel("生成 Word", true, showArrow: false);
         Status = formal
             ? $"已导出正式版 v{_manual.Version}：{written.Count} 个文件，已记录发行快照。"
             : $"已导出草稿：{written.Count} 个文件（封面和每页页眉标有「草稿」）" + (remaining > 0 ? $"，检查结果中还有 {remaining} 个问题。" : "。");
@@ -1497,19 +1446,13 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     }
 
     [RelayCommand]
-    private async Task SaveAsTemplate()
-    {
-        if (await _services.Dialogs.AskAsync("另存为骨架", "骨架名称", $"{_lineage.Machine.Code} 骨架") is not { } form)
-            return;
-        if (!await EnsureEditorSavedAsync("另存为骨架前，要保存编辑区中未保存的修改吗？"))
-            return;
-        if (await TryAsync(() => _services.Manuals.SaveAsTemplate(_manual, form.Text, $"由手册「{_manual.Title}」另存")))
-            Status = $"已保存骨架「{form.Text}」，新建手册时可以选用。";
-    }
-
-    [RelayCommand]
     private async Task Back()
     {
+        if (MainViewModel.HasRunningOperation(this))
+        {
+            await _services.Dialogs.ShowMessageAsync("操作尚未完成", "正在处理 AI、上传或导出任务，请等待完成或先取消后再返回。");
+            return;
+        }
         if (await ConfirmLeaveAsync())
             _main.ShowManuals();
     }
@@ -1523,7 +1466,7 @@ public sealed partial class WorkbenchViewModel : ViewModelBase, IUnsavedWork
     /// saves by itself. False means the save failed (the message was shown) and the caller must not continue.
     /// </summary>
     private async Task<bool> EnsureEditorSavedAsync(string reason) =>
-        !HasUnsavedChanges || await TryAsync(PersistEditor);
+        !HasUnsavedChanges || await PersistEditorAsync();
 
     private async Task<bool> TryAsync(Action action)
     {

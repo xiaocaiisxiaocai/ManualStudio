@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using ManualStudio.Assembly;
 using ManualStudio.Core.Content;
 using ManualStudio.Desktop.Views;
 
@@ -62,9 +61,6 @@ public interface IDialogService
 
     /// <summary>Shows a long text for reading or editing; returns the edited text, or null when cancelled.</summary>
     Task<string?> EditTextAsync(string title, string? message, string text, bool readOnly = false);
-
-    /// <summary>Shows a line comparison: removed lines in red, added lines in green.</summary>
-    Task ShowDiffAsync(string title, string legend, IReadOnlyList<DiffLine> lines);
 
     /// <summary>Previews AI-generated blocks with their warnings; null means discard.</summary>
     Task<DraftDecision?> ReviewDraftAsync(string title, IReadOnlyList<Block> blocks, IReadOnlyList<string> warnings, bool canAppend);
@@ -266,50 +262,6 @@ public sealed class DialogService(Window owner) : IDialogService
         return result;
     }
 
-    public async Task ShowDiffAsync(string title, string legend, IReadOnlyList<DiffLine> lines)
-    {
-        var dialog = LargeWindow(title);
-        var removed = lines.Count(l => l.Kind == DiffKind.Removed);
-        var added = lines.Count(l => l.Kind == DiffKind.Added);
-        var list = new StackPanel();
-        foreach (var line in lines)
-        {
-            var (prefix, background) = line.Kind switch
-            {
-                DiffKind.Removed => ("－ ", "#FDECEA"),
-                DiffKind.Added => ("＋ ", "#E8F5E9"),
-                _ => ("　 ", "Transparent"),
-            };
-            list.Children.Add(new SelectableTextBlock
-            {
-                Text = prefix + line.Text,
-                TextWrapping = TextWrapping.Wrap,
-                Background = Brush.Parse(background),
-                Padding = new Thickness(4, 1),
-                FontSize = 12,
-                Foreground = line.Kind == DiffKind.Same ? Brushes.DimGray : Brushes.Black,
-            });
-        }
-        var layout = new DockPanel { Margin = new Thickness(16) };
-        AddTop(layout, new TextBlock
-        {
-            Text = removed + added == 0 ? "内容相同。" : $"{legend}　删除 {removed} 行，新增 {added} 行。",
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 8),
-        });
-        var buttons = Buttons(dialog, [], "关闭");
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        layout.Children.Add(buttons);
-        layout.Children.Add(new Border
-        {
-            BorderBrush = Brushes.LightGray,
-            BorderThickness = new Thickness(1),
-            Child = new ScrollViewer { Content = list },
-        });
-        dialog.Content = layout;
-        await dialog.ShowDialog(owner);
-    }
-
     private Window LargeWindow(string title) => new()
     {
         Title = title,
@@ -346,8 +298,17 @@ public sealed class DialogService(Window owner) : IDialogService
         return panel;
     }
 
-    public void OpenWithShell(string path) =>
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    public void OpenWithShell(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        {
+            UiLog.Failure(ex);
+        }
+    }
 
     private async Task<FormResult?> ShowFormAsync(string title, string? message, string? textLabel, string initialText,
         string? choiceLabel, IReadOnlyList<Choice>? choices, string okText, bool showCancel, bool allowEmptyText = false)

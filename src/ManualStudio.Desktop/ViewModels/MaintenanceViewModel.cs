@@ -11,13 +11,16 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IActivatable, 
 {
     private readonly AppServices _services;
     private readonly IReadOnlyList<ViewModelBase> _sections;
+    private readonly Func<ViewModelBase, bool>? _hasRunningOperation;
     private bool _settingIndex;
     private int _switchVersion;
 
     public MaintenanceViewModel(AppServices services, MachinesViewModel machines, LibraryViewModel library,
-        LabelsViewModel labels, SettingsViewModel settings, OcrAccuracyViewModel ocrAccuracy)
+        LabelsViewModel labels, SettingsViewModel settings, OcrAccuracyViewModel ocrAccuracy,
+        Func<ViewModelBase, bool>? hasRunningOperation = null)
     {
         _services = services;
+        _hasRunningOperation = hasRunningOperation;
         Machines = machines;
         Library = library;
         Labels = labels;
@@ -78,6 +81,13 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IActivatable, 
         try
         {
             var oldSection = _sections[Math.Clamp(oldIndex, 0, _sections.Count - 1)];
+            if (_hasRunningOperation?.Invoke(oldSection) == true)
+            {
+                await _services.Dialogs.ShowMessageAsync("操作尚未完成", "当前页签正在处理任务，请等待完成或先取消后再切换。");
+                if (version == _switchVersion)
+                    SetIndexSilently(oldIndex);
+                return;
+            }
             if (oldSection is IUnsavedWork work
                 && !await PendingEdits.ResolveAsync(_services.Dialogs, work, "切换维护页签前，要保存当前修改吗？"))
             {

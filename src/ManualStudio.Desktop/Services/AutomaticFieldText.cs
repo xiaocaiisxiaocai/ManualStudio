@@ -17,7 +17,7 @@ public static partial class AutomaticFieldText
     private const long MaxDistanceCells = 4_000_000;
     private const int Infinity = int.MaxValue / 4;
 
-    [GeneratedRegex(@"\{([^{}\r\n]{1,40})\}")]
+    [GeneratedRegex(@"\{(?=[ \t]*[^\s{}])([^{}\r\n]{1,40})\}")]
     private static partial Regex FieldRegex();
 
     public static string Restore(string sourceTemplate, string editedDisplay, IReadOnlyDictionary<string, string> values)
@@ -44,7 +44,8 @@ public static partial class AutomaticFieldText
             literals.Add(literal);
             display.Append(literal);
             var key = match.Groups[1].Value.Trim();
-            var shown = InlineText.Resolve(match.Value, name => values.TryGetValue(name, out var value) ? value : null);
+            var shown = InlineText.Resolve(match.Value, name =>
+                values.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null);
             if (shown.Length == 0)
                 throw Invalid($"自动填写项「{key}」尚无内容，请先在机型资料或公司资料中填写。");
             var start = display.Length;

@@ -73,6 +73,13 @@ public sealed class ManualChapterCatalogService(DataContextFactory factory)
         return ResolveAll(modules, ReadExplicit(db));
     }
 
+    internal static IReadOnlyDictionary<int, ManualChapter> ResolveAll(ManualStudioDbContext db,
+        IReadOnlyDictionary<int, ManualChapter> explicitChapters)
+    {
+        var modules = db.Modules.AsNoTracking().ToList();
+        return ResolveAll(modules, explicitChapters);
+    }
+
     internal static void SetChapter(ManualStudioDbContext db, int moduleId, ManualChapter chapter)
     {
         ValidateChapter(chapter);
@@ -233,7 +240,8 @@ public sealed class ManualChapterCatalogService(DataContextFactory factory)
     internal static bool IsPerManual(Module module) =>
         module.Key.StartsWith("manual.", StringComparison.OrdinalIgnoreCase)
         || module.Key.StartsWith("six.spec.", StringComparison.OrdinalIgnoreCase)
-        || module.Key.Contains(".local.", StringComparison.OrdinalIgnoreCase);
+        || module.Key.Contains(".local.", StringComparison.OrdinalIgnoreCase)
+        || module.Key.Contains(".imp.", StringComparison.OrdinalIgnoreCase);
 
     private static bool HasAnyPrefix(string key, params string[] prefixes) => prefixes.Any(prefix => HasPrefix(key, prefix));
 

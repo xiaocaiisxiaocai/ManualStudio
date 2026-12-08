@@ -10,7 +10,7 @@ public static class DataBootstrap
 {
     /// <summary>
     /// Creates folders, applies migrations and loads the builtin library into an empty database.
-    /// The label library and term base are loaded whenever their tables are empty, so older databases receive them after an upgrade.
+    /// The label library is loaded whenever both label tables are empty, so older databases receive it after an upgrade.
     /// </summary>
     /// <returns>True when the seed library was imported.</returns>
     public static bool Initialize(AppPaths paths, DataContextFactory factory, AssetStore assets, string? seedDirectory)
@@ -24,6 +24,7 @@ public static class DataBootstrap
             if (pending.Count > 0)
                 log.LogInformation("升级数据库：{Migrations}", string.Join("、", pending));
             db.Database.Migrate();
+            ManualStudioDbContext.ConfigureWal(db);
             RemoveObsoleteSettings(db, log);
             LegacyTitleUpgrade.Run(db, log);
             FollowLatestLibrary(db, log);

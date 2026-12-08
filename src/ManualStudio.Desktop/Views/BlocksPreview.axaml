@@ -15,10 +15,10 @@
                 <TextBlock views:MarkedText.Text="{Binding Text}" FontWeight="SemiBold" Margin="0,8,0,2" TextWrapping="Wrap" />
             </DataTemplate>
             <DataTemplate DataType="content:ListBlock">
-                <ItemsControl ItemsSource="{Binding Items}" Margin="12,2,0,2">
+                <ItemsControl ItemsSource="{Binding Converter={x:Static local:Converters.ListItems}}" Margin="12,2,0,2">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="x:String">
-                            <TextBlock views:MarkedText.Text="{Binding Converter={x:Static local:Converters.Bullet}}" TextWrapping="Wrap" />
+                            <TextBlock views:MarkedText.Text="{Binding}" TextWrapping="Wrap" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -37,7 +37,8 @@
             </DataTemplate>
             <DataTemplate DataType="content:NoticeBlock">
                 <Border Background="{Binding Level, Converter={x:Static local:Converters.NoticeBackground}}" Padding="8" Margin="0,4" CornerRadius="3">
-                    <TextBlock TextWrapping="Wrap" views:MarkedText.Lead="{Binding Level, Converter={x:Static local:Converters.NoticeLead}}"
+                    <TextBlock TextWrapping="Wrap" Foreground="#1F2937"
+                               views:MarkedText.Lead="{Binding Level, Converter={x:Static local:Converters.NoticeLead}}"
                                views:MarkedText.Text="{Binding Text}" />
                 </Border>
             </DataTemplate>

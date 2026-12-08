@@ -14,6 +14,33 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ManualStudio.Tests;
 
+internal static class Csu713ManualFiles
+{
+    public const string FileName = "2106802-1 CSC-1100A  操作說明書改机型CSU-713B.doc";
+
+    public static string PathOrEmpty()
+    {
+        var fromEnv = Environment.GetEnvironmentVariable("MANUALSTUDIO_REAL_MANUALS");
+        if (!string.IsNullOrWhiteSpace(fromEnv))
+        {
+            var envPath = Path.Combine(fromEnv, FileName);
+            if (File.Exists(envPath)) return envPath;
+        }
+        var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "Downloads", "操作手册制作流程", "操作手册制作流程", FileName);
+        return File.Exists(downloads) ? downloads : "";
+    }
+}
+
+public sealed class Csu713ManualFactAttribute : FactAttribute
+{
+    public Csu713ManualFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Csu713ManualFiles.PathOrEmpty()))
+            Skip = "未设置 MANUALSTUDIO_REAL_MANUALS，且本机 Downloads 中缺少 2106802-1 真实手册样例。";
+    }
+}
+
 public sealed class SixChapterWorkflowTests
 {
     [Fact]
@@ -43,12 +70,10 @@ public sealed class SixChapterWorkflowTests
         Assert.Equal(6, SixChapterManualService.ChapterTitles.Count);
     }
 
-    [Fact]
+    [Csu713ManualFact]
     public void Real_CSU713B_manual_produces_six_chapter_Chinese_word_and_preserves_Excel_rows()
     {
-        var path = Path.Combine(Environment.GetEnvironmentVariable("MANUALSTUDIO_REAL_MANUALS")
-            ?? @"C:\Users\SAC\Downloads\操作手册制作流程\操作手册制作流程",
-            "2106802-1 CSC-1100A  操作說明書改机型CSU-713B.doc");
+        var path = Csu713ManualFiles.PathOrEmpty();
         Assert.True(File.Exists(path), "实际验收需要用户提供的2106802-1手册。");
         var before = SHA256.HashData(File.ReadAllBytes(path));
         var parts = WordBinaryReader.Read(File.ReadAllBytes(path));
@@ -181,7 +206,7 @@ public sealed class SixChapterWorkflowTests
             var target = Path.Combine(output, "CSU-713B-六章实际样册.docx");
             DocxExporter.Export(render.Manual, target, new ExportOptions { Draft = true, ResolveAsset = assets.GetPath });
             using var doc = WordprocessingDocument.Open(target, false);
-            var text = doc.MainDocumentPart!.Document.Body!.InnerText;
+            var text = doc.MainDocumentPart!.Document!.Body!.InnerText;
             Assert.Contains("動作概述", text);
             Assert.Contains("缺板架", text);
             Assert.Contains("C-CSL713B1GA2", text);

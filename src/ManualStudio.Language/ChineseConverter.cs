@@ -61,9 +61,7 @@ public sealed class ChineseConverter
         string converted;
         lock (_gate)
             converted = ConvertOutsideQuotes(text, part => ZhConverter.HansToTW(part, false));
-        converted = ConvertOutsideQuotes(converted, ApplyTaiwanTerms);
-        // "皮帶輪" must not become "皮皮帶輪" when the source already said 皮帶輪.
-        return converted.Replace("皮皮帶輪", "皮帶輪", StringComparison.Ordinal);
+        return ConvertOutsideQuotes(converted, ApplyTaiwanTerms);
     }
 
     public string ToTraditional(string text)
@@ -78,12 +76,17 @@ public sealed class ChineseConverter
     {
         foreach (var (from, to) in TaiwanTerms)
             text = text.Replace(from, to, StringComparison.Ordinal);
-        return text;
+        // Protect compound terms where 帶輪 must not gain an extra 皮 prefix (applied inside ConvertOutsideQuotes so quoted HMI text and {變數} stay untouched).
+        return text
+            .Replace("皮皮帶輪", "皮帶輪", StringComparison.Ordinal)
+            .Replace("同步皮帶輪", "同步帶輪", StringComparison.Ordinal)
+            .Replace("時規皮帶輪", "時規帶輪", StringComparison.Ordinal)
+            .Replace("張緊皮帶輪", "張緊帶輪", StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Converts only the text outside 「…」/『…』. Quoted text is what the HMI actually shows, so it must stay exactly as
-    /// printed; converting it would make the manual disagree with the screen.
+    /// Converts only the text outside 「…」/『…』 and {變數} placeholders. Quoted text is what the HMI actually shows,
+    /// and placeholders are field keys, so both must stay byte-for-byte as written.
     /// </summary>
     private static string ConvertOutsideQuotes(string text, Func<string, string> convert)
     {
@@ -91,10 +94,10 @@ public sealed class ChineseConverter
         var start = 0;
         for (var i = 0; i < text.Length; i++)
         {
-            var close = text[i] switch { '「' => '」', '『' => '』', _ => '\0' };
+            var close = text[i] switch { '「' => '」', '『' => '』', '{' => '}', _ => '\0' };
             if (close == '\0')
                 continue;
-            var end = text.IndexOf(close, i + 1);
+            var end = FindProtectedSpanEnd(text, i, close);
             if (end < 0)
                 continue;
             builder.Append(convert(text[start..i]));
@@ -104,6 +107,20 @@ public sealed class ChineseConverter
         }
         builder.Append(convert(text[start..]));
         return builder.ToString();
+    }
+
+    private static int FindProtectedSpanEnd(string text, int openIndex, char close)
+    {
+        var limit = close == '}' ? Math.Min(text.Length, openIndex + 42) : text.Length;
+        for (var j = openIndex + 1; j < limit; j++)
+        {
+            var c = text[j];
+            if (c == close)
+                return close == '}' && j == openIndex + 1 ? -1 : j;
+            if (c is '\r' or '\n' || (close == '}' && c == '{'))
+                return -1;
+        }
+        return -1;
     }
 
     /// <summary>
@@ -123,12 +140,30 @@ public sealed class ChineseConverter
         // Quoted device text is intentionally left as printed, so it must not be reported as a simplified leftover.
         var masked = MaskQuoted(text);
         var converted = ToTraditional(masked);
-        if (converted.Length != masked.Length)
-            return [];
         var found = new List<char>();
-        for (var i = 0; i < masked.Length; i++)
-            if (masked[i] != '\0' && masked[i] != converted[i] && !SharedForms.Contains(masked[i]) && !found.Contains(masked[i]))
-                found.Add(masked[i]);
+        if (converted.Length == masked.Length)
+        {
+            for (var i = 0; i < masked.Length; i++)
+                if (masked[i] != '\0' && masked[i] != converted[i] && !char.IsSurrogate(masked[i])
+                    && !SharedForms.Contains(masked[i]) && !found.Contains(masked[i]))
+                    found.Add(masked[i]);
+            return found;
+        }
+
+        // When non-BMP characters change UTF-16 length during OpenCC conversion, fall back per distinct BMP CJK
+        // character so ordinary Simplified leftovers are still detected without locking on ASCII/punctuation.
+        var checkedChars = new HashSet<char>();
+        foreach (var rune in masked.EnumerateRunes())
+        {
+            if (!rune.IsBmp || rune.Value == 0)
+                continue;
+            var ch = (char)rune.Value;
+            if (!TextMatching.IsCjk(ch) || SharedForms.Contains(ch) || !checkedChars.Add(ch))
+                continue;
+            var single = ch.ToString();
+            if (ToTraditional(single) != single)
+                found.Add(ch);
+        }
         return found;
     }
 
@@ -137,10 +172,10 @@ public sealed class ChineseConverter
         var chars = text.ToCharArray();
         for (var i = 0; i < chars.Length; i++)
         {
-            var close = chars[i] switch { '「' => '」', '『' => '』', _ => '\0' };
+            var close = chars[i] switch { '「' => '」', '『' => '』', '{' => '}', _ => '\0' };
             if (close == '\0')
                 continue;
-            var end = Array.IndexOf(chars, close, i + 1);
+            var end = FindProtectedSpanEnd(text, i, close);
             if (end < 0)
                 continue;
             for (var j = i; j <= end; j++)

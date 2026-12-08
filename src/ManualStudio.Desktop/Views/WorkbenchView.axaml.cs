@@ -31,7 +31,7 @@ public partial class WorkbenchView : UserControl
         StructureTree.AddHandler(PointerMovedEvent, OnSourceMoved, RoutingStrategies.Tunnel);
 
         DocumentSections.AddHandler(PointerPressedEvent, OnSectionPressed, RoutingStrategies.Bubble);
-        AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Bubble);
         DragDrop.SetAllowDrop(StructureTree, true);
         StructureTree.AddHandler(DragDrop.DragOverEvent, OnDragOver);
         StructureTree.AddHandler(DragDrop.DropEvent, OnDrop);
@@ -78,16 +78,27 @@ public partial class WorkbenchView : UserControl
         var section = source.GetSelfAndVisualAncestors().OfType<Border>()
             .Select(b => b.Tag).OfType<PreviewSectionViewModel>().FirstOrDefault();
         if (section is { IsAdjusting: false, CanEdit: true })
+        {
+            CommitActiveGrids();
             section.AdjustCommand.Execute(null);
+        }
     }
 
-    /// <summary>Esc abandons the open section's changes.</summary>
+    private void CommitActiveGrids()
+    {
+        foreach (var table in DocumentSections.GetVisualDescendants().OfType<TableCellEditorView>())
+            table.CommitActiveEdit();
+        foreach (var grid in DocumentSections.GetVisualDescendants().OfType<DataGrid>())
+            grid.CommitEdit();
+    }
+
+    /// <summary>Esc abandons the open section's changes (asking first when unsaved edits exist).</summary>
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape || ViewModel is not { } vm) return;
         if (vm.ManualPreview.FirstOrDefault(p => p.IsAdjusting) is { } open)
         {
-            open.CancelCommand.Execute(null);
+            open.CancelWithConfirmCommand.Execute(null);
             e.Handled = true;
         }
     }

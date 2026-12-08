@@ -27,15 +27,17 @@
             </ae:TextEditor>
         </Border>
         <Popup x:Name="FormatBar" Placement="TopEdgeAlignedLeft" IsLightDismissEnabled="False" VerticalOffset="-4">
-            <Border Background="White" BorderBrush="{DynamicResource InputBorder}" BorderThickness="1" CornerRadius="6"
-                    Padding="4" BoxShadow="0 2 8 0 #33000000">
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                    <Button x:Name="BoldButton" Content="B" FontWeight="Bold" Classes="small" Focusable="False" Click="OnBold" />
-                    <Button x:Name="HeadingButton" Content="小标题" Classes="small" Focusable="False" Click="OnHeading" />
-                    <Button x:Name="ListButton" Content="列表" Classes="small" Focusable="False" Click="OnList" />
-                    <Button x:Name="NoticeButton" Content="注意提示" Classes="small" Focusable="False" Click="OnNotice" />
-                </StackPanel>
-            </Border>
+            <ThemeVariantScope RequestedThemeVariant="Light">
+                <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6"
+                        Padding="4" BoxShadow="0 2 8 0 #33000000">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <Button x:Name="BoldButton" Content="B" FontWeight="Bold" Classes="small" Focusable="False" Click="OnBold" />
+                        <Button x:Name="HeadingButton" Content="小标题" Classes="small" Focusable="False" Click="OnHeading" />
+                        <Button x:Name="ListButton" Content="列表" Classes="small" Focusable="False" Click="OnList" />
+                        <Button x:Name="NoticeButton" Content="注意提示" Classes="small" Focusable="False" Click="OnNotice" />
+                    </StackPanel>
+                </Border>
+            </ThemeVariantScope>
         </Popup>
     </Panel>
 </UserControl>

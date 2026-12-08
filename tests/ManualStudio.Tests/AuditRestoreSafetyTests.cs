@@ -202,7 +202,6 @@ public sealed class AuditRestoreSafetyTests
         public Task<string?> PickFolderAsync(string title, string? startFolder) => throw new NotSupportedException();
         public Task<FormResult?> AskAsync(string title, string? textLabel, string initialText = "", string? choiceLabel = null, IReadOnlyList<Choice>? choices = null) => throw new NotSupportedException();
         public Task<string?> EditTextAsync(string title, string? message, string text, bool readOnly = false) => throw new NotSupportedException();
-        public Task ShowDiffAsync(string title, string legend, IReadOnlyList<DiffLine> lines) => throw new NotSupportedException();
         public Task<DraftDecision?> ReviewDraftAsync(string title, IReadOnlyList<Block> blocks, IReadOnlyList<string> warnings, bool canAppend) => throw new NotSupportedException();
         public void OpenWithShell(string path) => throw new NotSupportedException();
     }

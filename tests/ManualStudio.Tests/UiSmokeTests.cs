@@ -96,14 +96,6 @@ public sealed class AutoDialogs(IDialogService inner) : IDialogService
 
     public Task<string?> EditTextAsync(string title, string? message, string text, bool readOnly = false) => Task.FromResult<string?>(null);
 
-    public List<(string Title, IReadOnlyList<Assembly.DiffLine> Lines)> Diffs { get; } = [];
-
-    public Task ShowDiffAsync(string title, string legend, IReadOnlyList<Assembly.DiffLine> lines)
-    {
-        Diffs.Add((title, lines));
-        return Task.CompletedTask;
-    }
-
     public Task<DraftDecision?> ReviewDraftAsync(string title, IReadOnlyList<Block> blocks, IReadOnlyList<string> warnings, bool canAppend)
     {
         Drafts.Add(title);
@@ -123,9 +115,11 @@ public sealed class AutoDialogs(IDialogService inner) : IDialogService
 public sealed class UiSmokeTests : IDisposable
 {
     private readonly string _data = Directory.CreateTempSubdirectory("ms-ui-").FullName;
+    private readonly string? _previousData = Environment.GetEnvironmentVariable(AppPaths.RootVariable);
 
     public void Dispose()
     {
+        Environment.SetEnvironmentVariable(AppPaths.RootVariable, _previousData);
         SqliteConnection.ClearAllPools();
         Directory.Delete(_data, recursive: true);
     }
@@ -217,7 +211,7 @@ public sealed class UiSmokeTests : IDisposable
         await session.Dispatch(async () =>
         {
             var model = new FakeChatClient(FakeModel);
-            var services = AppServices.Create(_ => model);
+            using var services = AppServices.Create(_ => model);
             Converters.Assets = services.Assets;
             var window = new MainWindow();
             var dialogs = new AutoDialogs(new DialogService(window));
@@ -286,7 +280,7 @@ public sealed class UiSmokeTests : IDisposable
             Assert.Contains("【待確認】", screen.OcrStatus);
             Snap("04b-screen-ai");
 
-            workbench.DiscardEditorCommand.Execute(null);
+            workbench.DiscardPending();
 
             // In the document: an AI draft is confirmed with one click, a row the AI flagged as not a button is deleted
             // with one click (confirming the whole screen never confirms such a row).
@@ -359,7 +353,7 @@ public sealed class UiSmokeTests : IDisposable
             Assert.StartsWith("> ", Assert.IsType<TextRunBlockViewModel>(motionEditor.Blocks[0]).Markdown);
             Assert.True(motionEditor.IsDirty);
             Snap("05a-ai-draft");
-            workbench.DiscardEditorCommand.Execute(null);
+            workbench.DiscardPending();
 
             await workbench.ReviewWithAiCommand.ExecuteAsync(null);
             Assert.Contains(workbench.Issues, i => i.IsAi && i.Issue.NodeId is not null);
@@ -377,11 +371,8 @@ public sealed class UiSmokeTests : IDisposable
             Assert.Contains("还没有正式发行过", Assert.Single(dialogs.Messages));
             dialogs.Messages.Clear();
 
-            await workbench.SuggestWithAiCommand.ExecuteAsync(null);
-            Assert.Equal(3, workbench.Issues.Count(i => i.IsAi));
-            Assert.Contains(workbench.Issues, i => i.IsAi && i.Issue.Severity == Core.Model.IssueSeverity.Warning && i.Issue.NodeId is not null);
-            Assert.Contains("建议加入 1 个模块", workbench.Status);
-            workbench.ClearAiFindingsCommand.Execute(null);
+            Assert.True(workbench.HasAiFindings);
+            await workbench.ClearAiFindingsCommand.ExecuteAsync(null);
             Assert.DoesNotContain(workbench.Issues, i => i.IsAi);
 
             workbench.SelectedNode = workbench.Roots.Single(r => r.Title == "安全與預防").Children.First();
@@ -566,14 +557,12 @@ public sealed class UiSmokeTests : IDisposable
             Assert.Equal(patternCount + 1, labelsReloaded.Patterns.Count);
             Assert.Contains("测试忽略文字", labelsReloaded.OcrIgnoreText);
 
-            var hmi = new HmiCaptureViewModel(services);
-            hmi.Activate();
-            hmi.AreaText = "1,2,300,200";
-            hmi.DelayText = "50";
-            hmi.MaxScreensText = "500";
-            Assert.True(hmi.HasUnsavedChanges);
-            Assert.True(await hmi.TrySavePendingAsync());
-            Assert.False(hmi.HasUnsavedChanges);
+            services.Hmi.SaveSettings(services.Hmi.Settings() with
+            {
+                Area = new PixelBox(1, 2, 300, 200),
+                DelayMilliseconds = 50,
+                MaxScreens = 500,
+            });
             var settings = services.Hmi.Settings();
             Assert.Equal(new PixelBox(1, 2, 300, 200), settings.Area!.Value);
             Assert.Equal(100, settings.DelayMilliseconds);
@@ -618,13 +607,13 @@ public sealed class UiSmokeTests : IDisposable
             dialogs.NextFile = excel;
             await workbench.UploadPartsCommand.ExecuteAsync(null);
             Assert.Contains("共1行", workbench.Status);
-            await workbench.CheckCommand.ExecuteAsync(null);
+            await workbench.CheckManualCommand.ExecuteAsync(null);
             var docx = Path.Combine(_data, "中文样册.docx");
             dialogs.NextWordPath = docx;
-            await workbench.ExportDraftCommand.ExecuteAsync(null);
+            await workbench.ExportDraftForTestAsync();
             Assert.True(File.Exists(docx), workbench.Status);
             using (var document = WordprocessingDocument.Open(docx, false))
-                Assert.Contains("00001", document.MainDocumentPart!.Document.InnerText);
+                Assert.Contains("00001", document.MainDocumentPart!.Document!.InnerText);
             services.Ai.SaveOptions(new AI.AiOptions { Endpoint = "https://example.invalid/v1", Model = "fake" });
             await workbench.ReviewWithAiCommand.ExecuteAsync(null);
             Assert.Contains("AI", workbench.Status);
@@ -669,7 +658,7 @@ public sealed class UiSmokeTests : IDisposable
             await File.WriteAllTextAsync(Path.Combine(first, "keep.txt"), "old file");
             dialogs.NextWordPath = first;
 
-            await workbench.ExportDraftCommand.ExecuteAsync(null);
+            await workbench.ExportDraftForTestAsync();
 
             Assert.Equal("old file", await File.ReadAllTextAsync(Path.Combine(first, "keep.txt")));
             Assert.Contains("没有发布新文件", workbench.Status);

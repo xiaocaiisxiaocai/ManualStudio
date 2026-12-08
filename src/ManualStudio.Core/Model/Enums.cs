@@ -12,6 +12,7 @@ public enum ModuleType
     Bom,
     Image,
     VendorDoc,
+    /// <summary>Legacy value kept only so historical databases deserialize cleanly; the term base was removed.</summary>
     Glossary,
 }
 
@@ -38,7 +39,7 @@ public enum NodeKind
 /// <summary>How a manual node relates to the library module it shows.</summary>
 public enum NodeMode
 {
-    /// <summary>Shows a library module; builtin/series modules are pinned to a version.</summary>
+    /// <summary>Shows a library module; follows the latest version unless a legacy PinnedVersion is present.</summary>
     Reference,
 
     /// <summary>Shows a machine-scope copy that still tracks the library module it came from.</summary>

@@ -1,8 +1,8 @@
-<#
+﻿<#
 Runs an isolated installer smoke test. It creates no shortcuts or registry entries and never touches the user's installed
 ManualStudio or data folder. Use either an already published package or a built Desktop output directory.
 
-  powershell -ExecutionPolicy Bypass -File build\test-installer.ps1 -PackageRoot dist\ManualStudio-1.0.0-win-x64
+  powershell -ExecutionPolicy Bypass -File build\test-installer.ps1 -PackageRoot dist\ManualStudio-1.1.0-win-x64
   powershell -ExecutionPolicy Bypass -File build\test-installer.ps1 -AppRoot src\ManualStudio.Desktop\bin\Debug\net10.0\win-x64
 #>
 param(
@@ -93,6 +93,27 @@ try {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $install -Target $target -NoShortcuts -NoRegistry -Quiet
     if ($LASTEXITCODE -ne 0) { throw "隔离升级失败，退出码 $LASTEXITCODE。" }
     if (Test-Path $marker) { throw '升级没有完整替换旧程序目录。' }
+
+    # Locked-file uninstall failure must preserve both .manualstudio-install and uninstall.ps1 so retry succeeds.
+    $lockedUninstall = Join-Path $target 'locked-uninstall.tmp'
+    Set-Content -LiteralPath $lockedUninstall -Value 'busy' -Encoding Ascii
+    $uninstallLock = [IO.File]::Open($lockedUninstall, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $lockedUninstallCode = 0
+    try {
+        $ErrorActionPreference = 'Continue'
+        try {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $target 'uninstall.ps1') -NoShortcuts -NoRegistry -Quiet 2>$null
+            $lockedUninstallCode = $LASTEXITCODE
+        } catch {
+            $lockedUninstallCode = 1
+        }
+    } finally {
+        $ErrorActionPreference = 'Stop'
+        $uninstallLock.Dispose()
+    }
+    if ($lockedUninstallCode -eq 0) { throw '文件被占用时卸载没有按预期失败。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $target '.manualstudio-install'))) { throw '卸载失败后丢失了 .manualstudio-install 标记文件。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $target 'uninstall.ps1'))) { throw '卸载失败后丢失了 uninstall.ps1，导致无法重试卸载。' }
 
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $target 'uninstall.ps1') -NoShortcuts -NoRegistry -Quiet
     if ($LASTEXITCODE -ne 0) { throw "隔离卸载失败，退出码 $LASTEXITCODE。" }

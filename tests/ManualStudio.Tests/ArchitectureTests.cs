@@ -44,11 +44,47 @@ public sealed class ArchitectureTests
     public void Layer_boundaries_are_enforced_by_project_references()
     {
         var graph = ProjectGraph();
+        var domainEngines = new[]
+        {
+            "ManualStudio.Assembly", "ManualStudio.Language", "ManualStudio.Review",
+            "ManualStudio.AI", "ManualStudio.Import", "ManualStudio.Export",
+            "ManualStudio.Ocr", "ManualStudio.Capture",
+        };
 
+        // Every project on disk under src/ must be explicitly classified in Projects.
+        var diskProjects = Directory.EnumerateFiles(Path.Combine(TestRoot(), "src"), "*.csproj", SearchOption.AllDirectories)
+            .Select(path => Path.GetFileNameWithoutExtension(path))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(Projects.OrderBy(name => name, StringComparer.Ordinal).ToArray(), diskProjects);
+        Assert.Equal(Projects.Length, graph.Count);
+
+        // Layer 0: Core has zero project dependencies.
+        Assert.Empty(graph["ManualStudio.Core"]);
+
+        // Layer 1: Domain engines never depend on Data or Desktop.
+        foreach (var engine in domainEngines)
+        {
+            Assert.DoesNotContain("ManualStudio.Data", graph[engine]);
+            Assert.DoesNotContain("ManualStudio.Desktop", graph[engine]);
+        }
+
+        // Specific engine boundaries.
+        Assert.Subset(new HashSet<string>(["ManualStudio.Core"]), new HashSet<string>(graph["ManualStudio.Assembly"]));
+        Assert.Subset(new HashSet<string>(["ManualStudio.Core"]), new HashSet<string>(graph["ManualStudio.Language"]));
+        Assert.Subset(new HashSet<string>(["ManualStudio.Core", "ManualStudio.Assembly"]), new HashSet<string>(graph["ManualStudio.AI"]));
+        Assert.Subset(new HashSet<string>(["ManualStudio.Core", "ManualStudio.Assembly"]), new HashSet<string>(graph["ManualStudio.Export"]));
+        Assert.Subset(new HashSet<string>(["ManualStudio.Core", "ManualStudio.Language"]), new HashSet<string>(graph["ManualStudio.Ocr"]));
+        Assert.Subset(new HashSet<string>(["ManualStudio.Core", "ManualStudio.Assembly", "ManualStudio.Language"]), new HashSet<string>(graph["ManualStudio.Review"]));
+        Assert.Subset(new HashSet<string>(["ManualStudio.Core", "ManualStudio.Assembly", "ManualStudio.Language"]), new HashSet<string>(graph["ManualStudio.Import"]));
+        Assert.Subset(new HashSet<string>(["ManualStudio.Core", "ManualStudio.Language", "ManualStudio.Ocr"]), new HashSet<string>(graph["ManualStudio.Capture"]));
+
+        // Layer 2: Data never depends on Desktop.
         Assert.DoesNotContain("ManualStudio.Desktop", graph["ManualStudio.Data"]);
 
-        Assert.Empty(graph["ManualStudio.Core"]);
-        Assert.Equal(["ManualStudio.Core"], graph["ManualStudio.Assembly"]);
+        // Layer 3: Desktop composes Data and Core.
+        Assert.Contains("ManualStudio.Data", graph["ManualStudio.Desktop"]);
+        Assert.Contains("ManualStudio.Core", graph["ManualStudio.Desktop"]);
     }
 
     private static Dictionary<string, List<string>> ProjectGraph()
@@ -58,12 +94,7 @@ public sealed class ArchitectureTests
         foreach (var name in Projects)
         {
             var path = Path.Combine(root, "src", name, name + ".csproj");
-            if (!File.Exists(path)) path = Path.Combine(root, "tests", name, name + ".csproj");
-            if (!File.Exists(path))
-            {
-                graph[name] = [];
-                continue;
-            }
+            Assert.True(File.Exists(path), $"找不到项目文件：{path}");
             var references = XDocument.Load(path).Descendants("ProjectReference")
                 .Select(e => (string?)e.Attribute("Include") ?? "")
                 .Select(p => Path.GetFileNameWithoutExtension(p.Replace('\\', '/')))

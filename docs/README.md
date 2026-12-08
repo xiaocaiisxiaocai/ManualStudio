@@ -16,9 +16,6 @@
 |---|---|
 | `implementation/OCR-PRECISION-2026-11-04.html`、`implementation/OCR-REGION-ACCEPTANCE-2026-11-04.html` | OCR 精度与区域识别验收 |
 | `implementation/SIX-CHAPTER-ACCEPTANCE-2026-11-08.html` | 六章中文制册验收 |
+| `implementation/AUDIT-FIX-2026-11-16.html` | 数据安全审查修复与验证记录 |
 
 翻译通道、AI 自动制册（M6）的方案、交接包与复核记录已随功能一起删除，需要时查 Git 历史（`e70102d` 及之前）。
-
-## 根目录的开发脚本
-
-- `verify_doc.py` … `verify_doc5.py`：早期排查 `.doc` 解析的诊断脚本，硬编码 `samples\CSZR-103C-sample.doc` 相对路径，不属于构建或测试流程，可保留作参考。

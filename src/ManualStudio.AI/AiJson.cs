@@ -1,10 +1,17 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ManualStudio.AI;
 
-/// <summary>Lenient reading of model output: tolerates code fences, leading prose and property-name casing.</summary>
-public static class AiJson
+/// <summary>Lenient reading of model output: tolerates reasoning tags, code fences, leading prose and property-name casing.</summary>
+public static partial class AiJson
 {
+    [GeneratedRegex(@"<think\b[^>]*>[\s\S]*?</think>", RegexOptions.IgnoreCase, 500)]
+    private static partial Regex ThinkBlock();
+
+    [GeneratedRegex(@"```(?:json[a-z0-9]*)?\s*([\s\S]*?)```", RegexOptions.IgnoreCase, 500)]
+    private static partial Regex CodeFence();
+
     public static bool TryParse(string? text, out JsonElement json) => TryParse(text, out json, out _);
 
     /// <summary>
@@ -21,11 +28,35 @@ public static class AiJson
         if (TryParseStrict(trimmed, out json))
             return true;
 
-        var start = trimmed.IndexOfAny(['{', '[']);
-        var end = Math.Max(trimmed.LastIndexOf('}'), trimmed.LastIndexOf(']'));
+        // Reasoning models (DeepSeek-R1, Qwen3) often emit <think>...</think> prose containing brackets like [1.1],
+        // and some servers prefill <think> in the template so only the closing </think> appears in the reply.
+        var cleaned = ThinkBlock().Replace(trimmed, "").Trim();
+        var strayClose = cleaned.LastIndexOf("</think>", StringComparison.OrdinalIgnoreCase);
+        if (strayClose >= 0)
+            cleaned = cleaned[(strayClose + "</think>".Length)..].Trim();
+        if (TryParseStrict(cleaned, out json))
+        {
+            lenient = true;
+            return true;
+        }
+
+        // Try fenced code blocks next (last match first, as models put the final answer after any examples).
+        var fences = CodeFence().Matches(cleaned);
+        for (var i = fences.Count - 1; i >= 0; i--)
+        {
+            var candidate = fences[i].Groups[1].Value.Trim();
+            if (TryParseStrict(candidate, out json))
+            {
+                lenient = true;
+                return true;
+            }
+        }
+
+        var start = cleaned.IndexOfAny(['{', '[']);
+        var end = Math.Max(cleaned.LastIndexOf('}'), cleaned.LastIndexOf(']'));
         if (start < 0 || end <= start)
             return false;
-        if (!TryParseStrict(trimmed[start..(end + 1)], out json))
+        if (!TryParseStrict(cleaned[start..(end + 1)], out json))
             return false;
         lenient = true;
         return true;
@@ -44,6 +75,9 @@ public static class AiJson
                 AllowTrailingCommas = true,
                 CommentHandling = JsonCommentHandling.Skip,
             });
+            // A bare JSON primitive (e.g. "ok", 123, null) is never a valid structured AI response and must trigger retry.
+            if (document.RootElement.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+                return false;
             json = document.RootElement.Clone();
             return true;
         }

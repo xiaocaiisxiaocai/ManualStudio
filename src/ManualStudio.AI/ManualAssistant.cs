@@ -41,17 +41,17 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         var warnings = new List<string>();
         var prompt = new StringBuilder(Materials(machine, documents));
         if (!string.IsNullOrWhiteSpace(sectionTitle))
-            prompt.Append($"\n## 章節：{sectionTitle}\n");
+            prompt.Append("\n## 章節標題\n").Append(Material("section-title", sectionTitle)).Append('\n');
         if (!string.IsNullOrWhiteSpace(currentText))
             prompt.Append("\n## 現有內容（可能沿用舊機型，需依資料修訂；與資料不符的內容要刪除或標【待確認】）\n")
                 .Append(Material("current-content", currentText))
                 .Append('\n');
         if (!string.IsNullOrWhiteSpace(instruction))
             prompt.Append("\n## 修改要求\n").Append(Material("rewrite-instruction", instruction)).Append('\n');
-        prompt.Append($$"""
+        prompt.Append("""
 
             ## 任務
-            根據上述資料，為本機型撰寫手冊的「{{sectionTitle ?? "動作說明"}}」章節：依機構分段說明自動運轉時的動作順序、啟動條件，以及警報（停機／不停機）。只寫資料能支持的內容。
+            根據上述資料，為本機型撰寫上述指定章節（若未指定則為「動作說明」）：依機構分段說明自動運轉時的動作順序、啟動條件，以及警報（停機／不停機）。只寫資料能支持的內容。
 
             ## 輸出格式
             {"blocks":[{"type":"subheading","text":"機構名稱"},{"type":"paragraph","text":"…"},{"type":"list","ordered":true,"items":["…"]},{"type":"notice","level":"caution","text":"…"}],"sources":["依據的文件與段落"],"missing":["資料中缺少、需要人工補充的內容"]}
@@ -112,7 +112,7 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         var alarmDocuments = documents.Where(d => d.Kind == nameof(DocumentKind.Alarms)).ToList();
         if (alarmDocuments.Count > 0)
         {
-            var expected = alarmDocuments.Sum(d => d.Text.Split('\n').Count(InlineText.NeedsTranslation));
+            var expected = alarmDocuments.Sum(d => d.Text.Split('\n').Count(IsAlarmDataLine));
             if (rows.Count < expected)
                 warnings.Add($"報警列表約有 {expected} 條含中文的報警，只產生了 {rows.Count} 列，請檢查是否遺漏。");
         }
@@ -121,35 +121,52 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         return Finish(rows.Count == 0 ? [] : [table], sources, json.Strings("uncovered").Select(u => "未產生處理方式：" + u).ToList(), warnings);
     }
 
+    private static bool IsAlarmDataLine(string line)
+    {
+        var trimmed = line.Trim();
+        return trimmed.Length > 0 && !trimmed.StartsWith('#') && InlineText.HasMeaningfulText(trimmed);
+    }
+
     /// <summary>Semantic review: contradictions, content about mechanisms the machine does not have, copy errors, vague safety text.</summary>
     public async Task<IReadOnlyList<AiFinding>> ReviewAsync(MachineContext machine, IReadOnlyList<SectionText> sections,
         CancellationToken cancellationToken = default)
     {
-        var oversized = sections.FirstOrDefault(s => s.Title.Length + s.Text.Length > ReviewBatchCharacters);
-        if (oversized is not null)
-            throw new InvalidOperationException(
-                $"章节「{oversized.Title}」有 {oversized.Text.Length:N0} 字，超过 AI 校对单章 {ReviewBatchCharacters:N0} 字上限。请先拆分章节再校对，以免内容被截断。");
         var findings = new List<AiFinding>();
+        var machineHeader = Materials(machine, []);
+        var crossChapterLimit = Math.Min(8000, Math.Max(1000, options.MaxInputCharacters / 4));
         var crossChapter = string.Join("\n", sections.SelectMany(s => s.Text.Split('\n')
             .Where(line => Regex.IsMatch(line, @"\d+\s*(V|MPa|mm|秒|分鐘|分钟)|[A-Z]{2,8}-\d", RegexOptions.IgnoreCase))
             .Take(12).Select(line => $"[{s.Title}] {line}")));
-        if (crossChapter.Length > 8000) crossChapter = crossChapter[..8000];
-        foreach (var batch in Batches(sections, s => s.Title.Length + s.Text.Length, ReviewBatchCharacters))
-        {
-            var prompt = new StringBuilder(Materials(machine, []));
-            prompt.Append("\n## 跨章参数原文摘录（用来定位疑点，回路或用途不同可合理并存）\n")
-                .Append(Material("cross-chapter-parameters", crossChapter));
-            var content = new StringBuilder();
-            foreach (var section in batch)
-                content.Append("### ").Append(section.Title).Append('\n').Append(section.Text).Append("\n\n");
-            prompt.Append("\n## 待校對的手冊內容\n").Append(Material("manual-sections", content.ToString()));
-            prompt.Append("""
+        if (crossChapter.Length > crossChapterLimit) crossChapter = crossChapter[..crossChapterLimit];
+        const string reviewTask = """
                 ## 任務
                 逐節檢查：1. 內容與機型資料或 BOM 機構清單不符（例如描述了本機沒有的機構）；2. 前後矛盾（同一參數數值不同、步驟順序衝突）；3. 按鍵說明與按鍵名稱不符或疑似複製錯誤；4. 安全相關敘述不完整或含糊；5. 錯別字：同音或形近字誤用（如「在／再」「做／作」「帶／代」）、漏字、多字、詞語顛倒；人機畫面「…」內的按鍵文字照抄設備，即使有錯也不要指出，簡體字另有規則檢查也不必指出；6. 提到「本機沒有的機構」的內容（改機型時遺留）。只列出確實有依據的問題，不要提出寫作風格偏好；「【待確認】」標記不必再指出。
 
                 ## 輸出格式
                 {"findings":[{"section":"章節標題","quote":"原文片段","problem":"問題","suggestion":"建議修改","severity":"warning 或 info"}]}
-                """);
+                """;
+        var fixedHeader = machineHeader
+            + "\n## 跨章参数原文摘录（用来定位疑点，回路或用途不同可合理并存）\n"
+            + Material("cross-chapter-parameters", crossChapter)
+            + "\n## 待校對的手冊內容\n";
+        var overhead = fixedHeader.Length + reviewTask.Length + 64;
+        var effectiveMaxSection = Math.Min(ReviewBatchCharacters, options.MaxInputCharacters - overhead);
+        if (effectiveMaxSection <= 0)
+            throw new InvalidOperationException(
+                $"AI 校对的机型资料与固定提示已超过 {options.MaxInputCharacters:N0} 字上限，无法容纳章节正文。");
+        var oversized = sections.FirstOrDefault(s => s.Title.Length + s.Text.Length + 8 > effectiveMaxSection);
+        if (oversized is not null)
+            throw new InvalidOperationException(
+                $"章节「{oversized.Title}」有 {oversized.Text.Length:N0} 字，超过 AI 校对单章 {effectiveMaxSection:N0} 字上限。请先拆分章节再校对，以免内容被截断。");
+        var batchBudget = effectiveMaxSection;
+        foreach (var batch in Batches(sections, s => s.Title.Length + s.Text.Length + 8, batchBudget))
+        {
+            var prompt = new StringBuilder(fixedHeader);
+            var content = new StringBuilder();
+            foreach (var section in batch)
+                content.Append("### ").Append(section.Title).Append('\n').Append(section.Text).Append("\n\n");
+            prompt.Append(Material("manual-sections", content.ToString()));
+            prompt.Append(reviewTask);
             var json = await AskJsonAsync("语义校对", prompt.ToString(), cancellationToken);
             findings.AddRange(json.Items("findings")
                 .Select(f => new AiFinding(f.Text("section"), f.Text("quote"), f.Text("problem"), f.Text("suggestion"),
@@ -236,10 +253,13 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         IReadOnlyList<ModuleSummary> library, IReadOnlyList<string> manualSections, CancellationToken cancellationToken = default)
     {
         var prompt = new StringBuilder(Materials(machine, documents));
-        prompt.Append("\n## 模組庫（key｜標題｜類型｜適用條件｜已在手冊中）\n");
+        var libraryList = new StringBuilder();
         foreach (var module in library)
-            prompt.Append($"{module.Key}｜{module.Title}｜{module.Type}｜{module.Condition ?? "-"}｜{(module.InManual ? "是" : "否")}\n");
-        prompt.Append("\n## 手冊目前的章節\n").Append(string.Join("\n", manualSections)).Append('\n');
+            libraryList.Append($"{module.Key}｜{module.Title}｜{module.Type}｜{module.Condition ?? "-"}｜{(module.InManual ? "是" : "否")}\n");
+        prompt.Append("\n## 模組庫（key｜標題｜類型｜適用條件｜已在手冊中）\n")
+            .Append(Material("module-library", libraryList.ToString()))
+            .Append("\n## 手冊目前的章節\n")
+            .Append(Material("manual-sections", string.Join("\n", manualSections)));
         prompt.Append("""
 
             ## 任務
@@ -280,22 +300,24 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
     /// <summary>Library patrol: descriptions that contradict their label, inconsistent wording, typos, likely duplicates.</summary>
     public async Task<IReadOnlyList<LabelAuditFinding>> AuditLabelsAsync(IReadOnlyList<LabelText> labels, CancellationToken cancellationToken = default)
     {
-        var findings = new List<LabelAuditFinding>();
-        for (var start = 0; start < labels.Count; start += LabelAuditBatchSize)
-        {
-            var batch = labels.Skip(start).Take(LabelAuditBatchSize).ToList();
-            var prompt = new StringBuilder("## 畫面文字釋義庫（[編號] 畫面文字：固定說明）\n");
-            foreach (var label in batch)
-                prompt.Append($"[{label.Id}] {label.Label}：{label.Description}\n");
-            prompt.Append("""
+        const string header = "## 畫面文字釋義庫（[編號] 畫面文字：固定說明）\n";
+        const string task = """
 
                 ## 任務
                 檢查釋義庫：1. 說明與畫面文字不符（例如文字是「取」說明卻寫「放」、文字是「伸」說明寫「縮」）；2. 相同功能的說明用語不一致；3. 錯字、簡體字；4. 疑似同一按鍵的重複條目（可合併為別名）。「{group}」是分組名稱的占位符，不是錯誤。只列出確實的問題。
 
                 ## 輸出格式
                 {"findings":[{"ids":[編號],"problem":"問題","suggestion":"建議修改"}]}
-                """);
-            var json = await AskJsonAsync("释义库巡检", prompt.ToString(), cancellationToken);
+                """;
+        var charBudget = Math.Max(2_000, options.MaxInputCharacters - header.Length - task.Length - 120);
+        var findings = new List<LabelAuditFinding>();
+        foreach (var batch in Batches(labels, l => l.Label.Length + l.Description.Length + 16, charBudget, LabelAuditBatchSize))
+        {
+            var body = new StringBuilder();
+            foreach (var label in batch)
+                body.Append($"[{label.Id}] {label.Label}：{label.Description}\n");
+            var prompt = header + Material("label-library", body.ToString()) + task;
+            var json = await AskJsonAsync("释义库巡检", prompt, cancellationToken);
             var known = batch.Select(l => l.Id).ToHashSet();
             findings.AddRange(json.Items("findings")
                 .Select(f => new LabelAuditFinding(
@@ -465,10 +487,13 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
     /// Marks input material so the model knows it is data. Any <c>&lt;/data&gt;</c> inside the material is neutralised,
     /// otherwise a document could close the block early and have the rest treated as prompt instructions.
     /// </summary>
+    private static readonly Regex ClosingDataTagRegex = new(@"</\s*data\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromMilliseconds(200));
+
     private static string Material(string name, string body)
     {
         var safeName = new string(name.Where(c => c is not ('"' or '<' or '>' or '\n' or '\r')).ToArray());
-        var safeBody = body.Replace("</data>", "</data >", StringComparison.OrdinalIgnoreCase);
+        // Neutralise every closing </data...> variant (including whitespace/newline tricks) so material cannot close the data block early.
+        var safeBody = ClosingDataTagRegex.Replace(body, "[/data]");
         return $"<data name=\"{safeName}\">\n{safeBody}\n</data>\n";
     }
 
@@ -482,14 +507,14 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         _ => "其他資料",
     };
 
-    private static IEnumerable<List<T>> Batches<T>(IReadOnlyList<T> items, Func<T, int> size, int budget)
+    private static IEnumerable<List<T>> Batches<T>(IReadOnlyList<T> items, Func<T, int> size, int budget, int maxItems = int.MaxValue)
     {
         var batch = new List<T>();
         var used = 0;
         foreach (var item in items)
         {
             var itemSize = Math.Min(size(item), budget);
-            if (batch.Count > 0 && used + itemSize > budget)
+            if (batch.Count > 0 && (used + itemSize > budget || batch.Count >= maxItems))
             {
                 yield return batch;
                 batch = [];

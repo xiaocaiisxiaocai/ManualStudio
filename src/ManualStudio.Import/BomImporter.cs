@@ -18,20 +18,36 @@ public static class BomImporter
 
     public static IReadOnlyList<string> Sheets(string path)
     {
-        if (new FileInfo(path).Length > 100L * 1024 * 1024) throw new InvalidDataException("Excel超过100MB限制。");
+        ValidateWorkbookFile(path);
         using var book = new XLWorkbook(path);
         return book.Worksheets.Where(s => s.RangeUsed() != null).Select(s => s.Name).ToList();
     }
 
-    public static BomTable Read(string path, string? sheetName = null) => ReadTables(path, sheetName, false)[0];
+    public static BomTable Read(string path, string? sheetName = null) => ReadTables(path, sheetName, false, out _)[0];
 
-    public static IReadOnlyList<BomTable> ReadWorkbook(string path) => ReadTables(path, null, true);
+    public static IReadOnlyList<BomTable> ReadWorkbook(string path) => ReadTables(path, null, true, out _);
 
-    private static IReadOnlyList<BomTable> ReadTables(string path, string? sheetName, bool readAll)
+    /// <summary>Reads all BOM sheets and also returns non-empty sheets whose header was not recognized, in one file open.</summary>
+    public static (IReadOnlyList<BomTable> Tables, IReadOnlyList<string> SkippedSheets) ReadWorkbookWithSummary(string path)
+    {
+        var tables = ReadTables(path, null, true, out var nonEmptySheets);
+        var recognized = tables.Select(t => t.Sheet).ToHashSet(StringComparer.Ordinal);
+        var skipped = nonEmptySheets.Where(s => !recognized.Contains(s)).ToList();
+        return (tables, skipped);
+    }
+
+    private static void ValidateWorkbookFile(string path)
     {
         var info = new FileInfo(path);
         if (info.Length > 100L * 1024 * 1024)
             throw new InvalidDataException($"BOM 文件超过 100 MB（{info.Length / 1024 / 1024:N0} MB），请先拆分或导出为 CSV 后再导入。");
+        Word.WordDocumentReader.ValidatePackage(path, maxExpandedBytes: 512L * 1024 * 1024);
+    }
+
+    private static IReadOnlyList<BomTable> ReadTables(string path, string? sheetName, bool readAll, out List<string> nonEmptySheets)
+    {
+        ValidateWorkbookFile(path);
+        nonEmptySheets = [];
         using var workbook = new XLWorkbook(path);
         var tables = new List<BomTable>();
         foreach (var sheet in workbook.Worksheets)
@@ -40,6 +56,7 @@ public static class BomImporter
             var used = sheet.RangeUsed();
             if (used is null)
                 continue;
+            nonEmptySheets.Add(sheet.Name);
             foreach (var row in used.Rows().Take(30))
             {
                 var cells = row.Cells().Select(c => (Column: c.Address.ColumnNumber, Text: c.GetFormattedString().Trim())).ToList();
@@ -63,7 +80,7 @@ public static class BomImporter
                     var values = columns.Select(c => sheet.Cell(r, c.Column).GetFormattedString().Trim()).ToList();
                     if (values.Any(v => v.Length > 0))
                     {
-                        if (CodeHeaders.Contains(values[0]) && DescriptionHeaders.Contains(values[1])) continue;
+                        if (MatchesHeader(values[0], CodeHeaders) && MatchesHeader(values[1], DescriptionHeaders)) continue;
                         if (values[0].Length == 0) warnings.Add($"工作表「{sheet.Name}」第 {r} 行有内容但缺料号，请核对。");
                         rows.Add(values);
                     }
@@ -79,8 +96,14 @@ public static class BomImporter
         return tables;
     }
 
+    private static bool MatchesHeader(string text, string[] names)
+    {
+        var normalized = text.Replace(" ", "");
+        return names.Any(n => string.Equals(normalized, n.Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
+    }
+
     private static int? Find(IEnumerable<(int Column, string Text)> cells, string[] names) =>
-        cells.FirstOrDefault(c => names.Any(n => string.Equals(c.Text.Replace(" ", ""), n.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))) is { Text.Length: > 0 } hit
+        cells.FirstOrDefault(c => MatchesHeader(c.Text, names)) is { Text.Length: > 0 } hit
             ? hit.Column
             : null;
 

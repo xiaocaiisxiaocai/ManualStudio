@@ -29,6 +29,7 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
     private int _previewSwitchVersion;
     private bool _suppressPreviewSelection;
     private Dictionary<int, Machine> _machines = [];
+    private MachineLineage? _previewLineage;
     private IReadOnlyDictionary<string, string> _previewValues = new Dictionary<string, string>();
     private IReadOnlyList<string>? _previewFeatures;
 
@@ -135,7 +136,12 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
     partial void OnIsEditingContentChanged(bool value) => OnPropertyChanged(nameof(IsPreviewing));
     partial void OnEditorChanged(ModuleEditorViewModel? oldValue, ModuleEditorViewModel? newValue)
     {
-        if (oldValue is not null) oldValue.PropertyChanged -= EditorPropertyChanged;
+        if (oldValue is not null)
+        {
+            oldValue.PropertyChanged -= EditorPropertyChanged;
+            if (!ReferenceEquals(oldValue, newValue))
+                oldValue.Dispose();
+        }
         if (newValue is not null) newValue.PropertyChanged += EditorPropertyChanged;
         OnPropertyChanged(nameof(IsPreviewing));
         OnPropertyChanged(nameof(HasSelection));
@@ -425,6 +431,7 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
         var machine = selectedId is int id ? _machines.GetValueOrDefault(id) : _machines.Values.FirstOrDefault();
         if (machine is null)
         {
+            _previewLineage = null;
             _previewValues = new Dictionary<string, string>();
             _previewFeatures = null;
             PreviewBlocks = [];
@@ -436,18 +443,16 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
         PreviewMachine = MachineChoices.FirstOrDefault(choice => (int)choice.Value == machine.Id);
         _suppressPreviewSelection = false;
         var lineage = services.Machines.Lineage(machine.Id);
+        _previewLineage = lineage;
         _previewFeatures = lineage.Features;
         var manual = new Manual { MachineId = machine.Id, Title = ManualTitles.Default(machine) };
         var values = ManualRenderer.BuildVariables(manual, lineage, new RenderOptions { GlobalVariables = services.Settings.GlobalVariables() });
         var missing = new HashSet<string>();
         foreach (var key in module.Blocks.SelectMany(block => block.Texts()).Append(module.Title).SelectMany(InlineText.FindVariables))
             if (!values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
-            {
                 missing.Add(key);
-                values[key] = "尚未填写";
-            }
         _previewValues = values;
-        string Show(string text) => InlineText.Resolve(text, key => values.GetValueOrDefault(key));
+        string Show(string text) => InlineText.Resolve(text, key => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null);
         PreviewTitle = Show(module.Title);
         PreviewBlocks = module.CloneBlocks().Where(block => Condition.Allows(block.Condition, lineage.Features)).ToList();
         foreach (var block in PreviewBlocks) block.MapTexts(Show);
@@ -463,10 +468,12 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
         module.Blocks.Select(block => block.Clone()),
         module.Condition,
         info ?? $"编辑共享章节内容（当前 v{module.Version}）。",
+        lineage: _previewLineage,
         moduleKey: module.Key,
         displayValues: _previewValues,
         preserveAutomaticFields: true,
-        displayFeatures: _previewFeatures);
+        displayFeatures: _previewFeatures,
+        canEditManualFields: false);
 
     private void SetModuleChapter(ManualChapter chapter)
     {
@@ -622,6 +629,13 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
         var pendingChapter = ModuleChapter?.Value as ManualChapter?;
         try
         {
+            var builtBlocks = Editor.BuildBlocks();
+            var removedFields = Editor.RemovedSharedFields(builtBlocks);
+            if (removedFields.Count > 0 && !await services.Dialogs.ConfirmAsync(
+                "确认移除自动填写项",
+                $"当前共用正文移除了自动填写项：{string.Join("、", removedFields)}。\n\n保存后所有使用本节的手册都会同步更新，确定继续保存吗？",
+                "仍然保存"))
+                return false;
             var edited = new Module
             {
                 Id = _module.Id,
@@ -633,10 +647,25 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
                 MachineId = MachineChoice?.Value as int?,
                 SortOrder = SortOrder,
                 Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes,
-                Blocks = Editor.BuildBlocks(),
+                Blocks = builtBlocks,
                 Condition = Editor.BuildCondition(),
             };
-            var saved = services.Library.Save(edited, services.Author);
+            var saved = Editor.FilledValues.Count > 0
+                ? services.Library.SaveWithFields(edited, _previewLineage?.Machine.Id, Editor.FilledValues, services.Author)
+                : services.Library.Save(edited, services.Author);
+            if (Editor.FilledValues.Count > 0)
+            {
+                var machines = services.Machines.List();
+                _machines = machines.ToDictionary(machine => machine.Id);
+                _machineCodes = machines.ToDictionary(m => m.Id, m => m.Code);
+                var previewId = PreviewMachine?.Value as int?;
+                _suppressPreviewSelection = true;
+                MachineChoices.Clear();
+                foreach (var machine in machines)
+                    MachineChoices.Add(new Choice($"{machine.Code}  {machine.Name}", machine.Id));
+                PreviewMachine = MachineChoices.FirstOrDefault(choice => (int)choice.Value == previewId) ?? MachineChoices.FirstOrDefault();
+                _suppressPreviewSelection = false;
+            }
             Refresh(saved.Id);
             Load(saved.Id);
             if (pendingChapter is ManualChapter chapter && chapter != _loadedChapter)
@@ -767,7 +796,18 @@ public sealed partial class LibraryViewModel(AppServices services, Action<int>? 
                 + "已有的模块会生成新版本（旧版本保留，可以回滚）；释义的旧说明保留在修改历史中；同名但内容不同的骨架以新名称导入。",
                 "导入"))
             return;
-        var report = services.LibraryPack.Import(path, services.Author);
+        PackReport report;
+        try
+        {
+            report = services.LibraryPack.Import(path, services.Author);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException
+            or UnauthorizedAccessException or System.Text.Json.JsonException or Microsoft.EntityFrameworkCore.DbUpdateException)
+        {
+            UiLog.Failure(ex);
+            await services.Dialogs.ShowMessageAsync("导入失败", ex.Message);
+            return;
+        }
         Activate();
         Status = "已导入模块库包：" + Describe(report).Replace("\n", "；");
         if (report.Notes.Count > 0)

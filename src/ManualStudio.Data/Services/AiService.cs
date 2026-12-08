@@ -193,11 +193,15 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
         var rendered = manuals.Render(manual).Manual;
         var texts = ManualText.Sections(rendered).Select(s => new SectionText(s.Heading, s.Text)).ToList();
         var findings = await assistant.ReviewAsync(Context(manual.MachineId), texts, cancellationToken);
-        var sections = rendered.AllSections().ToList();
+        var allSections = rendered.AllSections().ToList();
+        var contentSections = allSections.Where(s => s.Blocks.Count > 0).ToList();
         return findings.Select(f => f with
         {
-            NodeId = sections.FirstOrDefault(s => s.Heading == f.Section)?.NodeId
-                ?? sections.FirstOrDefault(s => f.Section.Contains(s.Title, StringComparison.Ordinal) && s.Title.Length > 1)?.NodeId,
+            // Prefer sections that hold actual blocks so lead sections (same EffectiveHeading as their parent chapter) bind to the module node.
+            NodeId = contentSections.FirstOrDefault(s => s.Heading == f.Section || s.EffectiveHeading == f.Section)?.NodeId
+                ?? allSections.FirstOrDefault(s => s.Heading == f.Section || s.EffectiveHeading == f.Section)?.NodeId
+                ?? contentSections.FirstOrDefault(s => f.Section.Contains(s.DisplayTitle, StringComparison.Ordinal) && s.DisplayTitle.Length > 1)?.NodeId
+                ?? allSections.FirstOrDefault(s => f.Section.Contains(s.DisplayTitle, StringComparison.Ordinal) && s.DisplayTitle.Length > 1)?.NodeId,
         }).ToList();
     }
 
@@ -220,11 +224,16 @@ public sealed partial class AiService(DataContextFactory factory, SettingsServic
                 .ToList();
         }
         var sections = manuals.Render(manual).Manual.AllSections().ToList();
+        var contentSections = sections.Where(s => s.Blocks.Count > 0).ToList();
         var documents = Documents(manual.MachineId).Select(d => new SourceDocument(d.FileName, d.Kind.ToString(), d.Text)).ToList();
         var suggestions = await assistant.SuggestModulesAsync(Context(manual.MachineId), documents, library,
-            sections.Select(s => s.Heading).ToList(), cancellationToken);
+            sections.Select(s => s.EffectiveHeading).ToList(), cancellationToken);
         return suggestions.Select(s => s.Kind == SuggestionKind.Remove
-            ? s with { NodeId = sections.First(section => section.Heading == s.Title).NodeId }
+            ? s with
+            {
+                NodeId = contentSections.FirstOrDefault(section => section.Heading == s.Title || section.EffectiveHeading == s.Title)?.NodeId
+                    ?? sections.FirstOrDefault(section => section.Heading == s.Title || section.EffectiveHeading == s.Title)?.NodeId,
+            }
             : s).ToList();
     }
 

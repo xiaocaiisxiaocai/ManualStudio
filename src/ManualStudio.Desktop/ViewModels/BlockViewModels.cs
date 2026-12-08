@@ -46,7 +46,11 @@ public abstract partial class BlockViewModel : ViewModelBase
 
     /// <summary>Properties that only describe the editor's view state; changing them must not mark the module dirty.</summary>
     private static readonly HashSet<string> ViewOnlyProperties =
-        ["Preview", "SelectedElement", "IsRecognizing", "OcrStatus", "HasCandidates", "Summary", "ImageWidth", "ImageHeight", "Located"];
+    [
+        "Preview", "SelectedElement", "IsRecognizing", "OcrStatus", "HasCandidates", "Summary",
+        "ImageWidth", "ImageHeight", "Located", "Callouts",
+        "PendingDraftCount", "HasPendingDrafts", "NotElementCount", "HasNotElements",
+    ];
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
@@ -84,7 +88,8 @@ public abstract partial class BlockViewModel : ViewModelBase
             return null;
         try
         {
-            return new Bitmap(Owner.Services.Assets.GetPath(asset!));
+            using var stream = File.OpenRead(Owner.Services.Assets.GetPath(asset!));
+            return new Bitmap(stream);
         }
         catch (Exception ex)
         {
@@ -92,23 +97,32 @@ public abstract partial class BlockViewModel : ViewModelBase
             return null;
         }
     }
+
+    protected static void DisposeBitmapLater(Bitmap? bitmap)
+    {
+        if (bitmap is null) return;
+        if (Avalonia.Application.Current is not null && Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+            Avalonia.Threading.Dispatcher.UIThread.Post(bitmap.Dispose, Avalonia.Threading.DispatcherPriority.Background);
+        else
+            bitmap.Dispose();
+    }
 }
 
 /// <summary>
 /// Consecutive text blocks (paragraphs, subheadings, lists, notices) edited together as one text box in the small
-/// Markdown of <see cref="BlockMarkdown"/>. Blocks keep their ids by position and kind, so unchanged ones are recognised
-/// and their automatic fields restored.
+/// Markdown of <see cref="BlockMarkdown"/>. Automatic <c>{field}</c> tokens stay verbatim in <see cref="Markdown"/>
+/// and are rendered visually as clickable inline pills by <see cref="ManualStudio.Desktop.Views.MarkdownTextBox"/>.
 /// </summary>
 public sealed partial class TextRunBlockViewModel : BlockViewModel
 {
-    private readonly List<Block> _shown;
+    private readonly List<Block> _source;
     private readonly string _initial;
 
-    public TextRunBlockViewModel(ModuleEditorViewModel owner, IReadOnlyList<Block> shown, string? starter = null)
+    public TextRunBlockViewModel(ModuleEditorViewModel owner, IReadOnlyList<Block> source, string? starter = null)
         : base(owner, new ParagraphBlock())
     {
-        _shown = shown.Select(b => b.Clone()).ToList();
-        _initial = BlockMarkdown.ToMarkdown(_shown);
+        _source = source.Select(b => b.Clone()).ToList();
+        _initial = BlockMarkdown.ToMarkdown(_source);
         Markdown = starter ?? _initial;
     }
 
@@ -117,22 +131,25 @@ public sealed partial class TextRunBlockViewModel : BlockViewModel
     [ObservableProperty]
     public partial string Markdown { get; set; }
 
-    internal IReadOnlyList<Block> ShownBlocks => _shown;
+    internal IReadOnlyList<Block> SourceBlocks => _source;
     internal bool IsUnchanged => Markdown == _initial;
+
+    public string? ResolveField(string key) => Owner.ResolveFieldValue(key);
+    public Task FillFieldAsync(string key) => Owner.FillFieldAsync(key);
 
     public override IEnumerable<Block> ToBlocks()
     {
         if (IsUnchanged)
-            return _shown.Select(b => b.Clone());
+            return _source.Select(b => b.Clone());
         return ParseBlocks(Markdown);
     }
 
     internal IEnumerable<Block> ParseBlocks(string markdown)
     {
         var parsed = BlockMarkdown.Parse(markdown);
-        for (var i = 0; i < Math.Min(parsed.Count, _shown.Count); i++)
-            if (parsed[i].GetType() == _shown[i].GetType())
-                parsed[i].Id = _shown[i].Id;
+        for (var i = 0; i < Math.Min(parsed.Count, _source.Count); i++)
+            if (parsed[i].GetType() == _source[i].GetType())
+                parsed[i].Id = _source[i].Id;
         return parsed;
     }
 
@@ -181,23 +198,35 @@ public sealed partial class ListBlockViewModel(ModuleEditorViewModel owner, List
 /// Tables are edited as text: one row per line, cells separated by <c>|</c> or tabs (so rows pasted from Excel work),
 /// and <c>↵</c> marks a line break inside a cell.
 /// </summary>
-public sealed partial class TableBlockViewModel(ModuleEditorViewModel owner, TableBlock block) : BlockViewModel(owner, block)
+public sealed partial class TableBlockViewModel : BlockViewModel
 {
     private TableBlock? _cellContent;
     public const string CellBreak = "↵";
 
+    public TableBlockViewModel(ModuleEditorViewModel owner, TableBlock block) : base(owner, block)
+    {
+        HeaderText = FormatRow(block.Header);
+        RowsText = string.Join(Environment.NewLine, block.Rows.Select(FormatRow));
+        WeightsText = block.ColumnWeights is null ? "" : string.Join(' ', block.ColumnWeights);
+        _cellContent = new TableBlock
+        {
+            Header = [.. block.Header],
+            Rows = block.Rows.Select(r => r.ToList()).ToList(),
+        };
+    }
+
     public override string Kind => "表格";
 
     [ObservableProperty]
-    public partial string HeaderText { get; set; } = FormatRow(block.Header);
+    public partial string HeaderText { get; set; }
 
     [ObservableProperty]
-    public partial string RowsText { get; set; } = string.Join(Environment.NewLine, block.Rows.Select(FormatRow));
+    public partial string RowsText { get; set; }
 
     [ObservableProperty]
-    public partial string WeightsText { get; set; } = block.ColumnWeights is null ? "" : string.Join(' ', block.ColumnWeights);
+    public partial string WeightsText { get; set; }
 
-    public string Summary => $"{RowsText.Split('\n').Count(l => l.Trim().Length > 0)} 行";
+    public string Summary => $"{(_cellContent?.Rows.Count ?? RowsText.Split('\n').Count(l => l.Trim().Length > 0))} 行";
 
     partial void OnRowsTextChanged(string value)
     {
@@ -208,9 +237,13 @@ public sealed partial class TableBlockViewModel(ModuleEditorViewModel owner, Tab
 
     public void SetCells(IReadOnlyList<string> header, IReadOnlyList<IReadOnlyList<string>> rows)
     {
+        var previousColumns = _cellContent?.Header.Count ?? 0;
         HeaderText = FormatRow(header);
         RowsText = string.Join(Environment.NewLine, rows.Select(FormatRow));
         _cellContent = new TableBlock { Header = header.ToList(), Rows = rows.Select(r => r.ToList()).ToList() };
+        if (previousColumns != header.Count && !string.IsNullOrWhiteSpace(WeightsText))
+            WeightsText = "";
+        OnPropertyChanged(nameof(Summary));
         Owner.MarkDirty();
     }
 
@@ -238,7 +271,7 @@ public sealed partial class TableBlockViewModel(ModuleEditorViewModel owner, Tab
     }
 }
 
-public sealed partial class ImageBlockViewModel : BlockViewModel
+public sealed partial class ImageBlockViewModel : BlockViewModel, IDisposable
 {
     public ImageBlockViewModel(ModuleEditorViewModel owner, ImageBlock block) : base(owner, block)
     {
@@ -262,13 +295,25 @@ public sealed partial class ImageBlockViewModel : BlockViewModel
     [ObservableProperty]
     public partial Bitmap? Preview { get; set; }
 
+    partial void OnPreviewChanged(Bitmap? oldValue, Bitmap? newValue) => DisposeBitmapLater(oldValue);
+
+    public void Dispose() => Preview = null;
+
     [RelayCommand]
     private async Task ChangeImage()
     {
         if (await Owner.Services.Dialogs.PickImageAsync() is not { } path)
             return;
-        Asset = Owner.Services.Assets.Import(path);
-        Preview = LoadBitmap(Asset);
+        try
+        {
+            Asset = Owner.Services.Assets.Import(path);
+            Preview = LoadBitmap(Asset);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            UiLog.Failure(ex);
+            await Owner.Services.Dialogs.ShowMessageAsync("无法加载图片", ex.Message);
+        }
     }
 
     protected override Block Build() => new ImageBlock
@@ -316,10 +361,11 @@ public sealed partial class OcrCandidateViewModel(OcrCandidate candidate) : View
     public string Source => Candidate.Ignored ? "忽略列表" : Candidate.Suggestion?.SourceText ?? "无";
 }
 
-public sealed partial class ScreenBlockViewModel : BlockViewModel
+public sealed partial class ScreenBlockViewModel : BlockViewModel, IDisposable
 {
     private const double CalloutRadius = 11;
     private List<OcrText>? _ocrTexts;
+    private CancellationTokenSource? _ocrCts;
 
     public ScreenBlockViewModel(ModuleEditorViewModel owner, ScreenBlock block) : base(owner, block)
     {
@@ -368,11 +414,21 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
     public string Summary =>
         $"{Elements.Count} 个元件，{Elements.Count(e => string.IsNullOrWhiteSpace(e.Description))} 个未写说明，{Elements.Count(e => e.Box is not null)} 个已在截图上定位";
 
-    partial void OnPreviewChanged(Bitmap? value)
+    partial void OnPreviewChanged(Bitmap? oldValue, Bitmap? newValue)
     {
+        DisposeBitmapLater(oldValue);
         OnPropertyChanged(nameof(ImageWidth));
         OnPropertyChanged(nameof(ImageHeight));
     }
+
+    public void Dispose()
+    {
+        _ocrCts?.Cancel();
+        Preview = null;
+    }
+
+    [RelayCommand]
+    private void CancelRecognize() => _ocrCts?.Cancel();
 
     internal void ElementChanged()
     {
@@ -434,8 +490,16 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
     {
         if (await Owner.Services.Dialogs.PickImageAsync() is not { } path)
             return;
-        Asset = Owner.Services.Assets.Import(path);
-        Preview = LoadBitmap(Asset);
+        try
+        {
+            Asset = Owner.Services.Assets.Import(path);
+            Preview = LoadBitmap(Asset);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            UiLog.Failure(ex);
+            await Owner.Services.Dialogs.ShowMessageAsync("无法加载图片", ex.Message);
+        }
     }
 
     partial void OnAssetChanged(string? oldValue, string? newValue)
@@ -457,19 +521,23 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
     [RelayCommand]
     private async Task Recognize()
     {
+        if (IsRecognizing)
+            return;
         var services = Owner.Services;
         if (!services.Assets.Exists(Asset))
         {
             OcrStatus = "请先选择截图。";
             return;
         }
+        using var cts = new CancellationTokenSource();
+        _ocrCts = cts;
         IsRecognizing = true;
         OcrStatus = "识别中…（首次需加载模型，约 10–20 秒）";
         try
         {
             // OCR runs for many seconds; the element list can change meanwhile, so remember what it was.
             var before = Elements.Select(e => e.Id).ToList();
-            var texts = await services.Ocr.RecognizeAsync(services.Assets.GetPath(Asset!));
+            var texts = await services.Ocr.RecognizeAsync(services.Assets.GetPath(Asset!), cts.Token);
             if (!before.SequenceEqual(Elements.Select(e => e.Id)))
             {
                 OcrStatus = "识别期间元件有增删，本次结果已丢弃，请重新识别。";
@@ -489,6 +557,10 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
             ElementChanged();
             OcrStatus = $"识别到 {texts.Count} 处文字：{result.Located} 个元件已定位；{result.Candidates.Count(c => !c.Ignored)} 个新文字待确认（已勾选），{result.Candidates.Count(c => c.Ignored)} 个在忽略列表中。";
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            OcrStatus = "已取消识别。";
+        }
         catch (Exception ex)
         {
             UiLog.Failure(ex);
@@ -496,6 +568,7 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
         }
         finally
         {
+            if (ReferenceEquals(_ocrCts, cts)) _ocrCts = null;
             IsRecognizing = false;
         }
     }
@@ -507,6 +580,8 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
         {
             var element = ScreenOcrMerger.ToElement(candidate.Candidate);
             element.Label = candidate.Label.Trim();
+            element.OcrScore = candidate.Candidate.Text.Score;
+            element.NeedsReview = candidate.Candidate.Text.Score < ElementArt.WarnConfidence;
             Elements.Add(new ScreenElementViewModel(this, element));
             Candidates.Remove(candidate);
         }
@@ -555,6 +630,8 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
     [RelayCommand]
     private async Task DraftDescriptionsWithAi()
     {
+        if (IsRecognizing)
+            return;
         var services = Owner.Services;
         var missing = Elements.Count(e => string.IsNullOrWhiteSpace(e.Description) && e.Label.Trim().Length > 0);
         if (missing == 0)
@@ -562,13 +639,15 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
             OcrStatus = "所有元件都已有说明。";
             return;
         }
+        using var cts = new CancellationTokenSource();
+        _ocrCts = cts;
         IsRecognizing = true;
         OcrStatus = $"AI 正在为 {missing} 个元件起草说明…";
         try
         {
             var screen = (ScreenBlock)ToBlock();
             var title = Caption.Trim().Length > 0 ? Caption.Trim() : Owner.Title;
-            var drafts = await services.Ai.DraftLabelsAsync(Owner.Lineage?.Machine.Id, title, screen);
+            var drafts = await services.Ai.DraftLabelsAsync(Owner.Lineage?.Machine.Id, title, screen, cts.Token);
             var filled = 0;
             foreach (var (matched, draft) in AiLabelApplier.Match(Elements.Select(element => element.ToElement()).ToList(), drafts))
             {
@@ -584,6 +663,10 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
             }
             OcrStatus = $"AI 起草了 {filled} 个说明（带【待確認】），请核对后删除标记；{missing - filled} 个未起草。";
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            OcrStatus = "已取消 AI 起草说明。";
+        }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {
             UiLog.Failure(ex);
@@ -591,6 +674,7 @@ public sealed partial class ScreenBlockViewModel : BlockViewModel
         }
         finally
         {
+            if (ReferenceEquals(_ocrCts, cts)) _ocrCts = null;
             IsRecognizing = false;
         }
     }

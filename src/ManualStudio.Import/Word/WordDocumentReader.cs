@@ -48,7 +48,10 @@ public static class WordDocumentReader
             try
             {
                 if (LibreOffice.Convert(path, "docx", output) is { } converted)
+                {
+                    ValidatePackage(converted);
                     return DocxReader.Read(converted);
+                }
             }
             finally
             {
@@ -74,21 +77,31 @@ public static class WordDocumentReader
     /// A 300 MB .docx can expand to gigabytes. The SDK reads parts into memory, so the outer size limit alone does not
     /// bound memory; check the archive directory before handing it to the parser.
     /// </summary>
-    private static void ValidatePackage(string path)
+    internal static void ValidatePackage(string path, long maxExpandedBytes = MaxExpandedBytes, int maxPackageEntries = MaxPackageEntries)
     {
         using var archive = ZipFile.OpenRead(path);
-        if (archive.Entries.Count > MaxPackageEntries)
+        if (archive.Entries.Count > maxPackageEntries)
             throw new InvalidDataException(
-                $"压缩包包含 {archive.Entries.Count:N0} 个条目，超过 {MaxPackageEntries:N0} 个上限，文件可能已损坏。");
+                $"压缩包包含 {archive.Entries.Count:N0} 个条目，超过 {maxPackageEntries:N0} 个上限，文件可能已损坏。");
         long total = 0;
+        var buffer = new byte[16 * 1024];
         foreach (var entry in archive.Entries)
         {
-            if (entry.Length <= 0)
-                continue;
-            total += entry.Length;
-            if (total > MaxExpandedBytes)
+            if (entry.Length > maxExpandedBytes - total)
                 throw new InvalidDataException(
-                    $"压缩包解压后超过 {MaxExpandedBytes / 1024 / 1024:N0} MB，文件可能已损坏或为压缩炸弹。");
+                    $"压缩包解压后超过 {maxExpandedBytes / 1024 / 1024:N0} MB，文件可能已损坏或为压缩炸弹。");
+            // Verify actual decompressed stream length as well as central-directory headers to block spoofed zip bombs.
+            if (string.IsNullOrEmpty(entry.Name))
+                continue;
+            using var stream = entry.Open();
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += read;
+                if (total > maxExpandedBytes)
+                    throw new InvalidDataException(
+                        $"压缩包解压后超过 {maxExpandedBytes / 1024 / 1024:N0} MB，文件可能已损坏或为压缩炸弹。");
+            }
         }
     }
 

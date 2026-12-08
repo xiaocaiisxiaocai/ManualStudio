@@ -34,6 +34,11 @@ public partial class MarkdownTextBox : UserControl
         Editor.Options.HighlightCurrentLine = false;
         var view = Editor.TextArea.TextView;
         view.ElementGenerators.Add(new MarkdownMarkGenerator());
+        view.ElementGenerators.Add(new FieldPillGenerator(
+            () => _model?.Owner.HasFieldDisplay == true,
+            key => _model?.ResolveField(key),
+            key => _ = FillFieldSafeAsync(key),
+            () => Editor.FontSize));
         view.LineTransformers.Add(new MarkdownColorizer(
             () => new Typeface(Editor.FontFamily, FontStyle.Normal, FontWeight.Bold), () => Editor.FontSize));
         Editor.TextChanged += (_, _) =>
@@ -44,35 +49,47 @@ public partial class MarkdownTextBox : UserControl
         Editor.TextArea.SelectionChanged += (_, _) => UpdateFormatBar();
         Editor.TextArea.Caret.PositionChanged += (_, _) => SnapCaret();
         Editor.TextArea.LostFocus += (_, _) => FormatBar.IsOpen = false;
+        Editor.TextArea.TextView.ScrollOffsetChanged += (_, _) => FormatBar.IsOpen = false;
         Editor.TextArea.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         DataContextChanged += (_, _) => Attach(DataContext as TextRunBlockViewModel);
-        DetachedFromVisualTree += (_, _) => FormatBar.IsOpen = false;
+        DetachedFromVisualTree += (_, _) =>
+        {
+            FormatBar.IsOpen = false;
+            Unsubscribe(_model);
+        };
     }
+
+    private bool _focusedOnce;
 
     /// <summary>Opening a section for editing puts the caret in its first text box, at the end, so typing can start at once.</summary>
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         // A box that was hidden (collapsed editor area) gets its size when it appears.
-        if (change.Property == BoundsProperty && change.GetOldValue<Rect>().Height == 0 && change.GetNewValue<Rect>().Height > 0)
+        if (!_focusedOnce && change.Property == BoundsProperty && change.GetOldValue<Rect>().Height == 0 && change.GetNewValue<Rect>().Height > 0)
             Dispatcher.UIThread.Post(FocusIfFirst, DispatcherPriority.Loaded);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        Dispatcher.UIThread.Post(FocusIfFirst, DispatcherPriority.Loaded);
+        Subscribe(_model);
+        if (!_focusedOnce)
+            Dispatcher.UIThread.Post(FocusIfFirst, DispatcherPriority.Loaded);
     }
 
     private void FocusIfFirst()
     {
-        if (!IsEffectivelyVisible || this.FindAncestorOfType<InlineSectionEditorView>() is not { } owner
+        if (_focusedOnce || !IsEffectivelyVisible || this.FindAncestorOfType<InlineSectionEditorView>() is not { } owner
             || owner.GetVisualDescendants().OfType<MarkdownTextBox>().FirstOrDefault() != this)
             return;
+        _focusedOnce = true;
         Editor.TextArea.Focus();
         Editor.CaretOffset = Editor.Document.TextLength;
         _lastCaret = Editor.CaretOffset;
     }
+
+    private bool HasFieldPills => _model?.Owner.HasFieldDisplay == true;
 
     /// <summary>A caret that lands inside a hidden mark (mouse, Home, selection) is moved to its edge.</summary>
     private void SnapCaret()
@@ -82,12 +99,12 @@ public partial class MarkdownTextBox : UserControl
         var current = Editor.CaretOffset;
         if (Editor.SelectionLength == 0)
         {
-            var snapped = MarkdownKeys.Snap(Editor.Text, _lastCaret, current);
+            var snapped = MarkdownKeys.Snap(Editor.Text, _lastCaret, current, treatFieldsAsAtomic: HasFieldPills);
             if (snapped != current)
             {
                 _snapping = true;
-                Editor.CaretOffset = snapped;
-                _snapping = false;
+                try { Editor.CaretOffset = snapped; }
+                finally { _snapping = false; }
             }
         }
         _lastCaret = Editor.CaretOffset;
@@ -95,13 +112,52 @@ public partial class MarkdownTextBox : UserControl
 
     private void Attach(TextRunBlockViewModel? model)
     {
-        if (_model is not null)
-            _model.PropertyChanged -= ModelChanged;
+        if (!ReferenceEquals(_model, model))
+            _focusedOnce = false;
+        Unsubscribe(_model);
         _model = model;
         if (_model is null)
             return;
-        _model.PropertyChanged += ModelChanged;
+        Subscribe(_model);
         ShowModelText();
+        Editor.TextArea.TextView.Redraw();
+    }
+
+    private void Subscribe(TextRunBlockViewModel? model)
+    {
+        if (model is null) return;
+        model.PropertyChanged -= ModelChanged;
+        model.PropertyChanged += ModelChanged;
+        model.Owner.FieldValuesChanged -= OnFieldValuesChanged;
+        model.Owner.FieldValuesChanged += OnFieldValuesChanged;
+    }
+
+    private void Unsubscribe(TextRunBlockViewModel? model)
+    {
+        if (model is null) return;
+        model.PropertyChanged -= ModelChanged;
+        model.Owner.FieldValuesChanged -= OnFieldValuesChanged;
+    }
+
+    private void OnFieldValuesChanged()
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            Editor.TextArea.TextView.Redraw();
+        else
+            Dispatcher.UIThread.Post(() => Editor.TextArea.TextView.Redraw());
+    }
+
+    private async Task FillFieldSafeAsync(string key)
+    {
+        if (_model is null) return;
+        try
+        {
+            await _model.FillFieldAsync(key);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UiLog.Failure(ex);
+        }
     }
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -144,7 +200,7 @@ public partial class MarkdownTextBox : UserControl
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.B && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (e.Key == Key.B && e.KeyModifiers == KeyModifiers.Control)
         {
             Apply(MarkdownEditing.Bold);
             e.Handled = true;
@@ -154,19 +210,20 @@ public partial class MarkdownTextBox : UserControl
             return;
         var text = Editor.Text;
         var caret = Editor.CaretOffset;
+        var atomicFields = HasFieldPills;
         switch (e.Key)
         {
             case Key.Enter:
                 Handle(e, MarkdownKeys.Enter(text, caret, text.Contains("\r\n") ? "\r\n" : "\n"));
                 break;
             case Key.Back:
-                Handle(e, MarkdownKeys.Backspace(text, caret));
+                Handle(e, MarkdownKeys.Backspace(text, caret, treatFieldsAsAtomic: atomicFields));
                 break;
             case Key.Delete:
-                Handle(e, MarkdownKeys.Delete(text, caret));
+                Handle(e, MarkdownKeys.Delete(text, caret, treatFieldsAsAtomic: atomicFields));
                 break;
             case Key.Left or Key.Right:
-                var moved = MarkdownKeys.Move(text, caret, e.Key == Key.Left ? -1 : 1);
+                var moved = MarkdownKeys.Move(text, caret, e.Key == Key.Left ? -1 : 1, treatFieldsAsAtomic: atomicFields);
                 if (moved != caret)
                 {
                     Editor.CaretOffset = moved;
@@ -197,9 +254,15 @@ public partial class MarkdownTextBox : UserControl
                && old[old.Length - 1 - suffix] == text[text.Length - 1 - suffix])
             suffix++;
         _snapping = true;
-        Editor.Document.Replace(prefix, old.Length - prefix - suffix, text[prefix..(text.Length - suffix)]);
-        Editor.CaretOffset = Math.Clamp(caret, 0, Editor.Document.TextLength);
-        _snapping = false;
+        try
+        {
+            Editor.Document.Replace(prefix, old.Length - prefix - suffix, text[prefix..(text.Length - suffix)]);
+            Editor.CaretOffset = Math.Clamp(caret, 0, Editor.Document.TextLength);
+        }
+        finally
+        {
+            _snapping = false;
+        }
         _lastCaret = Editor.CaretOffset;
     }
 

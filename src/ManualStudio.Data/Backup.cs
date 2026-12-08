@@ -31,14 +31,20 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
     private static readonly ILogger Log = AppLog.For("Backup");
 
     /// <summary>Full backup: database and every picture.</summary>
-    public BackupInfo Create(string zipPath) => Write(zipPath, includePictures: true);
+    public BackupInfo Create(string zipPath)
+    {
+        using var _ = DataMaintenanceGate.Enter(paths.Root);
+        return Write(zipPath, includePictures: true);
+    }
 
     /// <summary>
-    /// Once a day, before the database is touched: a database-only backup in <c>backups/</c> (pictures are never changed or
-    /// deleted, so the database is what can be lost). Keeps the newest <see cref="AutoBackupsKept"/>. Returns the new file, or null.
+    /// Once a day, before the database is touched: a database-only backup in <c>backups/</c>.
+    /// Keeps the newest <see cref="AutoBackupsKept"/>; manual asset cleanup scans these archives so their referenced
+    /// pictures stay intact. Returns the new file, or null.
     /// </summary>
     public string? AutoBackup(DateTime now)
     {
+        using var _ = DataMaintenanceGate.Enter(paths.Root);
         if (!File.Exists(paths.DatabasePath))
             return null;
         Directory.CreateDirectory(paths.BackupsDir);
@@ -69,6 +75,7 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
     /// </summary>
     public BackupInfo Restore(string zipPath)
     {
+        using var _ = DataMaintenanceGate.Enter(paths.Root);
         var info = Inspect(zipPath);
         // Format 2 and later carry a manifest with per-file hashes; older files only hold the database and pictures.
         if (info.Format >= 2) return RestoreManifestBackup(zipPath, info);
@@ -157,10 +164,12 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
                         var rollback = paths.DatabasePath + ".rollback-staged";
                         File.Copy(safety, rollback, overwrite: true);
                         File.Replace(rollback, paths.DatabasePath, null, ignoreMetadataErrors: true);
+                        CleanupSidecars(paths.DatabasePath);
                     }
                     else if (!hadDatabase && File.Exists(paths.DatabasePath))
                     {
                         File.Delete(paths.DatabasePath);
+                        CleanupSidecars(paths.DatabasePath);
                     }
                 }
             }
@@ -216,7 +225,7 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
 
     private void ValidateDatabase(string database, BackupInfo info)
     {
-        using var check = new SqliteConnection($"Data Source={database};Pooling=False");
+        using var check = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
         check.Open();
         using (var integrity = check.CreateCommand())
         {
@@ -253,7 +262,11 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
         try
         {
             Copy(paths.DatabasePath, temp);
-            var pictures = includePictures && Directory.Exists(paths.AssetsDir) ? Directory.GetFiles(paths.AssetsDir) : [];
+            var pictures = includePictures && Directory.Exists(paths.AssetsDir)
+                ? Directory.GetFiles(paths.AssetsDir)
+                    .Where(file => !Path.GetFileName(file).StartsWith(".asset-", StringComparison.OrdinalIgnoreCase))
+                    .ToArray()
+                : [];
             var info = Describe(temp, pictures.Length, includePictures);
             // Build the zip beside the target and swap it in, so a failure mid-way cannot destroy the previous backup.
             using (var zip = ZipFile.Open(building, ZipArchiveMode.Create))
@@ -261,8 +274,7 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
                 using (var writer = new StreamWriter(zip.CreateEntry("backup.json").Open(), new UTF8Encoding(false)))
                     writer.Write(ManualJson.Serialize(info, indented: true));
                 var manifest = new BackupManifest(1, []);
-                var databaseEntry = zip.CreateEntryFromFile(temp, DatabaseEntry, CompressionLevel.Optimal);
-                _ = databaseEntry;
+                zip.CreateEntryFromFile(temp, DatabaseEntry, CompressionLevel.Optimal);
                 manifest.Files.Add(new BackupManifestFile(DatabaseEntry, new FileInfo(temp).Length,
                     Sha256File(temp), "database"));
                 foreach (var picture in pictures)
@@ -293,12 +305,41 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
     /// <summary>Consistent copy of a SQLite database, including what is still in its write-ahead log.</summary>
     private static void Copy(string source, string target)
     {
-        using (var from = new SqliteConnection($"Data Source={source}"))
-        using (var to = new SqliteConnection($"Data Source={target};Pooling=False"))
+        var fromString = new SqliteConnectionStringBuilder { DataSource = source, Pooling = false }.ToString();
+        var toString = new SqliteConnectionStringBuilder { DataSource = target, Pooling = false }.ToString();
+        for (var attempt = 1; ; attempt++)
         {
-            from.Open();
-            to.Open();
-            from.BackupDatabase(to);
+            try
+            {
+                using var from = new SqliteConnection(fromString);
+                using var to = new SqliteConnection(toString);
+                from.Open();
+                to.Open();
+                using (var cmd = from.CreateCommand())
+                {
+                    cmd.CommandText = "PRAGMA busy_timeout = 5000;";
+                    cmd.ExecuteNonQuery();
+                }
+                from.BackupDatabase(to);
+                return;
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6 && attempt < 5)
+            {
+                if (File.Exists(target))
+                    File.Delete(target);
+                CleanupSidecars(target);
+                Thread.Sleep(attempt * 100);
+            }
+        }
+    }
+
+    private static void CleanupSidecars(string databasePath)
+    {
+        foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+        {
+            var sidecar = databasePath + suffix;
+            if (File.Exists(sidecar))
+                File.Delete(sidecar);
         }
     }
 
@@ -311,7 +352,7 @@ public sealed partial class BackupService(AppPaths paths, DataContextFactory fac
 
     private BackupInfo Describe(string database, int pictures, bool hasPictures)
     {
-        using var connection = new SqliteConnection($"Data Source={database};Pooling=False");
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
         connection.Open();
         int Count(string table)
         {

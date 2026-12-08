@@ -81,6 +81,12 @@ public sealed class TablePreviewView : UserControl
                         Margin = new Thickness(6, 4),
                         VerticalAlignment = VerticalAlignment.Center,
                     };
+                    // DataGrid recycles cells during scrolling: refresh rendered inline markers whenever DataContext changes.
+                    cell.DataContextChanged += (sender, _) =>
+                    {
+                        if (sender is TextBlock tb)
+                            MarkedText.SetText(tb, (tb.DataContext as TablePreviewRow)?.Cell(cellIndex) ?? "");
+                    };
                     MarkedText.SetText(cell, row?.Cell(cellIndex) ?? "");
                     return cell;
                 }),

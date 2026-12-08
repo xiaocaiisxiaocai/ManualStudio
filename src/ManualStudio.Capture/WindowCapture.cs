@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -48,7 +49,7 @@ public static class WindowCapture
                 using var owner = Process.GetProcessById((int)processId);
                 process = owner.ProcessName;
             }
-            catch (ArgumentException)
+            catch (Exception ex) when (ex is ArgumentException or Win32Exception or InvalidOperationException)
             {
                 return true;
             }
@@ -71,7 +72,11 @@ public static class WindowCapture
         }
         if (Native.IsIconic(handle))
         {
+            if (Native.IsIconic(handle))
+        {
             Native.ShowWindow(handle, Native.SwRestore);
+            Thread.Sleep(200);
+        }
             Thread.Sleep(300);
         }
         Native.GetClientRect(handle, out var rect);
@@ -122,7 +127,11 @@ public static class WindowCapture
             return;
         }
 
-        Native.ShowWindow(handle, Native.SwRestore);
+        if (Native.IsIconic(handle))
+        {
+            Native.ShowWindow(handle, Native.SwRestore);
+            Thread.Sleep(200);
+        }
         if (!Native.SetForegroundWindow(handle))
         {
             // Never click blind: SendInput goes to whatever window has focus, which may be a real machine HMI.
@@ -172,12 +181,23 @@ public static class WindowCapture
 
     private static byte[] Grab(nint handle, int width, int height, bool fromScreen)
     {
+        var byteCount = (long)width * height * 4L;
+        if (width <= 0 || height <= 0 || byteCount > 256L * 1024 * 1024)
+            throw new InvalidOperationException($"窗口尺寸异常（{width}×{height}），无法截图。");
+
         var source = fromScreen ? Native.GetDC(0) : Native.GetDC(handle);
-        var memory = Native.CreateCompatibleDC(source);
-        var bitmap = Native.CreateCompatibleBitmap(source, width, height);
-        var old = Native.SelectObject(memory, bitmap);
+        if (source == 0)
+            throw new InvalidOperationException("无法获取窗口显示设备上下文（GetDC 失败）。");
+        nint memory = 0, bitmap = 0, old = 0;
         try
         {
+            memory = Native.CreateCompatibleDC(source);
+            if (memory == 0)
+                throw new InvalidOperationException("无法创建兼容绘图上下文（CreateCompatibleDC 失败）。");
+            bitmap = Native.CreateCompatibleBitmap(source, width, height);
+            if (bitmap == 0)
+                throw new InvalidOperationException($"无法分配截图位图（{width}×{height}）。");
+            old = Native.SelectObject(memory, bitmap);
             if (fromScreen)
             {
                 var origin = new Native.Point();
@@ -196,15 +216,24 @@ public static class WindowCapture
                 Planes = 1,
                 BitCount = 32,
             };
-            var pixels = new byte[width * height * 4];
-            Native.SelectObject(memory, old);
-            Native.GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref info, 0);
+            var pixels = new byte[byteCount];
+            if (old != 0)
+            {
+                Native.SelectObject(memory, old);
+                old = 0;
+            }
+            if (Native.GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref info, 0) == 0)
+                throw new InvalidOperationException("无法读取窗口截图数据（GetDIBits 失败）。");
             return pixels;
         }
         finally
         {
-            Native.DeleteObject(bitmap);
-            Native.DeleteDC(memory);
+            if (memory != 0 && old != 0)
+                Native.SelectObject(memory, old);
+            if (bitmap != 0)
+                Native.DeleteObject(bitmap);
+            if (memory != 0)
+                Native.DeleteDC(memory);
             Native.ReleaseDC(fromScreen ? 0 : handle, source);
         }
     }

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ManualStudio.Export;
 
 namespace ManualStudio.Data;
 
@@ -10,6 +11,8 @@ public sealed class AssetStore(AppPaths paths)
         new([".png", ".jpg", ".jpeg", ".bmp", ".gif"], StringComparer.OrdinalIgnoreCase);
 
     private const long MaxAssetBytes = ArchiveInput.AssetLimit;
+
+    internal string DataRoot => paths.Root;
 
     public string GetPath(string asset) => Path.Combine(paths.AssetsDir, Path.GetFileName(asset));
 
@@ -32,11 +35,14 @@ public sealed class AssetStore(AppPaths paths)
     public string ImportBytes(byte[] data, string extension)
     {
         Validate(extension, data.Length, data.AsSpan(0, Math.Min(8, data.Length)));
+        data = ImageNormalizer.NormalizeForStorage(data, extension);
         var name = ContentName(data, extension);
         var target = GetPath(name);
         // A prior interrupted write may have left a truncated file under the right hash name.
         if (!HasContent(name, data))
             WriteAtomically(target, stream => stream.Write(data), overwrite: true);
+        else
+            Touch(target);
         return name;
     }
 
@@ -56,13 +62,38 @@ public sealed class AssetStore(AppPaths paths)
     public string ImportBytesAs(byte[] data, string name)
     {
         Validate(name, data.Length, data.AsSpan(0, Math.Min(8, data.Length)));
+        data = ImageNormalizer.NormalizeForStorage(data, Path.GetExtension(name));
         name = Path.GetFileName(name);
         var target = GetPath(name);
         if (File.Exists(target))
-            return HasContent(name, data) ? name : ImportBytes(data, Path.GetExtension(name));
+        {
+            if (HasContent(name, data))
+            {
+                Touch(target);
+                return name;
+            }
+            return ImportBytes(data, Path.GetExtension(name));
+        }
         if (WriteAtomically(target, stream => stream.Write(data), overwrite: false))
             return name;
-        return HasContent(name, data) ? name : ImportBytes(data, Path.GetExtension(name));
+        if (HasContent(name, data))
+        {
+            Touch(target);
+            return name;
+        }
+        return ImportBytes(data, Path.GetExtension(name));
+    }
+
+    /// <summary>Refreshes LastWriteTimeUtc when reusing an existing file so a manual cleanup grace window still protects unsaved edits.</summary>
+    internal static void Touch(string path)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>Copies a file under a fixed name (used for builtin seed images); keeps an existing file.</summary>
@@ -103,6 +134,10 @@ public sealed class AssetStore(AppPaths paths)
             if (File.Exists(temporary)) File.Delete(temporary);
         }
     }
+
+    /// <summary>Validates raw image bytes and filename/extension before saving into the asset directory.</summary>
+    internal static void ValidateBytes(string nameOrExtension, byte[] data) =>
+        Validate(nameOrExtension, data.Length, data.AsSpan(0, Math.Min(8, data.Length)));
 
     /// <summary>
     /// Keeps the asset folder to formats Word can embed. Imported documents can carry arbitrary bytes with an image

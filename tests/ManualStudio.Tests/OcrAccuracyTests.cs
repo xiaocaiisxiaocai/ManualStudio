@@ -104,7 +104,7 @@ public sealed class OcrAccuracyTests
     [Trait("Category", "Slow")]
     public async Task The_real_engine_measures_a_real_hmi_screenshot_against_expected_labels()
     {
-        var image = Path.Combine(SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory), "assets", "cszr103c-auto.jpg");
+        var image = Path.Combine(SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory)!, "assets", "cszr103c-auto.jpg");
         Assert.True(File.Exists(image), image);
         using var engine = new PaddleOcrEngine();
         var texts = await engine.RecognizeAsync(image);
@@ -147,7 +147,7 @@ public sealed class OcrAccuracyTests
     [Trait("Category", "Slow")]
     public async Task Enhanced_recognition_reads_every_label_of_the_seed_hmi_screenshot()
     {
-        var image = Path.Combine(SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory), "assets", "cszr103c-auto.jpg");
+        var image = Path.Combine(SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory)!, "assets", "cszr103c-auto.jpg");
         Assert.True(File.Exists(image), image);
         using var engine = new PaddleOcrEngine();
         var enhanced = await engine.RecognizeEnhancedAsync(image);
@@ -171,7 +171,7 @@ public sealed class OcrAccuracyTests
     [Trait("Category", "Slow")]
     public async Task The_long_hmi_strip_is_split_into_buttons_read_separately()
     {
-        var image = Path.Combine(SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory), "assets", "cszr103c-auto.jpg");
+        var image = Path.Combine(SeedImporter.LocateSeedDirectory(AppContext.BaseDirectory)!, "assets", "cszr103c-auto.jpg");
         Assert.True(File.Exists(image), image);
         using var engine = new PaddleOcrEngine();
         var enhanced = await engine.RecognizeEnhancedAsync(image);

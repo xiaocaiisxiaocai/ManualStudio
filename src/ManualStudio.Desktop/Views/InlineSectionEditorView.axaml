@@ -46,11 +46,19 @@
                         </StackPanel></Flyout></Button.Flyout>
                     </Button>
                     <Border DockPanel.Dock="Top" Classes="panel" Padding="12" Margin="0,0,0,8">
-                        <Grid ColumnDefinitions="Auto,*">
-
-                            <TextBox Grid.Column="1" Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
-                                     PlaceholderText="本节标题" />
-                        </Grid>
+                        <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="*,Auto,Auto">
+                                <TextBox Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
+                                         PlaceholderText="本节标题" />
+                                <Button Grid.Column="1" Content="AI 起草本节" Command="{Binding DraftWithAiCommand}"
+                                        IsVisible="{Binding CanDraftWithAi}" IsEnabled="{Binding !IsDrafting}"
+                                        ToolTip.Tip="{Binding DraftHint}" Margin="8,0,0,0" Classes="small" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Content="取消" Command="{Binding CancelDraftCommand}"
+                                        IsVisible="{Binding IsDrafting}" Margin="6,0,0,0" Classes="danger small" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Text="{Binding AiStatus}" Classes="status" FontSize="12" TextWrapping="Wrap"
+                                       IsVisible="{Binding AiStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        </StackPanel>
                     </Border>
 
 
@@ -105,9 +113,9 @@
                                     <Border Classes="block" BorderBrush="#F59E0B" Background="#FFFBEB">
                                         <Grid ColumnDefinitions="*,Auto">
                                             <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" VerticalAlignment="Top" Margin="8,0,0,0" />
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Level.Label}" Classes="muted" FontSize="12" Margin="0,0,0,4" />
-                                            <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap"
+                                        <StackPanel Spacing="4">
+                                            <ComboBox ItemsSource="{Binding Levels}" SelectedItem="{Binding Level}" HorizontalAlignment="Left" MinWidth="100" />
+                                            <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap" Foreground="#1F2937"
                                                      MinHeight="64" PlaceholderText="提示内容" />
                                         </StackPanel>
                                         </Grid>
@@ -132,9 +140,13 @@
                                         <StackPanel Spacing="8">
                                             <Image Source="{Binding Preview}" MaxHeight="260" Stretch="Uniform"
                                                    HorizontalAlignment="Left" />
-                                            <Grid ColumnDefinitions="*,Auto">
+                                            <Grid ColumnDefinitions="*,Auto,Auto">
                                                 <TextBox Text="{Binding Caption}" PlaceholderText="图片说明（可选）" />
-                                                <Button Grid.Column="1" Content="更换图片…" Command="{Binding ChangeImageCommand}"
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="宽%" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                                                    <NumericUpDown Value="{Binding WidthPercent}" Minimum="10" Maximum="100" Increment="5" Width="88" FormatString="0" />
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Content="更换图片…" Command="{Binding ChangeImageCommand}"
                                                         Margin="8,0,0,0" />
                                             </Grid>
                                         </StackPanel>
@@ -147,28 +159,60 @@
                                         <Grid ColumnDefinitions="*,Auto">
                                             <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource InlineBlockHeader}" VerticalAlignment="Top" Margin="8,0,0,0" />
                                         <StackPanel Spacing="8">
-                                            <Grid ColumnDefinitions="260,*">
-                                                <Image Source="{Binding Preview}" MaxWidth="250" MaxHeight="220" Stretch="Uniform"
+                                            <Grid ColumnDefinitions="220,*">
+                                                <Image Source="{Binding Preview}" MaxWidth="210" MaxHeight="200" Stretch="Uniform"
                                                        HorizontalAlignment="Left" VerticalAlignment="Top" />
                                                 <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="4">
                                                     <TextBox Text="{Binding Caption}" PlaceholderText="画面说明（可选）" />
-                                                    <Button Content="更换截图…" Command="{Binding ChangeImageCommand}"
-                                                            HorizontalAlignment="Left" />
+                                                    <WrapPanel Orientation="Horizontal">
+                                                        <Button Content="更换截图…" Command="{Binding ChangeImageCommand}" Margin="0,0,6,4" />
+                                                        <Button Content="重新识别" Command="{Binding RecognizeCommand}" IsEnabled="{Binding !IsRecognizing}" Margin="0,0,6,4" />
+                                                        <Button Content="取消" Command="{Binding CancelRecognizeCommand}" IsVisible="{Binding IsRecognizing}" Classes="danger small" Margin="0,0,6,4" />
+                                                    </WrapPanel>
                                                     <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="12"
                                                                TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding OcrStatus}" Classes="status" FontSize="12"
+                                                               TextWrapping="Wrap"
+                                                               IsVisible="{Binding OcrStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                                 </StackPanel>
                                             </Grid>
+                                            <Border IsVisible="{Binding HasCandidates}" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Padding="8">
+                                                <StackPanel Spacing="6">
+                                                    <WrapPanel Orientation="Horizontal">
+                                                        <TextBlock Text="识别到的新文字：" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,4" />
+                                                        <Button Content="加入选中" Command="{Binding AddCandidatesCommand}" Classes="accent small" Margin="0,0,6,4" />
+                                                        <Button Content="忽略所选" Command="{Binding IgnoreCandidatesCommand}" Classes="small" Margin="0,0,6,4" />
+                                                        <Button Content="关闭" Command="{Binding ClearCandidatesCommand}" Classes="small" Margin="0,0,0,4" />
+                                                    </WrapPanel>
+                                                    <ItemsControl ItemsSource="{Binding Candidates}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:OcrCandidateViewModel">
+                                                                <Grid ColumnDefinitions="Auto,130,*" Margin="0,2">
+                                                                    <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                                    <TextBox Grid.Column="1" Text="{Binding Label}" Margin="0,0,8,0" />
+                                                                    <TextBlock Grid.Column="2" Text="{Binding Description}" Classes="muted" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
                                             <Expander Header="元件说明" IsExpanded="True">
                                                 <DockPanel>
-                                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,4">
+                                                <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,4">
+                                                    <WrapPanel.Styles>
+                                                        <Style Selector="WrapPanel > Button"><Setter Property="Margin" Value="0,0,6,4"/></Style>
+                                                    </WrapPanel.Styles>
                                                     <Button Content="新增元件" Command="{Binding AddElementCommand}" Classes="small"/>
                                                     <Button Content="删除元件" Command="{Binding RemoveElementCommand}" Classes="small"/>
                                                     <Button Content="填写标准说明" Command="{Binding FillDescriptionsCommand}" Classes="small"/>
+                                                    <Button Content="AI 补齐说明" Command="{Binding DraftDescriptionsWithAiCommand}" IsEnabled="{Binding !IsRecognizing}" Classes="small"/>
+                                                    <Button Content="收录到释义库" Command="{Binding CollectSelectedCommand}" Classes="small"/>
                                                     <Button Content="{Binding PendingDraftCount, StringFormat='全部确认 AI 说明（{0}）'}" Command="{Binding ConfirmAllDraftsCommand}"
                                                             IsVisible="{Binding HasPendingDrafts}" Classes="small"/>
                                                     <Button Content="{Binding NotElementCount, StringFormat='删除非按钮（{0}）'}" Command="{Binding RemoveNotElementsCommand}"
                                                             IsVisible="{Binding HasNotElements}" Classes="small danger"/>
-                                                </StackPanel>
+                                                </WrapPanel>
                                                 <DataGrid ItemsSource="{Binding Elements}" AutoGenerateColumns="False"
                                                           SelectedItem="{Binding SelectedElement}"
                                                           CanUserSortColumns="False" CanUserReorderColumns="False"
@@ -183,9 +227,31 @@
                                                                 </DataTemplate>
                                                             </DataGridTemplateColumn.CellTemplate>
                                                         </DataGridTemplateColumn>
-                                                        <DataGridTextColumn Header="分组" Binding="{Binding Group}" Width="64" />
-                                                        <DataGridTextColumn Header="画面文字" Binding="{Binding Label}" Width="110" />
-                                                        <DataGridTextColumn Header="说明" Binding="{Binding Description}" Width="*" />
+                                                        <DataGridTemplateColumn Header="分组" Width="76">
+                                                            <DataGridTemplateColumn.CellTemplate>
+                                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                                    <TextBox Text="{Binding Group, UpdateSourceTrigger=PropertyChanged}"
+                                                                             BorderThickness="0" Background="Transparent" Padding="6,4" MinHeight="28" />
+                                                                </DataTemplate>
+                                                            </DataGridTemplateColumn.CellTemplate>
+                                                        </DataGridTemplateColumn>
+                                                        <DataGridTemplateColumn Header="画面文字" Width="120">
+                                                            <DataGridTemplateColumn.CellTemplate>
+                                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                                    <TextBox Text="{Binding Label, UpdateSourceTrigger=PropertyChanged}"
+                                                                             BorderThickness="0" Background="Transparent" Padding="6,4" MinHeight="28" />
+                                                                </DataTemplate>
+                                                            </DataGridTemplateColumn.CellTemplate>
+                                                        </DataGridTemplateColumn>
+                                                        <DataGridTemplateColumn Header="说明" Width="*">
+                                                            <DataGridTemplateColumn.CellTemplate>
+                                                                <DataTemplate x:DataType="vm:ScreenElementViewModel">
+                                                                    <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}"
+                                                                             AcceptsReturn="True" TextWrapping="Wrap"
+                                                                             BorderThickness="0" Background="Transparent" Padding="6,4" MinHeight="28" />
+                                                                </DataTemplate>
+                                                            </DataGridTemplateColumn.CellTemplate>
+                                                        </DataGridTemplateColumn>
                                                         <DataGridCheckBoxColumn Header="待确认" Binding="{Binding NeedsReview}" Width="72" />
                                                         <DataGridTemplateColumn Width="82">
                                                             <DataGridTemplateColumn.CellTemplate>

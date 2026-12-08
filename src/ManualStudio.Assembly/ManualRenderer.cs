@@ -80,7 +80,7 @@ public sealed class ManualRenderer(IModuleSource source)
         && (string.IsNullOrWhiteSpace(sectionTitle) || sectionTitle.Trim() == chapterTitle.Trim());
 
     private List<RenderedSection> RenderLevel(IEnumerable<ManualNode> nodes, string? prefix, int level, bool numbered, Context context,
-        string? chapterTitle = null)
+        string? chapterTitle = null, string? chapterHeading = null)
     {
         var sections = new List<RenderedSection>();
         var counter = 0;
@@ -94,7 +94,9 @@ public sealed class ManualRenderer(IModuleSource source)
                     continue;
             }
 
-            var isLead = content is not null && sections.Count == 0 && IsLeadTitle(content.Title, chapterTitle);
+            var resolvedTitle = content is null ? null : InlineText.Resolve(content.Title, Lookup(context.Variables));
+            var isLead = content is not null && sections.Count == 0
+                && (IsLeadTitle(content.Title, chapterTitle) || IsLeadTitle(resolvedTitle ?? "", chapterTitle));
             var isNumbered = numbered && node.Numbered && !isLead;
             string? number = null;
             if (isNumbered)
@@ -105,9 +107,10 @@ public sealed class ManualRenderer(IModuleSource source)
 
             var section = content is null
                 ? RenderChapter(node, number, level, context)
-                : RenderModule(node, content, number, level, context, isLead);
+                : RenderModule(node, content, number, level, context, isLead, chapterTitle, chapterHeading);
             section.Children.AddRange(RenderLevel(node.OrderedChildren, number, level + 1, isNumbered, context,
-                node.Kind == NodeKind.Chapter ? node.Title ?? "" : null));
+                node.Kind == NodeKind.Chapter ? section.Title : null,
+                node.Kind == NodeKind.Chapter ? section.Heading : null));
 
             if (node.Kind == NodeKind.Chapter && section.Children.Count == 0 && section.Blocks.Count == 0)
                 context.Issues.Add(new Issue(IssueSeverity.Info, "chapter.empty", $"章節「{section.Title}」沒有內容。", node.Id));
@@ -174,7 +177,7 @@ public sealed class ManualRenderer(IModuleSource source)
     }
 
     private static RenderedSection RenderModule(ManualNode node, ModuleContent content, string? number, int level, Context context,
-        bool isLead = false)
+        bool isLead = false, string? chapterTitle = null, string? chapterHeading = null)
     {
         var lookup = Lookup(context.Variables);
         var missing = new List<string>();
@@ -193,7 +196,6 @@ public sealed class ManualRenderer(IModuleSource source)
                 // Part numbers and descriptions stay as in the ERP; only placeholders in the column titles are filled.
                 for (var i = 0; i < table.Header.Count; i++)
                     table.Header[i] = Show(table.Header[i]);
-                table.Rows = table.Rows.Select(r => r.Select(c => InlineText.Resolve(c, lookup, missing)).ToList()).ToList();
             }
             else
             {
@@ -202,7 +204,8 @@ public sealed class ManualRenderer(IModuleSource source)
             blocks.Add(block);
         }
 
-        CheckBlocks(node, content, title, blocks, missing, context);
+        var displayTitle = string.IsNullOrWhiteSpace(title) ? (chapterTitle ?? "") : title;
+        CheckBlocks(node, content, title, displayTitle, blocks, missing, context);
 
         return new RenderedSection
         {
@@ -217,10 +220,12 @@ public sealed class ManualRenderer(IModuleSource source)
             ModuleScope = content.Module.Scope,
             Mode = node.Mode,
             IsLead = isLead,
+            ChapterTitle = chapterTitle,
+            ChapterHeading = chapterHeading,
         };
     }
 
-    private static void CheckBlocks(ManualNode node, ModuleContent content, string shownTitle, List<Block> blocks, List<string> missing, Context context)
+    private static void CheckBlocks(ManualNode node, ModuleContent content, string ownTitle, string shownTitle, List<Block> blocks, List<string> missing, Context context)
     {
         void Add(IssueSeverity severity, string code, string message) =>
             context.Issues.Add(new Issue(severity, code, message, node.Id, content.Module.Id));
@@ -230,7 +235,8 @@ public sealed class ManualRenderer(IModuleSource source)
             Add(IssueSeverity.Warning, "module.empty", $"「{title}」沒有任何內容。");
         if (missing.Count > 0)
             context.Issues.Add(new Issue(IssueSeverity.Warning, "variable.missing", $"「{title}」尚未填寫資料：{string.Join("、", missing)}。", node.Id, content.Module.Id) { Missing = [.. missing] });
-        if (InlineText.HasPendingMarker(content.Title) || InlineText.HasPendingMarker(shownTitle)
+        // Check the section's own title (not an inherited parent chapter title, which RenderChapter already checks).
+        if (InlineText.HasPendingMarker(content.Title) || InlineText.HasPendingMarker(ownTitle)
             || blocks.SelectMany(b => b.Texts()).Any(InlineText.HasPendingMarker))
             Add(IssueSeverity.Warning, "content.pending", $"「{title}」含有【待確認】內容，正式發行前需要確認。");
 
@@ -249,6 +255,7 @@ public sealed class ManualRenderer(IModuleSource source)
         {
             var assets = blocks.OfType<ImageBlock>().Select(b => b.Asset)
                 .Concat(screens.Select(s => s.Asset ?? ""))
+                .Concat(screens.SelectMany(s => s.Elements).Select(e => e.ImageAsset ?? ""))
                 .Where(a => a.Length > 0);
             if (assets.Any(a => !exists(a)))
                 Add(IssueSeverity.Warning, "asset.missing", $"「{title}」引用的圖片檔不存在。");

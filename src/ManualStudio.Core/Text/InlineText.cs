@@ -15,7 +15,7 @@ public static partial class InlineText
 
     private const string MissingPrefix = "【待填：";
 
-    [GeneratedRegex(@"\{([^{}\r\n]{1,40})\}")]
+    [GeneratedRegex(@"\{(?=[ \t]*[^\s{}])([^{}\r\n]{1,40})\}")]
     private static partial Regex VariableRegex();
 
     public static IEnumerable<string> FindVariables(string text) =>
@@ -43,16 +43,16 @@ public static partial class InlineText
 
     public static bool HasMissingMarker(string text) => text.Contains(MissingPrefix, StringComparison.Ordinal);
 
-    /// <summary>Whether the text has Chinese outside placeholders and markers; codes, numbers and bare variables are not translated.</summary>
-    public static bool NeedsTranslation(string? text)
+    /// <summary>Whether the text has Chinese outside placeholders and pending markers.</summary>
+    public static bool HasMeaningfulText(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return false;
-        var stripped = VariableRegex().Replace(text, "").Replace(PendingMarker, "", StringComparison.Ordinal);
+        var stripped = PendingRegex().Replace(VariableRegex().Replace(text, ""), "");
         return stripped.Any(c => c is >= '一' and <= '鿿' or >= '㐀' and <= '䶿');
     }
 
-    public static bool HasPendingMarker(string text) => text.Contains(PendingMarker, StringComparison.Ordinal);
+    public static bool HasPendingMarker(string text) => PendingRegex().IsMatch(text);
 
     /// <summary>
     /// Start of an AI screen draft for a label that is probably not an element (group frame, page title, OCR garble):
@@ -84,6 +84,8 @@ public static partial class InlineText
                 runs.Add(new InlineRun(text[position..open], false));
             if (close > open + 2)
                 runs.Add(new InlineRun(text[(open + 2)..close], true));
+            else
+                runs.Add(new InlineRun("****", false));
             position = close + 2;
         }
         return runs;

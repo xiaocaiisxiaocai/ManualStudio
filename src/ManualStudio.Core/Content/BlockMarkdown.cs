@@ -59,7 +59,11 @@ public static partial class BlockMarkdown
                 blocks.Add(list);
             list = null;
             if (notice.Count > 0)
-                blocks.Add(ToNotice(notice));
+            {
+                var noticeBlock = ToNotice(notice);
+                if (noticeBlock.Text.Length > 0)
+                    blocks.Add(noticeBlock);
+            }
             notice.Clear();
         }
 
@@ -75,20 +79,29 @@ public static partial class BlockMarkdown
             if (Heading().Match(trimmed) is { Success: true } heading)
             {
                 Flush();
-                blocks.Add(new SubheadingBlock { Text = heading.Groups[1].Value.Trim() });
+                var text = heading.Groups[1].Value.Trim();
+                if (text.Length > 0)
+                    blocks.Add(new SubheadingBlock { Text = text });
                 continue;
             }
             var bullet = Bullet().Match(trimmed);
             var number = bullet.Success ? Match.Empty : Numbered().Match(trimmed);
             if (bullet.Success || number.Success)
             {
+                var item = (bullet.Success ? bullet : number).Groups[1].Value.Trim();
+                if (item.Length == 0)
+                {
+                    if (list is null)
+                        Flush();
+                    continue;
+                }
                 var ordered = number.Success;
                 if (list is null || list.Ordered != ordered)
                 {
                     Flush();
                     list = new ListBlock { Ordered = ordered };
                 }
-                list.Items.Add((bullet.Success ? bullet : number).Groups[1].Value.Trim());
+                list.Items.Add(item);
                 continue;
             }
             if (trimmed.StartsWith('>'))
@@ -116,14 +129,14 @@ public static partial class BlockMarkdown
         return new NoticeBlock { Level = NoticeLevel.Caution, Text = text };
     }
 
-    [GeneratedRegex(@"^#{1,6}\s*(.+)$")]
+    [GeneratedRegex(@"^#{1,6}(?!#)\s*(.*)$")]
     private static partial Regex Heading();
 
-    [GeneratedRegex(@"^[-*•・]\s+(.+)$")]
+    [GeneratedRegex(@"^[-*•・](?:\s+(.*))?$")]
     private static partial Regex Bullet();
 
     // A decimal such as "0.5 MPa" is ordinary technical text, not item 0 of a list.
-    [GeneratedRegex(@"^\d+(?:\.(?!\d)|[、)）])\s*(.+)$")]
+    [GeneratedRegex(@"^\d+(?:\.(?!\d)|[、)）])\s*(.*)$")]
     private static partial Regex Numbered();
 }
 
@@ -158,11 +171,14 @@ public static class MarkdownEditing
         (start, end) = Order(text, start, end);
         var lineStart = start == 0 ? 0 : text.LastIndexOf('\n', start - 1) + 1;
         var lineEnd = text.IndexOf('\n', end) is var e && e >= 0 ? e : text.Length;
-        var lines = text[lineStart..lineEnd].Split('\n');
+        if (lineEnd > lineStart && text[lineEnd - 1] == '\r')
+            lineEnd--;
+        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = text[lineStart..lineEnd].Replace("\r\n", "\n").Split('\n');
         var filled = lines.Where(l => l.Trim().Length > 0).ToList();
-        var remove = filled.Count > 0 && filled.All(l => l.TrimStart().StartsWith(marker, StringComparison.Ordinal));
+        var remove = filled.Count > 0 && filled.All(l => HasMarker(l.TrimStart(), marker));
         var first = true;
-        var replaced = string.Join("\n", lines.Select(line =>
+        var replaced = string.Join(newline, lines.Select(line =>
         {
             // Empty lines inside a multi-line selection keep separating paragraphs.
             if (line.Trim().Length == 0 && lines.Length > 1) return line;
@@ -173,16 +189,31 @@ public static class MarkdownEditing
         return new Result(text[..lineStart] + replaced + text[lineEnd..], lineStart, lineStart + replaced.Length);
     }
 
+    private static bool HasMarker(string trimmed, string marker) => marker switch
+    {
+        "-" => trimmed == "-" || trimmed.StartsWith("- ", StringComparison.Ordinal)
+               || trimmed.StartsWith("* ", StringComparison.Ordinal)
+               || trimmed.StartsWith("• ", StringComparison.Ordinal)
+               || trimmed.StartsWith("・ ", StringComparison.Ordinal),
+        _ => trimmed.StartsWith(marker, StringComparison.Ordinal),
+    };
+
     private static string StripMarker(string line)
     {
         var trimmed = line.TrimStart();
         if (trimmed.StartsWith("#", StringComparison.Ordinal)) return trimmed.TrimStart('#').TrimStart();
-        if (trimmed.StartsWith("- ", StringComparison.Ordinal)) return trimmed[2..];
+        if (trimmed == "-") return "";
+        if (trimmed.StartsWith("- ", StringComparison.Ordinal)
+            || trimmed.StartsWith("* ", StringComparison.Ordinal)
+            || trimmed.StartsWith("• ", StringComparison.Ordinal)
+            || trimmed.StartsWith("・ ", StringComparison.Ordinal))
+            return trimmed[2..];
         if (trimmed.StartsWith(">", StringComparison.Ordinal))
         {
             var rest = trimmed[1..].TrimStart();
             foreach (var word in new[] { "說明", "说明", "注意", "警告", "危險", "危险" })
-                if (rest.StartsWith(word + "：", StringComparison.Ordinal)) return rest[(word.Length + 1)..];
+                if (rest.StartsWith(word + "：", StringComparison.Ordinal) || rest.StartsWith(word + ":", StringComparison.Ordinal))
+                    return rest[(word.Length + 1)..].TrimStart();
             return rest;
         }
         return line;

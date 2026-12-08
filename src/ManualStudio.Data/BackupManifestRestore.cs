@@ -121,9 +121,13 @@ public sealed partial class BackupService
                         var rollback = paths.DatabasePath + ".rollback-staged";
                         File.Copy(safety, rollback, overwrite: true);
                         File.Replace(rollback, paths.DatabasePath, null, ignoreMetadataErrors: true);
+                        CleanupSidecars(paths.DatabasePath);
                     }
                     else if (!hadDatabase && File.Exists(paths.DatabasePath))
+                    {
                         File.Delete(paths.DatabasePath);
+                        CleanupSidecars(paths.DatabasePath);
+                    }
                 }
             }
             catch (Exception ex) { rollbackErrors.Add(ex); }

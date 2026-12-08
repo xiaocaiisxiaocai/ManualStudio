@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using ManualStudio.Desktop.ViewModels;
 
 namespace ManualStudio.Desktop.Views;
@@ -9,6 +10,7 @@ public partial class MainWindow : Window
 {
     private bool _closeApproved;
     private MainViewModel? _observedModel;
+    private int _navIndexOnPointerDown = -1;
     internal Task CloseAttempt { get; private set; } = Task.CompletedTask;
 
     public MainWindow()
@@ -16,6 +18,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // Selecting an already-selected item does not change PageIndex, so the view model never hears about it. That
         // leaves the sidebar on "手册" while a workbench or reference-import detail page is shown; a click should return.
+        Nav.AddHandler(PointerPressedEvent, OnNavPointerPressed, RoutingStrategies.Tunnel);
         Nav.AddHandler(PointerReleasedEvent, OnNavPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
         Closing += OnWindowClosing;
         DataContextChanged += OnMainViewModelChanged;
@@ -78,10 +81,22 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnNavPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var clickedItem = (e.Source as Avalonia.Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not null;
+        _navIndexOnPointerDown = clickedItem && e.GetCurrentPoint(Nav).Properties.IsLeftButtonPressed && DataContext is MainViewModel vm
+            ? vm.NavIndex
+            : -1;
+    }
+
     private void OnNavPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        var downIndex = _navIndexOnPointerDown;
+        _navIndexOnPointerDown = -1;
+        // Only reopen when clicking the already-selected sidebar item (switching items already navigated via NavIndex).
         // Clicking 制册 while making a manual must not send the user back to the list.
-        if (DataContext is MainViewModel viewModel && Nav.SelectedIndex == viewModel.NavIndex && viewModel.NavIndex != 0)
+        if (DataContext is MainViewModel viewModel && downIndex == viewModel.NavIndex
+            && Nav.SelectedIndex == viewModel.NavIndex && viewModel.NavIndex != 0)
             _ = viewModel.ReopenCurrentPageAsync();
     }
 }

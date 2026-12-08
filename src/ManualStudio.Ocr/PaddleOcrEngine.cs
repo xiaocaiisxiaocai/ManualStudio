@@ -25,13 +25,6 @@ public sealed record OcrSegment(PixelBox Box, string Text, double Score,
     byte[]? ImagePng = null, IReadOnlyList<OcrText>? Readings = null, string? RecognitionWarning = null,
     IReadOnlyList<OcrText>? RawReadings = null);
 
-/// <summary>Per-segment readings for the calibration UI: the long image split into pieces, explained one by one.</summary>
-public sealed record OcrSegmentReading(PixelBox Box, string Text, double Score, string Badge)
-{
-    public bool HasBadge => Badge.Length > 0;
-    public bool Unrecognized => Text.Length == 0;
-}
-
 /// <summary>
 /// Local OCR with Baidu PaddleOCR (PP-OCRv5 Chinese model, reads Traditional and Simplified Chinese and English).
 /// The model loads on first use (a few seconds); one 800×480 HMI screenshot takes several seconds on CPU.
@@ -54,17 +47,23 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
         return ocr;
     });
 
-    // PaddleOcrAll is not thread-safe.
+    // PaddleOcrAll is not thread-safe. SemaphoreSlim without AvailableWaitHandle holds no OS handle, so keeping it
+    // undisposed prevents ObjectDisposedException races when concurrent callers wake after Dispose().
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TinyTextRefiner _tinyText = new();
+    private volatile bool _disposed;
+    private int _disposeStarted;
 
     public async Task<IReadOnlyList<OcrText>> RecognizeAsync(string imagePath, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             return await Task.Run(() =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 using var image = Decode(File.ReadAllBytes(imagePath));
                 return Recognize(image);
             }, cancellationToken);
@@ -89,17 +88,21 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
 
     private async Task<EnhancedOcrResult> RunEnhancedAsync(Func<Mat> decode, CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             return await Task.Run(() =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 using var image = decode();
                 var detections = new List<OcrDetection>();
                 var details = new List<string>();
                 foreach (var (variant, scale, label) in BuildVariants(image))
                 {
                     using var _ = variant;
+                    cancellationToken.ThrowIfCancellationRequested();
                     var texts = Recognize(variant)
                         .Select(t => new OcrDetection(t, scale))
                         .ToList();
@@ -155,58 +158,6 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
         return segments.OrderBy(s => s.Box.Y).ThenBy(s => s.Box.X).ToList();
     }
 
-    /// <summary>Calibration experiment: one prepared variant (scale / interpolation / sharpening) at a time.</summary>
-    public async Task<IReadOnlyList<OcrText>> RecognizeVariantAsync(string imagePath, double scale,
-        InterpolationFlags interpolation = InterpolationFlags.Cubic, bool sharpen = false,
-        CancellationToken cancellationToken = default)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            return await Task.Run(() =>
-            {
-                using var image = Decode(File.ReadAllBytes(imagePath));
-                using var variant = PrepareVariant(image, scale, interpolation, sharpen);
-                return Recognize(variant);
-            }, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>Calibration experiment: recognise an already prepared Mat directly.</summary>
-    public async Task<IReadOnlyList<OcrText>> RecognizeMatAsync(Mat image, CancellationToken cancellationToken = default)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            return await Task.Run(() => Recognize(image), cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private static Mat PrepareVariant(Mat source, double scale, InterpolationFlags interpolation, bool sharpen)
-    {
-        if (Math.Abs(scale - 1.0) < 0.001 && !sharpen)
-            return source.Clone();
-        var resized = new Mat();
-        Cv2.Resize(source, resized, default, scale, scale, interpolation);
-        if (!sharpen)
-            return resized;
-        var blurred = new Mat();
-        Cv2.GaussianBlur(resized, blurred, new Size(0, 0), 2);
-        var sharpened = new Mat();
-        Cv2.AddWeighted(resized, 1.5, blurred, -0.5, 0, sharpened);
-        resized.Dispose();
-        blurred.Dispose();
-        return sharpened;
-    }
-
     /// <summary>
     /// Recognition variants chosen by the image itself: small screenshots (industrial HMI panels are often
     /// 400–800 px with ~10 px text) are upscaled so the detector can see the strokes; dark-background panels
@@ -259,6 +210,7 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
         var image = Cv2.ImDecode(imageBytes, ImreadModes.Color);
         if (image.Empty())
         {
+            image.Dispose();
             Log.LogWarning("OCR 无法解码图片字节（{Bytes} B）", imageBytes.Length);
             throw new InvalidOperationException("无法读取图片数据（不支持的格式或已损坏）。");
         }
@@ -275,7 +227,7 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
             .Select(region =>
             {
                 var rect = region.Rect.BoundingRect();
-                return new OcrText(region.Text.Trim(), double.IsNaN(region.Score) ? 0 : region.Score,
+                return new OcrText(region.Text.Trim(), double.IsFinite(region.Score) ? region.Score : 0,
                     new PixelBox(Math.Max(0, rect.X), Math.Max(0, rect.Y), rect.Width, rect.Height));
             })
             .Where(t => t.Text.Length > 0)
@@ -284,9 +236,20 @@ public sealed class PaddleOcrEngine : IOcrEngine, IDisposable
 
     public void Dispose()
     {
-        _tinyText.Dispose();
-        if (_ocr.IsValueCreated)
-            _ocr.Value.Dispose();
-        _gate.Dispose();
+        if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
+            return;
+        // Wait for any in-flight native Paddle inference to finish before freeing unmanaged predictors.
+        _gate.Wait();
+        try
+        {
+            _disposed = true;
+            _tinyText.Dispose();
+            if (_ocr.IsValueCreated)
+                _ocr.Value.Dispose();
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 }

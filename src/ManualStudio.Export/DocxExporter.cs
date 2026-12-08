@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Text.RegularExpressions;
 using System.Xml;
 using DocumentFormat.OpenXml;
@@ -57,7 +58,13 @@ public static class DocxExporter
         finally
         {
             if (File.Exists(temporary))
-                File.Delete(temporary);
+            {
+                try { File.Delete(temporary); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Log.LogWarning(ex, "清理 Word 导出临时文件失败：{File}", temporary);
+                }
+            }
         }
         Log.LogInformation("导出 Word：{File}，语言 {Language}，{Sections} 节，{Size:N0} 字节，{Ms} ms", Path.GetFileName(outputPath),
             manual.Language, manual.AllSections().Count(), new FileInfo(fullPath).Length, AppLog.Since(started));
@@ -86,7 +93,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
     private int _bulletNumId;
     private uint _drawingId;
 
-    [GeneratedRegex("(【待(?:填：[^】]*|確認)】)")]
+    [GeneratedRegex("(【待(?:填：[^】]*|確認[^】]*)】)")]
     private static partial Regex MarkerRegex();
 
     public void Write()
@@ -154,13 +161,14 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         // A chapter's own text follows the chapter heading directly.
         if (!section.IsLead)
             _body.Append(Paragraph(section.Heading, $"Heading{Math.Min(section.Level, 4)}"));
+        var isBom = section.ModuleType == ModuleType.Bom;
         foreach (var block in section.Blocks)
-            WriteBlock(block);
+            WriteBlock(block, isBom);
         foreach (var child in section.Children)
             WriteSection(child);
     }
 
-    private void WriteBlock(Block block)
+    private void WriteBlock(Block block, bool isBom = false)
     {
         switch (block)
         {
@@ -177,8 +185,11 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
                     _body.Append(ListItem(item, numId));
                 break;
             case TableBlock table:
-                _body.Append(Table(table.Header, table.Rows, table.ColumnWeights));
-                _body.Append(Spacer());
+                if (table.Header.Count > 0 || table.Rows.Count > 0)
+                {
+                    _body.Append(Table(table.Header, table.Rows, table.ColumnWeights, literalCells: isBom));
+                    _body.Append(Spacer());
+                }
                 break;
             case ImageBlock image:
                 AppendImage(image.Asset, image.WidthPercent, image.Caption);
@@ -214,7 +225,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         }
 
         var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(
-            source + "|" + File.GetLastWriteTimeUtc(source).Ticks + "|" + string.Join(";", callouts)))) ;
+            "v2|" + source + "|" + File.GetLastWriteTimeUtc(source).Ticks + "|" + string.Join(";", callouts))));
         var annotated = Path.Combine(Path.GetTempPath(), "ManualStudio", "callouts", key + ".png");
         if (!File.Exists(annotated))
         {
@@ -230,15 +241,15 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
                 return;
             }
         }
-        AppendImagePath(annotated, 100, screen.Caption);
-    }
-
-    private void AppendImagePath(string path, int widthPercent, string? caption)
-    {
-        if (Image(path, widthPercent) is { } paragraph)
+        if (Image(annotated, 100) is { } paragraph)
+        {
             _body.Append(paragraph);
-        if (!string.IsNullOrWhiteSpace(caption))
-            _body.Append(Paragraph(caption, "Caption"));
+            if (!string.IsNullOrWhiteSpace(screen.Caption))
+                _body.Append(Paragraph(screen.Caption, "Caption"));
+            return;
+        }
+        // Cached annotated image may be unreadable or evicted concurrently: fall back to the original screenshot.
+        AppendImage(screen.Asset!, 100, screen.Caption);
     }
 
     private void AppendImage(string asset, int widthPercent, string? caption)
@@ -257,13 +268,13 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
     private static IEnumerable<string> Lines(string text) =>
         text.Replace("\r\n", "\n").Split('\n');
 
-    private Paragraph Paragraph(string text, string style, int? spacingBefore = null)
+    private Paragraph Paragraph(string text, string style, int? spacingBefore = null, bool forceBold = false, bool literal = false)
     {
         var properties = new ParagraphProperties(new ParagraphStyleId { Val = style });
         if (spacingBefore is int before)
             properties.Append(new SpacingBetweenLines { Before = before.ToString() });
         var paragraph = new Paragraph(properties);
-        paragraph.Append(Runs(text));
+        paragraph.Append(Runs(text, forceBold, literal));
         return paragraph;
     }
 
@@ -280,16 +291,57 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         new(new ParagraphProperties(new ParagraphStyleId { Val = "Spacer" }));
 
     /// <summary>
-    /// XML 1.0 forbids most control characters. CSV/Excel sources can carry them into a <c>&lt;w:t&gt;</c>, where the
-    /// serializer then fails with an unhelpful error; dropping them keeps the export working.
+    /// XML 1.0 forbids most control characters and unpaired surrogates, while allowing valid supplementary Unicode
+    /// scalar values (U+10000..U+10FFFF, e.g. CJK Extension B–I characters). Filtering by Rune keeps rare Traditional
+    /// Chinese characters intact while stripping illegal control codes.
     /// </summary>
-    private static string XmlSafe(string text) =>
-        text.All(XmlConvert.IsXmlChar) ? text : new string(text.Where(XmlConvert.IsXmlChar).ToArray());
+    private static string XmlSafe(string text)
+    {
+        var clean = true;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    i++;
+                    continue;
+                }
+                clean = false;
+                break;
+            }
+            if (!XmlConvert.IsXmlChar(c))
+            {
+                clean = false;
+                break;
+            }
+        }
+        if (clean)
+            return text;
+
+        var builder = new System.Text.StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                builder.Append(c);
+                builder.Append(text[++i]);
+            }
+            else if (XmlConvert.IsXmlChar(c))
+            {
+                builder.Append(c);
+            }
+        }
+        return builder.ToString();
+    }
 
     /// <summary>Bold spans become bold runs; 【待填】/【待確認】 markers are highlighted so reviewers cannot miss them.</summary>
-    private static IEnumerable<Run> Runs(string text)
+    private static IEnumerable<Run> Runs(string text, bool forceBold = false, bool literal = false)
     {
-        foreach (var inline in InlineText.Parse(text))
+        IEnumerable<InlineRun> spans = literal ? [new InlineRun(text, false)] : InlineText.Parse(text);
+        foreach (var inline in spans)
         {
             foreach (var part in MarkerRegex().Split(inline.Text))
             {
@@ -297,7 +349,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
                     continue;
                 var marker = MarkerRegex().IsMatch(part);
                 var properties = new RunProperties();
-                if (inline.Bold)
+                if (forceBold || inline.Bold)
                 {
                     properties.Append(new Bold());
                     properties.Append(new BoldComplexScript());
@@ -315,7 +367,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
 
     // ---------- tables ----------
 
-    private Table Table(IReadOnlyList<string> header, IReadOnlyList<IReadOnlyList<string>> rows, IReadOnlyList<int>? weights)
+    private Table Table(IReadOnlyList<string> header, IReadOnlyList<IReadOnlyList<string>> rows, IReadOnlyList<int>? weights, bool literalCells = false)
     {
         var columns = Math.Max(header.Count, rows.Count == 0 ? 0 : rows.Max(r => r.Count));
         columns = Math.Max(columns, 1);
@@ -339,23 +391,23 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             new TableGrid(widths.Select(w => new GridColumn { Width = w.ToString() })));
 
         if (header.Count > 0)
-            table.Append(Row(header, widths, isHeader: true));
+            table.Append(Row(header, widths, isHeader: true, literalCells: false));
         foreach (var row in rows)
-            table.Append(Row(row, widths, isHeader: false));
+            table.Append(Row(row, widths, isHeader: false, literalCells: literalCells));
         return table;
     }
 
-    private TableRow Row(IReadOnlyList<string> cells, int[] widths, bool isHeader)
+    private TableRow Row(IReadOnlyList<string> cells, int[] widths, bool isHeader, bool literalCells = false)
     {
         var row = new TableRow();
         if (isHeader)
             row.Append(new TableRowProperties(new TableHeader(), new CantSplit()));
         for (var i = 0; i < widths.Length; i++)
-            row.Append(Cell(i < cells.Count ? cells[i] : "", widths[i], isHeader ? "D9E2F3" : null, bold: isHeader));
+            row.Append(Cell(i < cells.Count ? cells[i] : "", widths[i], isHeader ? "D9E2F3" : null, bold: isHeader, literal: !isHeader && literalCells));
         return row;
     }
 
-    private TableCell Cell(string text, int width, string? fill, bool bold = false, int span = 1)
+    private TableCell Cell(string text, int width, string? fill, bool bold = false, int span = 1, bool literal = false)
     {
         var properties = new TableCellProperties(new TableCellWidth { Width = width.ToString(), Type = TableWidthUnitValues.Dxa });
         if (span > 1)
@@ -364,7 +416,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             properties.Append(new Shading { Val = ShadingPatternValues.Clear, Color = "auto", Fill = fill });
         var cell = new TableCell(properties);
         foreach (var line in Lines(text))
-            cell.Append(Paragraph(bold && line.Length > 0 ? $"**{line}**" : line, "TableText"));
+            cell.Append(Paragraph(line, "TableText", forceBold: bold && line.Length > 0, literal: literal));
         return cell;
     }
 
@@ -385,8 +437,9 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         return widths;
     }
 
-    /// <summary>Thumbnail column width: ≈1.9 cm, enough to recognise a button crop without dominating the row.</summary>
+    /// <summary>Thumbnail column max width/height: ≈1.9 cm × 2.5 cm so narrow vertical crops never blow up a table row.</summary>
     private const long ThumbnailWidthEmu = 685800;
+    private const long ThumbnailMaxHeightEmu = 914400;
 
     /// <summary>
     /// Element table matching the numbered callouts. The screen text always stays as printed on the HMI so readers can find
@@ -395,16 +448,16 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
     private Table ScreenTable(IReadOnlyList<ScreenElement> elements)
     {
         var text = _lang.Text;
-        (string Header, int Weight, Func<ScreenElement, string> Value, bool Bold)[] columns =
-            [(text.ElementLabel, 28, e => e.Label, true), (text.ElementDescription, 64, e => e.Description, false)];
+        (string Header, int Weight, Func<ScreenElement, string> Value, bool Bold, bool Literal)[] columns =
+            [(text.ElementLabel, 28, e => e.Label, true, true), (text.ElementDescription, 64, e => e.Description, false, false)];
 
         // The thumbnail column appears only when illustrations exist, so manuals without crops keep the exact table
         // structure (and tests) they always had.
-        var withArt = elements.Any(e => e.ImageAsset is not null);
+        var withArt = elements.Any(e => !string.IsNullOrWhiteSpace(e.ImageAsset));
         if (withArt)
         {
             var last = columns[^1];
-            columns[^1] = (last.Header, Math.Max(26, last.Weight - 14), last.Value, last.Bold);
+            columns[^1] = (last.Header, Math.Max(26, last.Weight - 14), last.Value, last.Bold, last.Literal);
         }
 
         int[] weights = [8, ..(withArt ? new[] { 14 } : []), .. columns.Select(c => c.Weight)];
@@ -423,9 +476,9 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             var row = new TableRow(new TableRowProperties(new CantSplit()));
             row.Append(Cell(number.ToString(), widths[0], null));
             if (withArt)
-                row.Append(ThumbnailCell(element.ImageAsset));
+                row.Append(ThumbnailCell(element.ImageAsset, widths[1]));
             for (var i = 0; i < columns.Length; i++)
-                row.Append(Cell(columns[i].Value(element), widths[i + 1 + (withArt ? 1 : 0)], null, bold: columns[i].Bold));
+                row.Append(Cell(columns[i].Value(element), widths[i + 1 + (withArt ? 1 : 0)], null, bold: columns[i].Bold, literal: columns[i].Literal));
             table.Append(row);
         }
         return table;
@@ -486,6 +539,8 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             cx = cx * MaxImageHeight / cy;
             cy = MaxImageHeight;
         }
+        cx = Math.Max(1, cx);
+        cy = Math.Max(1, cy);
 
         return new Paragraph(
             new ParagraphProperties(new ParagraphStyleId { Val = "Figure" }),
@@ -533,22 +588,31 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
     }
 
     /// <summary>
-    /// Fixed-width thumbnail cell for element illustrations (aspect preserved). A missing file yields an empty cell:
-    /// the picture is supplementary, so it must never break the table or the export.
+    /// Fixed-width thumbnail cell for element illustrations (aspect preserved, height bounded). A missing file yields an
+    /// empty cell: the picture is supplementary, so it must never break the table or the export.
     /// </summary>
-    private TableCell ThumbnailCell(string? asset)
+    private TableCell ThumbnailCell(string? asset, int columnWidth)
     {
+        var properties = new TableCellProperties(
+            new TableCellWidth { Width = columnWidth.ToString(), Type = TableWidthUnitValues.Dxa });
         var paragraph = new Paragraph(new ParagraphProperties(
             new ParagraphStyleId { Val = "Normal" },
             new SpacingBetweenLines { Before = "20", After = "20" }));
-        if (asset is not null && options.ResolveAsset(asset) is { } path && ImageInfo.TryRead(path) is { } size)
+        if (!string.IsNullOrWhiteSpace(asset) && options.ResolveAsset(asset) is { } path && ImageInfo.TryRead(path) is { } size)
         {
             var (pixelWidth, pixelHeight) = size;
-            var cx = ThumbnailWidthEmu;
-            var cy = pixelWidth <= 0 ? ThumbnailWidthEmu : (long)(cx * (double)pixelHeight / pixelWidth);
+            long cx = ThumbnailWidthEmu;
+            long cy = pixelWidth <= 0 ? ThumbnailWidthEmu : (long)(cx * (double)pixelHeight / pixelWidth);
+            if (cy > ThumbnailMaxHeightEmu)
+            {
+                cx = (long)(cx * (double)ThumbnailMaxHeightEmu / cy);
+                cy = ThumbnailMaxHeightEmu;
+            }
+            cx = Math.Max(1, cx);
+            cy = Math.Max(1, cy);
             paragraph.Append(InlineImage(path, cx, cy));
         }
-        return new TableCell(paragraph);
+        return new TableCell(properties, paragraph);
     }
 
     /// <summary>Chooses the part type from the bytes; a mislabeled extension must not produce a Word part Word rejects.</summary>
@@ -649,6 +713,7 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
         Styles? styles = null;
         if (options.TemplatePath is { } templatePath && File.Exists(templatePath))
         {
+            ValidateTemplatePackage(templatePath);
             using var template = WordprocessingDocument.Open(templatePath, false);
             if (template.MainDocumentPart?.StyleDefinitionsPart?.Styles is { } templateStyles)
                 styles = (Styles)templateStyles.CloneNode(true);
@@ -662,6 +727,25 @@ internal sealed partial class DocxWriter(WordprocessingDocument document, Render
             if (!existing.Contains(style.StyleId?.Value))
                 styles.Append(style);
         part.Styles = styles;
+    }
+
+    private static void ValidateTemplatePackage(string path)
+    {
+        const long maxExpandedBytes = 256L * 1024 * 1024;
+        const int maxEntries = 20_000;
+        var info = new FileInfo(path);
+        if (info.Length > maxExpandedBytes)
+            throw new InvalidDataException($"Word 模板文件过大（{info.Length / 1024 / 1024} MB），请使用正常的 .docx 模板。");
+        using var zip = ZipFile.OpenRead(path);
+        if (zip.Entries.Count > maxEntries)
+            throw new InvalidDataException("Word 模板包含过多条目，已拒绝加载。");
+        long total = 0;
+        foreach (var entry in zip.Entries)
+        {
+            total += entry.Length;
+            if (total > maxExpandedBytes)
+                throw new InvalidDataException("Word 模板解压后体积超过 256 MB 上限，已拒绝加载。");
+        }
     }
 
     private DocDefaults DocDefaults() => new(

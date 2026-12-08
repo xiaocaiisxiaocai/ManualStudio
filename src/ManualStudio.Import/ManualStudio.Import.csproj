@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ManualStudio.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ManualStudio.Core\ManualStudio.Core.csproj" />
     <ProjectReference Include="..\ManualStudio.Language\ManualStudio.Language.csproj" />
     <ProjectReference Include="..\ManualStudio.Assembly\ManualStudio.Assembly.csproj" />

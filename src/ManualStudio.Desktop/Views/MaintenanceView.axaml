@@ -5,7 +5,12 @@
              x:DataType="vm:MaintenanceViewModel">
     <!-- The sidebar chooses the group; only 机型资料 has two tabs, so every other group shows no tab strip. -->
     <Grid Margin="16,12,0,0">
-        <TabControl SelectedIndex="{Binding SelectedIndex}">
+        <TabControl SelectedIndex="{Binding SelectedIndex}" Classes.no-strip="{Binding !ShowTabStrip}">
+            <TabControl.Styles>
+                <Style Selector="TabControl.no-strip /template/ ItemsPresenter#PART_ItemsPresenter">
+                    <Setter Property="IsVisible" Value="False" />
+                </Style>
+            </TabControl.Styles>
             <TabItem Header="机型资料" IsVisible="{Binding ShowMachineTabs}">
                 <ContentControl Content="{Binding Machines}" />
             </TabItem>

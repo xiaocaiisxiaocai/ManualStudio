@@ -13,68 +13,149 @@ using ManualStudio.Language;
 namespace ManualStudio.Desktop.ViewModels;
 
 /// <summary>Block-structured editor for one module's title, condition and content. Shared by the workbench and the library page.</summary>
-public sealed partial class ModuleEditorViewModel : ViewModelBase
+public sealed partial class ModuleEditorViewModel : ViewModelBase, IDisposable
 {
     private bool _loading = true;
     private readonly Dictionary<Guid, (Block Source, Block Display, string Snapshot)> _displaySources = [];
     private readonly string _sourceTitle;
     private readonly string _displayTitle;
     private readonly IReadOnlyDictionary<string, string>? _displayValues;
+    private readonly Dictionary<string, string> _fieldValues = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _pillFilled = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _initialSharedFieldCounts = new(StringComparer.Ordinal);
+    private readonly List<string> _initialSharedFieldOrder = [];
     private readonly bool _preserveAutomaticFields;
+    private readonly bool _canEditManualFields;
     private readonly IReadOnlyList<string>? _displayFeatures;
+    private CancellationTokenSource? _draftCts;
 
     public ModuleEditorViewModel(AppServices services, ModuleType type, string title, IEnumerable<Block> blocks, Condition? condition,
         string sourceInfo, MachineLineage? lineage = null, string? moduleKey = null,
         IReadOnlyDictionary<string, string>? displayValues = null, bool preserveAutomaticFields = false,
-        IReadOnlyList<string>? displayFeatures = null)
+        IReadOnlyList<string>? displayFeatures = null, bool canEditManualFields = true)
     {
         Services = services;
         ModuleKey = moduleKey;
         Lineage = lineage;
         Type = type;
         _displayValues = displayValues;
+        if (displayValues is not null)
+        {
+            foreach (var (key, value) in displayValues)
+                if (!string.IsNullOrWhiteSpace(value))
+                    _fieldValues[key] = value;
+        }
         _preserveAutomaticFields = preserveAutomaticFields;
+        _canEditManualFields = canEditManualFields;
         _displayFeatures = displayFeatures;
         _sourceTitle = title;
         _displayTitle = Show(title);
         Title = _displayTitle;
         ConditionText = condition?.ToString() ?? "";
         SourceInfo = sourceInfo;
-        AddEditors(blocks);
+        var initialBlocks = blocks.ToList();
+        if (preserveAutomaticFields)
+        {
+            foreach (var block in initialBlocks)
+                foreach (var text in block.Texts())
+                    foreach (var key in InlineText.FindVariables(text))
+                    {
+                        if (!_initialSharedFieldCounts.ContainsKey(key))
+                            _initialSharedFieldOrder.Add(key);
+                        _initialSharedFieldCounts[key] = _initialSharedFieldCounts.GetValueOrDefault(key) + 1;
+                    }
+        }
+        AddEditors(initialBlocks);
         _loading = false;
         Blocks.CollectionChanged += (_, _) => RefreshDisplayBlocks();
     }
 
     public AppServices Services { get; }
 
-    private string Show(string text) => _displayValues is null ? text : InlineText.Resolve(text, key => _displayValues.GetValueOrDefault(key));
+    /// <summary>True when field tokens (<c>{變數}</c>) should render visually as resolved or pending inline pills.</summary>
+    public bool HasFieldDisplay => _displayValues is not null;
+
+    /// <summary>Raised whenever a field pill value is updated in place so every text editor redraws immediately.</summary>
+    public event Action? FieldValuesChanged;
+
+    public string? ResolveFieldValue(string key) =>
+        _fieldValues.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+
+    /// <summary>Updates a field's display value and queues it for persistence on save without modifying shared text tokens.</summary>
+    public void SetFieldValue(string key, string value)
+    {
+        var cleanKey = key.Trim();
+        var cleanValue = value.Trim();
+        if (cleanKey.Length == 0 || cleanValue.Length == 0)
+            return;
+        _fieldValues[cleanKey] = cleanValue;
+        _pillFilled[cleanKey] = cleanValue;
+        _filled[cleanKey] = cleanValue;
+        MarkDirty();
+        FieldValuesChanged?.Invoke();
+    }
+
+    /// <summary>Prompts the user to fill or edit a field pill's underlying company, manual, or machine variable.</summary>
+    public async Task FillFieldAsync(string key)
+    {
+        var cleanKey = key.Trim();
+        if (cleanKey.Length == 0 || Services?.Dialogs is null)
+            return;
+        if (cleanKey == VariableCatalog.Date)
+        {
+            await Services.Dialogs.ShowMessageAsync("自动日期", "「日期」由系统在预览与导出时自动填入当天日期，无需手动修改。");
+            return;
+        }
+        var isManualField = cleanKey is VariableCatalog.ManualNo or VariableCatalog.ManualTitle or VariableCatalog.ManualVersion;
+        if (isManualField && !_canEditManualFields)
+        {
+            await Services.Dialogs.ShowMessageAsync("本册信息", $"「{cleanKey}」属于具体手册的本册信息，请在制册工作台中修改。");
+            return;
+        }
+        var owner = VariableCatalog.All.FirstOrDefault(definition => definition.Key == cleanKey)?.Source switch
+        {
+            VariableSource.Global => "公司资料",
+            VariableSource.Builtin when isManualField => "本册信息",
+            _ => Lineage is not null ? $"机型 {Lineage.Machine.Code} 的资料" : "机型资料",
+        };
+        var current = ResolveFieldValue(cleanKey) ?? "";
+        var promptTitle = string.IsNullOrEmpty(current)
+            ? $"填写「{cleanKey}」（存入{owner}）"
+            : $"修改「{cleanKey}」（存入{owner}）";
+        if (await Services.Dialogs.AskAsync(promptTitle, cleanKey, current) is not { Text: var entered })
+            return;
+        if (string.IsNullOrWhiteSpace(entered))
+            return;
+        SetFieldValue(cleanKey, entered);
+    }
+
+    private string Show(string text) => _displayValues is null
+        ? text
+        : InlineText.Resolve(text, ResolveFieldValue);
 
     /// <summary>
-    /// Text blocks without a display condition are grouped into one text box per run; tables, pictures, screens and
-    /// conditional blocks keep their own editors. Remembers what each block showed, so unchanged blocks keep their source.
+    /// Text blocks without a display condition are grouped into one text box per run keeping their raw <c>{變數}</c>
+    /// tokens (rendered as inline pills on screen); tables, pictures, screens and conditional blocks keep their own editors.
     /// </summary>
     private void AddEditors(IEnumerable<Block> sources)
     {
-        var run = new List<(Block Source, Block Shown)>();
+        var run = new List<Block>();
         void FlushRun()
         {
             if (run.Count == 0) return;
-            Blocks.Add(new TextRunBlockViewModel(this, run.Select(r => r.Shown).ToList()));
-            if (_displayValues is not null)
-                foreach (var (source, shown) in run)
-                    _displaySources[shown.Id] = (source.Clone(), shown.Clone(), ManualJson.Serialize(shown));
+            Blocks.Add(new TextRunBlockViewModel(this, run));
             run.Clear();
         }
         foreach (var block in sources)
         {
-            var shown = block.Clone();
-            shown.MapTexts(Show);
             if (BlockMarkdown.IsText(block) && block.Condition is null)
             {
-                run.Add((block, shown));
+                run.Add(block.Clone());
                 continue;
             }
             FlushRun();
+            var shown = block.Clone();
+            shown.MapTexts(Show);
             var editor = BlockViewModel.From(this, shown);
             Blocks.Add(editor);
             if (_displayValues is not null)
@@ -90,10 +171,24 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     private void ReplaceBlocks(IEnumerable<Block> blocks)
     {
         var list = blocks.ToList();
+        DisposeBlocks();
         Blocks.Clear();
         _displaySources.Clear();
         AddEditors(list);
         MarkDirty();
+    }
+
+    private void DisposeBlocks()
+    {
+        foreach (var block in Blocks)
+            if (block is IDisposable disposable)
+                disposable.Dispose();
+    }
+
+    public void Dispose()
+    {
+        _draftCts?.Cancel();
+        DisposeBlocks();
     }
 
     /// <summary>The machine being edited for, when known; label library lookups then prefer its own entries.</summary>
@@ -144,7 +239,27 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     }
 
     public string BuildTitle() => Title == _displayTitle ? _sourceTitle
-        : _preserveAutomaticFields && _displayValues is not null ? AutomaticFieldText.Restore(_sourceTitle, Title.Trim(), _displayValues) : Title.Trim();
+        : MissingFieldEdit.ToFields(_preserveAutomaticFields && _displayValues is not null
+            ? AutomaticFieldText.Restore(_sourceTitle, Title.Trim(), _displayValues)
+            : Title.Trim());
+
+    /// <summary>
+    /// Returns automatic field keys whose occurrence count decreased compared with the loaded shared content.
+    /// Deleting automatic field pills in shared text is allowed, but callers must confirm before persisting.
+    /// </summary>
+    public IReadOnlyList<string> RemovedSharedFields(IEnumerable<Block>? builtBlocks = null)
+    {
+        if (!_preserveAutomaticFields || _initialSharedFieldCounts.Count == 0)
+            return [];
+        var current = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var block in builtBlocks ?? BuildBlocks())
+            foreach (var text in block.Texts())
+                foreach (var key in InlineText.FindVariables(text))
+                    current[key] = current.GetValueOrDefault(key) + 1;
+        return _initialSharedFieldOrder
+            .Where(key => current.GetValueOrDefault(key) < _initialSharedFieldCounts[key])
+            .ToList();
+    }
 
     /// <summary>
     /// Data typed over a 【待填：名稱】 marker during the last <see cref="BuildBlocks"/>: the caller stores it in the machine's
@@ -156,71 +271,24 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     public List<Block> BuildBlocks()
     {
         _filled.Clear();
+        foreach (var (key, value) in _pillFilled)
+            _filled[key] = value;
         return Blocks.SelectMany(editor => editor is TextRunBlockViewModel run
-                && _preserveAutomaticFields && _displayValues is not null
-            ? BuildProtectedTextRun(run)
+            ? BuildTextRun(run)
             : editor.ToBlocks().Select(BuildBlock)).ToList();
     }
 
     /// <summary>
-    /// Formatting can split, join or change the type of a text block. Restore the fields in the whole text run before
-    /// parsing its new shape; a new block id must never turn a shared field into this machine's displayed value.
-    /// Conditional blocks are not part of a run and retain their existing, separate protection.
+    /// Text runs already hold verbatim <c>{變數}</c> tokens rendered visually as inline pills, so rewording,
+    /// formatting, reordering or duplicating fields is completely deterministic without reverse-engineering display text.
     /// </summary>
-    private IEnumerable<Block> BuildProtectedTextRun(TextRunBlockViewModel run)
+    private static IEnumerable<Block> BuildTextRun(TextRunBlockViewModel run)
     {
-        var sources = run.ShownBlocks.Select(block => _displaySources.TryGetValue(block.Id, out var original)
-            ? original.Source.Clone() : block.Clone()).ToList();
         if (run.IsUnchanged)
-            return sources;
-        if (!sources.SelectMany(block => block.Texts()).Any(text => InlineText.FindVariables(text).Any()))
-            return run.ToBlocks().Select(BuildBlock);
-
-        var order = ProtectedTextOrder(sources, run.ShownBlocks, run.Markdown);
-        var sourceText = BlockMarkdown.ToMarkdown(order.Select(index => sources[index]));
-        var shownText = BlockMarkdown.ToMarkdown(order.Select(index => run.ShownBlocks[index]));
-        var missing = MissingFieldEdit.Apply(shownText, run.Markdown);
-        var restored = AutomaticFieldText.Restore(sourceText, missing.Text, _displayValues!);
-        foreach (var (name, value) in missing.Filled)
-            _filled[name] = value;
-        return run.ParseBlocks(restored);
-    }
-
-    /// <summary>
-    /// Whole passages may be moved, including two fields with the same display value. Only unique, unchanged text
-    /// anchors establish their new order. Formatting and whitespace are ignored for anchoring, but the subsequent
-    /// Restore still verifies the exact field values. An ambiguous move is refused rather than assigned by position.
-    /// </summary>
-    private IReadOnlyList<int> ProtectedTextOrder(IReadOnlyList<Block> sources, IReadOnlyList<Block> shown, string edited)
-    {
-        static string Plain(IEnumerable<string> texts) => new(InlineText.StripMarkup(string.Join("\n", texts))
-            .Where(character => !char.IsWhiteSpace(character)).ToArray());
-        var fields = sources.Select((block, index) => (Index: index,
-                Keys: block.Texts().SelectMany(InlineText.FindVariables).Distinct().ToList()))
-            .Where(item => item.Keys.Count > 0).ToList();
-        var body = Plain(BlockMarkdown.Parse(edited).SelectMany(block => block.Texts()));
-        var anchors = new List<(int Index, int Start, int End)>();
-        foreach (var field in fields)
-        {
-            var text = Plain(shown[field.Index].Texts());
-            var start = text.Length == 0 ? -1 : body.IndexOf(text, StringComparison.Ordinal);
-            if (start >= 0 && body.IndexOf(text, start + 1, StringComparison.Ordinal) < 0)
-                anchors.Add((field.Index, start, start + text.Length));
-        }
-        var ordered = anchors.OrderBy(anchor => anchor.Start).ToList();
-        var allAnchored = anchors.Count == fields.Count
-            && !ordered.Zip(ordered.Skip(1), (left, right) => left.End > right.Start).Any(overlaps => overlaps);
-        if (allAnchored && !ordered.Select(anchor => anchor.Index).SequenceEqual(fields.Select(field => field.Index)))
-            return ordered.Select(anchor => anchor.Index).ToList();
-
-        // Different keys can display the same value. Without their full text anchors, ordering alone cannot distinguish
-        // an ordinary rewrite from a move that would silently swap their identities.
-        var ambiguousValues = fields.SelectMany(field => field.Keys).Distinct()
-            .GroupBy(key => InlineText.Resolve("{" + key + "}", name => _displayValues!.GetValueOrDefault(name)), StringComparer.Ordinal)
-            .Any(group => group.Count() > 1);
-        if (!allAnchored && ambiguousValues && body != Plain(shown.SelectMany(block => block.Texts())))
-            throw new InvalidOperationException("自动填写项的显示值相同，无法可靠判断修改后的来源；请保留含参数段落的文字，分别调整格式或普通说明。");
-        return Enumerable.Range(0, sources.Count).ToList();
+            return run.SourceBlocks.Select(block => block.Clone());
+        // Any pasted 【待填：名稱】 marker is normalized back into its real {名稱} field token.
+        var normalized = MissingFieldEdit.ToFields(run.Markdown);
+        return run.ParseBlocks(normalized);
     }
 
     private Block BuildBlock(Block block)
@@ -312,6 +380,8 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     internal void Remove(BlockViewModel block)
     {
         Blocks.Remove(block);
+        if (block is IDisposable disposable)
+            disposable.Dispose();
         MarkDirty();
     }
 
@@ -328,26 +398,40 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     [RelayCommand]
     private void ConvertToTaiwan()
     {
-        var converter = ChineseConverter.Shared;
-        var blocks = BuildBlocks();
-        if (Type != ModuleType.Bom)
-            foreach (var block in blocks)
-                block.MapTexts(converter.ToTaiwan);
-        Title = converter.ToTaiwan(Title);
-        ReplaceBlocks(blocks);
+        try
+        {
+            var converter = ChineseConverter.Shared;
+            var blocks = BuildBlocks();
+            if (Type != ModuleType.Bom)
+                foreach (var block in blocks)
+                    block.MapTexts(converter.ToTaiwan);
+            Title = converter.ToTaiwan(Title);
+            ReplaceBlocks(blocks);
+            AiStatus = "";
+        }
+        catch (InvalidOperationException ex)
+        {
+            UiLog.Failure(ex);
+            AiStatus = ex.Message;
+        }
     }
+
+    [RelayCommand]
+    private void CancelDraft() => _draftCts?.Cancel();
 
     /// <summary>Asks the model for a draft of this section and lets the user replace or append after previewing it.</summary>
     [RelayCommand]
     private async Task DraftWithAi()
     {
-        if (Lineage is null)
+        if (Lineage is null || IsDrafting)
             return;
+        using var cts = new CancellationTokenSource();
+        _draftCts = cts;
         IsDrafting = true;
         AiStatus = "AI 正在起草…（通常需要半分钟到两分钟）";
         try
         {
-            var draft = await Services.Ai.DraftSectionAsync(Lineage.Machine.Id, Type, BuildBlocks(), moduleKey: ModuleKey);
+            var draft = await Services.Ai.DraftSectionAsync(Lineage.Machine.Id, Type, BuildBlocks(), cts.Token, moduleKey: ModuleKey);
             AiStatus = "";
             if (draft.Blocks.Count == 0)
             {
@@ -360,6 +444,10 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
             ReplaceBlocks(decision == DraftDecision.Replace ? draft.Blocks : BuildBlocks().Concat(draft.Blocks));
             AiStatus = "已放入 AI 草稿（尚未保存）。请逐条核对，确认后删除【待確認】再保存。";
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            AiStatus = "已取消 AI 起草。";
+        }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {
             UiLog.Failure(ex);
@@ -368,6 +456,7 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
         }
         finally
         {
+            if (ReferenceEquals(_draftCts, cts)) _draftCts = null;
             IsDrafting = false;
         }
     }
@@ -400,14 +489,31 @@ public sealed partial class ModuleEditorViewModel : ViewModelBase
     [RelayCommand]
     private async Task AddImage()
     {
-        if (await Services.Dialogs.PickImageAsync() is { } path)
+        if (await Services.Dialogs.PickImageAsync() is not { } path)
+            return;
+        try
+        {
             Add(new ImageBlock { Asset = Services.Assets.Import(path) });
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            UiLog.Failure(ex);
+            await Services.Dialogs.ShowMessageAsync("无法加载图片", ex.Message);
+        }
     }
 
     [RelayCommand]
     private async Task AddScreen()
     {
         var path = await Services.Dialogs.PickImageAsync();
-        Add(new ScreenBlock { Asset = path is null ? null : Services.Assets.Import(path) });
+        try
+        {
+            Add(new ScreenBlock { Asset = path is null ? null : Services.Assets.Import(path) });
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            UiLog.Failure(ex);
+            await Services.Dialogs.ShowMessageAsync("无法加载图片", ex.Message);
+        }
     }
 }
