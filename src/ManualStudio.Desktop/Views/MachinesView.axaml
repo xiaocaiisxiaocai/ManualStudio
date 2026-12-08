@@ -130,10 +130,11 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="8">
                     <Button Content="＋ 新增文件…" Command="{Binding AddDocumentsCommand}" Classes="small" IsEnabled="{Binding !IsReading}" />
-                    <Button Grid.Column="1" Content="＋ 粘贴文字" Command="{Binding PasteDocumentCommand}" Classes="small" />
-                    <TextBlock Grid.Column="2" Text="{Binding DocumentStatus}" Classes="muted" FontSize="12"
+                    <Button Grid.Column="1" Content="取消" Command="{Binding CancelReadCommand}" Classes="small danger" IsVisible="{Binding IsReading}" />
+                    <Button Grid.Column="2" Content="＋ 粘贴文字" Command="{Binding PasteDocumentCommand}" Classes="small" IsEnabled="{Binding !IsReading}" />
+                    <TextBlock Grid.Column="3" Text="{Binding DocumentStatus}" Classes="muted" FontSize="12"
                                VerticalAlignment="Center" TextWrapping="Wrap" />
                 </Grid>
 

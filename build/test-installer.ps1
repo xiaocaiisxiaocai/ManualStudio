@@ -2,7 +2,7 @@
 Runs an isolated installer smoke test. It creates no shortcuts or registry entries and never touches the user's installed
 ManualStudio or data folder. Use either an already published package or a built Desktop output directory.
 
-  powershell -ExecutionPolicy Bypass -File build\test-installer.ps1 -PackageRoot dist\ManualStudio-1.1.0-win-x64
+  powershell -ExecutionPolicy Bypass -File build\test-installer.ps1 -PackageRoot dist\ManualStudio-1.1.1-win-x64
   powershell -ExecutionPolicy Bypass -File build\test-installer.ps1 -AppRoot src\ManualStudio.Desktop\bin\Debug\net10.0\win-x64
 #>
 param(

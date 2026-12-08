@@ -83,7 +83,10 @@ public sealed class AppServices : IDisposable
     public BackupService Backups { get; }
 
     /// <summary>Loaded on first use (the OCR model takes a few seconds to load).</summary>
-    public IOcrEngine Ocr => _ocr.Value;
+    public IOcrEngine Ocr => OcrOverride ?? _ocr.Value;
+
+    /// <summary>Replaces the local PaddleOCR engine in isolated tests.</summary>
+    internal IOcrEngine? OcrOverride { get; set; }
 
     public string? SeedDirectory { get; }
     public bool SeedImported { get; }

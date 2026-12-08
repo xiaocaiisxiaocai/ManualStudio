@@ -8,7 +8,7 @@
     <UserControl.Resources>
         <DataTemplate x:Key="InlineBlockHeader" x:DataType="vm:BlockViewModel">
             <DockPanel>
-                <Button Content="⋯" HorizontalAlignment="Right" Classes="small" ToolTip.Tip="上移、下移或删除">
+                <Button Content="⋯" HorizontalAlignment="Right" Classes="small" ToolTip.Tip="上移、下移或删除" views:FlyoutBehavior.AutoClose="True">
                     <Button.Flyout><Flyout><StackPanel Spacing="4">
                         <Button Content="上移" Command="{Binding MoveUpCommand}"/>
                         <Button Content="下移" Command="{Binding MoveDownCommand}"/>
@@ -37,7 +37,7 @@
 
             <DataTemplate DataType="vm:ModuleEditorViewModel" x:DataType="vm:ModuleEditorViewModel">
                 <DockPanel>
-                    <Button DockPanel.Dock="Bottom" Content="添加内容 ▾" HorizontalAlignment="Left" Margin="0,8,0,0">
+                    <Button DockPanel.Dock="Bottom" Content="添加内容 ▾" HorizontalAlignment="Left" Margin="0,8,0,0" views:FlyoutBehavior.AutoClose="True">
                         <Button.Flyout><Flyout><StackPanel Spacing="4">
                             <Button Content="文字" Command="{Binding AddParagraphCommand}"/>
                             <Button Content="表格" Command="{Binding AddTableCommand}"/>

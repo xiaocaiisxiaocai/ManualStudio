@@ -29,7 +29,7 @@ public sealed class ManualStudioDbContext(DbContextOptions<ManualStudioDbContext
     public static DbContextOptions<ManualStudioDbContext> CreateOptions(string databasePath) =>
         new DbContextOptionsBuilder<ManualStudioDbContext>()
             .UseSqlite(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = databasePath }.ToString())
-            .AddInterceptors(SqlitePragmaInterceptor.Instance)
+            .AddInterceptors(SqlitePragmaInterceptor.Instance, SqliteImmediateTransactionInterceptor.Instance)
             .Options;
 
     /// <summary>Switches the SQLite database file into WAL journal mode (persistent in the database header) and applies synchronous=NORMAL only when WAL is active.</summary>
@@ -207,6 +207,33 @@ internal sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
             command.CommandText = "PRAGMA synchronous = NORMAL;";
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
+    }
+}
+
+/// <summary>
+/// Starts EF Core SQLite transactions with <c>BEGIN IMMEDIATE</c> (<c>deferred: false</c>) so concurrent writers
+/// honor <c>PRAGMA busy_timeout</c> instead of failing immediately with <c>SQLITE_BUSY</c> on read-to-write upgrades.
+/// </summary>
+internal sealed class SqliteImmediateTransactionInterceptor : DbTransactionInterceptor
+{
+    public static SqliteImmediateTransactionInterceptor Instance { get; } = new();
+
+    public override InterceptionResult<DbTransaction> TransactionStarting(
+        DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result)
+    {
+        if (!result.HasResult && connection is Microsoft.Data.Sqlite.SqliteConnection sqlite)
+            return InterceptionResult<DbTransaction>.SuppressWithResult(sqlite.BeginTransaction(eventData.IsolationLevel, deferred: false));
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+        DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (!result.HasResult && connection is Microsoft.Data.Sqlite.SqliteConnection sqlite)
+            return new ValueTask<InterceptionResult<DbTransaction>>(
+                InterceptionResult<DbTransaction>.SuppressWithResult(sqlite.BeginTransaction(eventData.IsolationLevel, deferred: false)));
+        return new ValueTask<InterceptionResult<DbTransaction>>(result);
     }
 }
 

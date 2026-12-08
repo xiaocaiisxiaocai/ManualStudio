@@ -201,6 +201,7 @@ public sealed partial class ListBlockViewModel(ModuleEditorViewModel owner, List
 public sealed partial class TableBlockViewModel : BlockViewModel
 {
     private TableBlock? _cellContent;
+    internal Action? FlushPendingViewEdits { get; set; }
     public const string CellBreak = "↵";
 
     public TableBlockViewModel(ModuleEditorViewModel owner, TableBlock block) : base(owner, block)
@@ -258,6 +259,7 @@ public sealed partial class TableBlockViewModel : BlockViewModel
 
     protected override Block Build()
     {
+        FlushPendingViewEdits?.Invoke();
         var weights = WeightsText.Split([' ', ',', '，'], StringSplitOptions.RemoveEmptyEntries)
             .Select(w => int.TryParse(w, out var n) ? n : 0)
             .ToList();

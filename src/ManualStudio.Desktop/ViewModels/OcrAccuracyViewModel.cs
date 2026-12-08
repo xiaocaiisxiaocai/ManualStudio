@@ -21,6 +21,10 @@ public sealed partial class OcrAccuracyViewModel(AppServices services, Action? r
     public ObservableCollection<OcrSegmentViewModel> Segments { get; } = [];
     public ObservableCollection<string> ReportLines { get; } = [];
     private IReadOnlyList<OcrText> _recognizedTexts = [];
+    private CancellationTokenSource? _ocrCts;
+
+    [RelayCommand]
+    private void CancelOcr() => _ocrCts?.Cancel();
 
     [ObservableProperty] public partial string ImagePath { get; set; } = "";
     [ObservableProperty] public partial string ExpectedText { get; set; } = "";
@@ -64,21 +68,31 @@ public sealed partial class OcrAccuracyViewModel(AppServices services, Action? r
             return;
         }
         ClearRecognitionResult();
+        using var cts = new CancellationTokenSource();
+        _ocrCts = cts;
         IsBusy = true;
         Status = "正在识别（增强模式会尝试原图／放大／对比度增强多个变体，首次需加载模型）…";
         try
         {
             var result = services.Ocr is PaddleOcrEngine engine
-                ? await engine.RecognizeEnhancedAsync(ImagePath)
-                : new EnhancedOcrResult(await services.Ocr.RecognizeAsync(ImagePath), "", []);
+                ? await engine.RecognizeEnhancedAsync(ImagePath, cts.Token)
+                : new EnhancedOcrResult(await services.Ocr.RecognizeAsync(ImagePath, cts.Token), "", []);
             ApplyResult(result);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            Status = "已取消识别。";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             UiLog.Failure(ex);
             Status = "OCR 识别失败：" + ex.Message;
         }
-        finally { IsBusy = false; }
+        finally
+        {
+            if (ReferenceEquals(_ocrCts, cts)) _ocrCts = null;
+            IsBusy = false;
+        }
     }
 
     /// <summary>
@@ -108,18 +122,28 @@ public sealed partial class OcrAccuracyViewModel(AppServices services, Action? r
             Status = "当前 OCR 引擎不支持剪贴板识别。";
             return;
         }
+        using var cts = new CancellationTokenSource();
+        _ocrCts = cts;
         IsBusy = true;
         Status = "正在识别剪贴板截图…";
         try
         {
-            ApplyResult(await engine.RecognizeEnhancedAsync(imageBytes));
+            ApplyResult(await engine.RecognizeEnhancedAsync(imageBytes, cts.Token));
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            Status = "已取消识别。";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             UiLog.Failure(ex);
             Status = "OCR 识别失败：" + ex.Message;
         }
-        finally { IsBusy = false; }
+        finally
+        {
+            if (ReferenceEquals(_ocrCts, cts)) _ocrCts = null;
+            IsBusy = false;
+        }
     }
 
     private void ApplyResult(EnhancedOcrResult result)

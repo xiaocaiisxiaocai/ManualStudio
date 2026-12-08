@@ -320,24 +320,38 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
             return;
         }
         var paths = await services.Dialogs.PickFilesAsync("添加参考资料", "规格书、报警列表、PLC 注释、时序图", DocumentPatterns);
-        if (paths.Count == 0)
+        if (paths.Count == 0 || IsReading)
             return;
+        using var cts = new CancellationTokenSource();
+        _readCts = cts;
         IsReading = true;
         var failures = new List<string>();
         var added = 0;
+        var cancelled = false;
         try
         {
             foreach (var path in paths)
             {
+                cts.Token.ThrowIfCancellationRequested();
                 var name = Path.GetFileName(path);
                 DocumentStatus = $"正在读取 {name}…";
                 try
                 {
                     var text = DocumentText.IsImage(path)
-                        ? DocumentText.FromOcr(await services.Ocr.RecognizeAsync(path))
-                        : await Task.Run(() => DocumentText.Extract(path));
+                        ? DocumentText.FromOcr(await services.Ocr.RecognizeAsync(path, cts.Token))
+                        : await Task.Run(() =>
+                        {
+                            cts.Token.ThrowIfCancellationRequested();
+                            return DocumentText.Extract(path);
+                        }, cts.Token);
+                    cts.Token.ThrowIfCancellationRequested();
                     services.Ai.AddDocument(machine.Id, name, text);
                     added++;
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    break;
                 }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or FormatException)
                 {
@@ -346,19 +360,31 @@ public sealed partial class MachinesViewModel(AppServices services) : ViewModelB
                 }
             }
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            cancelled = true;
+        }
         finally
         {
+            if (ReferenceEquals(_readCts, cts)) _readCts = null;
             IsReading = false;
         }
         // The user may have switched machines while the files were being read; never replace another machine's list.
         if (_editing?.Id == machine.Id)
         {
             LoadDocuments(machine.Id);
-            DocumentStatus = $"已添加 {added} 份资料，请检查类型是否正确。";
+            DocumentStatus = cancelled
+                ? $"已取消读取（已添加 {added} 份资料）。"
+                : $"已添加 {added} 份资料，请检查类型是否正确。";
             if (failures.Count > 0)
                 await services.Dialogs.ShowMessageAsync("部分文件无法读取", string.Join(Environment.NewLine, failures));
         }
     }
+
+    private CancellationTokenSource? _readCts;
+
+    [RelayCommand]
+    private void CancelRead() => _readCts?.Cancel();
 
     [RelayCommand]
     private async Task PasteDocument()

@@ -64,7 +64,7 @@
             ToolTip.Tip="依次跳到正文中还要处理的地方"/>
     <Button Content="生成 Word" Command="{Binding ExportFormalCommand}" IsEnabled="{Binding !IsExporting}" Background="#15803D" Foreground="White" FontWeight="SemiBold"/>
    </WrapPanel>
-   <ContentControl Grid.Column="3"><Button Content="手册信息 ▾" HorizontalAlignment="Right"><Button.Flyout><Flyout><StackPanel Spacing="8" Width="240">
+   <ContentControl Grid.Column="3"><Button Content="手册信息 ▾" HorizontalAlignment="Right" views:FlyoutBehavior.AutoClose="True"><Button.Flyout><Flyout><StackPanel Spacing="8" Width="240">
        <TextBlock Text="手册名称" Classes="form-label"/><TextBox Text="{Binding ManualTitle}"/>
        <TextBlock Text="手册编号" Classes="form-label"/><TextBox Text="{Binding ManualNo}"/>
        <TextBlock Text="版本" Classes="form-label"/><TextBox Text="{Binding ManualVersion}"/>
@@ -104,13 +104,13 @@
    <DockPanel Margin="12,12,8,8">
     <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
      <TextBlock Text="目录" FontWeight="SemiBold" VerticalAlignment="Center"/>
-     <Button Grid.Column="1" Content="调整 ▾" Classes="small">
+     <Button Grid.Column="1" Content="调整 ▾" Classes="small" views:FlyoutBehavior.AutoClose="True">
       <Button.Flyout><Flyout><StackPanel Spacing="8" Width="200">
        <Button Content="新增一章" Command="{Binding AddChapterCommand}" HorizontalAlignment="Stretch"/>
        <Button Content="新增一节" Command="{Binding NewModuleCommand}" HorizontalAlignment="Stretch"/>
        <UniformGrid Columns="2">
-        <Button Content="上移" Command="{Binding MoveUpCommand}" HorizontalAlignment="Stretch" Margin="0,0,4,0"/>
-        <Button Content="下移" Command="{Binding MoveDownCommand}" HorizontalAlignment="Stretch" Margin="4,0,0,0"/>
+        <Button Content="上移" Command="{Binding MoveUpCommand}" views:FlyoutBehavior.KeepOpen="True" HorizontalAlignment="Stretch" Margin="0,0,4,0"/>
+        <Button Content="下移" Command="{Binding MoveDownCommand}" views:FlyoutBehavior.KeepOpen="True" HorizontalAlignment="Stretch" Margin="4,0,0,0"/>
        </UniformGrid>
        <Button Content="删除所选" Command="{Binding RemoveNodeCommand}" Classes="danger" HorizontalAlignment="Stretch"/>
        <Separator/>

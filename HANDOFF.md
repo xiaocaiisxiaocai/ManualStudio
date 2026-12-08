@@ -1,5 +1,11 @@
 # 项目踩坑记录
 
+## 1.1.1 体验优化、并发写事务加固与 CI（2026-12-07）
+
+- **长表防抖同步**：`TableCellEditorView` 击键仅标记 `Owner.MarkDirty()` 并重置 150 ms 计时器，避免 400+ 行 BOM 表每次击键全表深拷贝；`TableBlockViewModel.Build()` 会先调用 `FlushPendingViewEdits`，确保任何保存/导出/单测路径零延迟拿到最新单元格文本。
+- **SQLite `BEGIN IMMEDIATE`**：`SqliteImmediateTransactionInterceptor` 通过 `SqliteConnection.BeginTransaction(level, deferred: false)` 发出 `BEGIN IMMEDIATE`，使多窗并发写真正走 `busy_timeout = 5000` 排队，不再在读升写时瞬时抛 `SQLITE_BUSY`。
+- **取消与菜单体验**：补齐 `LabelsViewModel.Audit`、`MachinesViewModel.AddDocuments`、`OcrAccuracyViewModel.RunOcr/LoadImageBytes` 的 `CancellationToken` 与界面「取消」按钮；新增 `FlyoutBehavior.AutoClose`/`KeepOpen`；新增 `.github/workflows/ci.yml`。
+
 ## 1.1.0 架构升级、全面审计修复与收尾（2026-12-07）
 
 - **数据库外键/索引迁移与 WAL**：`20261207081119_AddForeignKeysAndIndexes` 在重建表前先清理悬空外键（含 `Machines.BaseMachineId`、悬空 `SeriesId`/`MachineId` 降级为 `Builtin`、自环 `ParentId`、`Snapshots`/`ManualNodes`/`MachineDocuments`/`ModuleRevisions` 孤儿），确保老库升级后 `PRAGMA foreign_key_check` 为空。`ConfigureWal` 会核对 `PRAGMA journal_mode = WAL;` 返回值，仅确认进入 WAL 才设 `synchronous = NORMAL`。

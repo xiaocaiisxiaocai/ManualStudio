@@ -275,26 +275,39 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         Status = "";
     }
 
+    private CancellationTokenSource? _auditCts;
+
+    [RelayCommand]
+    private void CancelAudit() => _auditCts?.Cancel();
+
     /// <summary>Has the model read the whole library for contradictions, inconsistent wording, typos and duplicates.</summary>
     [RelayCommand]
     private async Task Audit()
     {
+        if (IsAuditing)
+            return;
         if (services.Ai.Problem is { } problem)
         {
             AuditStatus = problem + "请在「设置」页填写大模型接口。";
             return;
         }
+        using var cts = new CancellationTokenSource();
+        _auditCts = cts;
         IsAuditing = true;
         AuditStatus = "AI 正在巡检释义库…";
         try
         {
-            var findings = await services.Ai.AuditLabelsAsync();
+            var findings = await services.Ai.AuditLabelsAsync(cts.Token);
             var entries = services.Labels.List().ToDictionary(e => e.Id);
             AuditFindings.Clear();
             foreach (var finding in findings)
                 AuditFindings.Add(new LabelAuditRowViewModel(finding,
                     string.Join(" ", finding.Ids.Select(id => entries.TryGetValue(id, out var e) ? $"「{e.Label}」" : $"#{id}"))));
             AuditStatus = findings.Count == 0 ? "检查完成，没有发现问题。" : $"检查完成：{findings.Count} 条意见。双击或点「打开相关释义」去修改。";
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            AuditStatus = "已取消 AI 巡检。";
         }
         catch (Exception ex) when (AiErrors.IsExpected(ex))
         {
@@ -303,6 +316,7 @@ public sealed partial class LabelsViewModel(AppServices services) : ViewModelBas
         }
         finally
         {
+            if (ReferenceEquals(_auditCts, cts)) _auditCts = null;
             IsAuditing = false;
         }
     }

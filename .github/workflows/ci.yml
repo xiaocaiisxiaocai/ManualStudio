@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore with NuGet security audit
+        shell: pwsh
+        run: dotnet restore ManualStudio.slnx -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=high
+
+      - name: Build Release solution
+        shell: pwsh
+        run: dotnet build ManualStudio.slnx -c Release --no-restore
+
+      - name: Run local regression tests (fast suite)
+        shell: pwsh
+        run: |
+          $env:MANUALSTUDIO_DATA = Join-Path $env:RUNNER_TEMP ('manualstudio-ci-' + [Guid]::NewGuid().ToString('N'))
+          dotnet test tests/ManualStudio.Tests/ManualStudio.Tests.csproj -c Release --no-build --filter "Category!=Slow&Category!=External"
+
+      - name: Verify installer script smoke test
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File build\test-installer.ps1 -AppRoot src\ManualStudio.Desktop\bin\Release\net10.0\win-x64

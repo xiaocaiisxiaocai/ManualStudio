@@ -14,7 +14,7 @@
                         IsVisible="{Binding !IsMainTab}" />
                 <TextBlock Classes="status" Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
             </StackPanel>
-            <Button Grid.Column="1" Content="进阶工具 ▾" Classes="small">
+            <Button Grid.Column="1" Content="进阶工具 ▾" Classes="small" views:FlyoutBehavior.AutoClose="True">
                 <Button.Flyout><Flyout><StackPanel Spacing="8" Width="200">
                     <Button Content="自动释义规则" Command="{Binding ShowTabCommand}" CommandParameter="1" HorizontalAlignment="Stretch" />
                     <Button Content="AI 释义质量检查" Command="{Binding ShowTabCommand}" CommandParameter="2" HorizontalAlignment="Stretch" />
@@ -145,10 +145,11 @@
 
                 <DockPanel Margin="0,0,24,16">
                     <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
-                        <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="8">
                             <Button Content="开始检查" Command="{Binding AuditCommand}" ToolTip.Tip="只给建议，不会自动改写" IsEnabled="{Binding !IsAuditing}" Classes="accent" />
-                            <Button Grid.Column="1" Content="打开相关释义" Command="{Binding OpenFindingCommand}" />
-                            <TextBlock Grid.Column="2" Text="{Binding AuditStatus}" Classes="status"
+                            <Button Grid.Column="1" Content="取消" Command="{Binding CancelAuditCommand}" IsVisible="{Binding IsAuditing}" Classes="danger small" />
+                            <Button Grid.Column="2" Content="打开相关释义" Command="{Binding OpenFindingCommand}" />
+                            <TextBlock Grid.Column="3" Text="{Binding AuditStatus}" Classes="status"
                                        VerticalAlignment="Center" TextWrapping="Wrap" />
                         </Grid>
                     </StackPanel>

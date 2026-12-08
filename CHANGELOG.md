@@ -2,6 +2,14 @@
 
 版本号见 `Directory.Build.props`；正式发行的快照另记在手册的发行记录中。
 
+## 1.1.1 - 2026-12-07
+
+- **长表格编辑性能**：`TableCellEditorView` 改为 150 ms 防抖提交并保留首击即标脏，保存或调用 `Build()`、失焦、离开视图时同步刷入最新单元格内容，大尺寸 BOM/故障表连续打字不再逐键整表克隆。
+- **补齐最后 3 处耗时操作的取消按钮**：标准释义「AI 巡检释义库」、机型资料「批量读取参考资料 / 图片 OCR」、图片识别测试「增强识别 / 剪贴板识别」均接入真实 `CancellationToken` 与界面「取消」按钮。
+- **下拉菜单自动收起**：新增 `FlyoutBehavior.AutoClose` / `KeepOpen`，工作台「调整 ▾」「手册信息 ▾」、正文「⋯」「添加内容 ▾」与标准释义「进阶工具 ▾」点击操作项后自动关闭（「上移 / 下移」微调按钮保持展开）。
+- **SQLite WAL 写并发加固**：新增 `SqliteImmediateTransactionInterceptor`，EF Core 事务统一以 `BEGIN IMMEDIATE` 开启，双窗/并发写竞争时完整触发 `PRAGMA busy_timeout = 5000` 排队等待，避免读升写直接撞 `SQLITE_BUSY`。
+- **自动化 CI**：新增 `.github/workflows/ci.yml`（Windows .NET 10 自动执行 NuGet 漏洞审计、Release 构建、全量常规回归与安装脚本冒烟测试）。
+
 ## 1.1.0 - 2026-12-07
 
 ### 架构升级与数据安全

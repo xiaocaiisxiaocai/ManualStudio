@@ -5,14 +5,16 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ManualStudio.Core.Content;
 using ManualStudio.Desktop.ViewModels;
 
 namespace ManualStudio.Desktop.Views;
 
-public sealed class TableCellEditorView : UserControl
+public sealed partial class TableCellEditorView : UserControl
 {
+    private const int CommitDelayMs = 150;
     private readonly ObservableCollection<CellRow> _rows = [];
     private readonly List<CellValue> _headers = [];
     private readonly DataGrid _grid = new()
@@ -20,12 +22,17 @@ public sealed class TableCellEditorView : UserControl
         AutoGenerateColumns = false, CanUserSortColumns = false, CanUserReorderColumns = false,
         GridLinesVisibility = DataGridGridLinesVisibility.All, MaxHeight = 450, MinHeight = 90,
     };
+    private readonly DispatcherTimer _commitTimer;
     private TableBlockViewModel? _table;
     private bool _hadHeader;
     private bool _rebuilding;
+    private bool _pendingCommit;
 
     public TableCellEditorView()
     {
+        _commitTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(CommitDelayMs) };
+        _commitTimer.Tick += (_, _) => FlushPendingCommit();
+
         var panel = new StackPanel { Spacing = 6 };
         var addRow = new Button { Content = "增加行", Classes = { "small" } };
         var removeRow = new Button { Content = "删除所选行", Classes = { "small" } };
@@ -41,11 +48,11 @@ public sealed class TableCellEditorView : UserControl
                 return;
             }
             _rows.Add(NewRow(Enumerable.Repeat("", columns).ToList()));
-            Commit();
+            CommitImmediate();
         };
         removeRow.Click += (_, _) =>
         {
-            if (_grid.SelectedItem is CellRow row) { _rows.Remove(row); Commit(); }
+            if (_grid.SelectedItem is CellRow row) { _rows.Remove(row); CommitImmediate(); }
         };
         addColumn.Click += (_, _) => AddColumnCore($"第 {_headers.Count + 1} 列");
         removeColumn.Click += (_, _) => RemoveLastColumnCore();
@@ -58,26 +65,35 @@ public sealed class TableCellEditorView : UserControl
         panel.Children.Add(tools);
         panel.Children.Add(_grid);
         Content = panel;
+        _grid.LostFocus += (_, _) => FlushPendingCommit();
+        DetachedFromVisualTree += (_, _) => FlushPendingCommit();
         DataContextChanged += (_, _) => LoadTable();
     }
 
-    public void CommitActiveEdit() => _grid.CommitEdit();
+    /// <summary>Counts actual full-table commits performed by this editor (useful for verifying debounce behavior).</summary>
+    internal int CommitCount { get; private set; }
+
+    public void CommitActiveEdit()
+    {
+        _grid.CommitEdit();
+        FlushPendingCommit();
+    }
 
     private void AddColumnCore(string defaultHeader)
     {
         if (_table is null) return;
         var header = new CellValue(_hadHeader || _headers.Any(h => h.Text.Length > 0) ? defaultHeader : "");
-        header.PropertyChanged += (_, _) => Commit();
+        header.PropertyChanged += (_, _) => ScheduleCommit();
         _headers.Add(header);
         for (var r = 0; r < _rows.Count; r++)
         {
             var cell = new CellValue("");
-            cell.PropertyChanged += (_, _) => Commit();
+            cell.PropertyChanged += (_, _) => ScheduleCommit();
             var updated = new List<CellValue>(_rows[r].Cells) { cell };
             _rows[r] = new CellRow(updated);
         }
         RebuildColumns(weights: null);
-        Commit();
+        CommitImmediate();
     }
 
     private void RemoveLastColumnCore()
@@ -90,11 +106,15 @@ public sealed class TableCellEditorView : UserControl
             _rows[r] = new CellRow(updated);
         }
         RebuildColumns(weights: null);
-        Commit();
+        CommitImmediate();
     }
 
     private void LoadTable()
     {
+        FlushPendingCommit();
+        if (_table is not null)
+            _table.FlushPendingViewEdits = null;
+
         _rebuilding = true;
         try
         {
@@ -107,13 +127,14 @@ public sealed class TableCellEditorView : UserControl
             for (var i = 0; i < columnCount; i++)
             {
                 var header = new CellValue(i < content.Header.Count ? content.Header[i] : "");
-                header.PropertyChanged += (_, _) => Commit();
+                header.PropertyChanged += (_, _) => ScheduleCommit();
                 _headers.Add(header);
             }
             RebuildColumns(content.ColumnWeights);
             foreach (var row in content.Rows) _rows.Add(NewRow(row));
             _grid.ItemsSource = _rows;
             _table = table;
+            _table.FlushPendingViewEdits = FlushPendingCommit;
         }
         finally
         {
@@ -140,6 +161,7 @@ public sealed class TableCellEditorView : UserControl
                 Mode = BindingMode.TwoWay,
                 UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
             });
+            headerBox.LostFocus += (_, _) => FlushPendingCommit();
             _grid.Columns.Add(new DataGridTemplateColumn
             {
                 Header = headerBox,
@@ -178,6 +200,7 @@ public sealed class TableCellEditorView : UserControl
                     }
                     // DataGrid recycles row containers while scrolling: rebind whenever DataContext switches to another row.
                     box.DataContextChanged += (_, _) => Rebind(box.DataContext as CellRow);
+                    box.LostFocus += (_, _) => FlushPendingCommit();
                     box.DetachedFromVisualTree += (_, _) => { binding?.Dispose(); binding = null; };
                     Rebind(row);
                     return box;
@@ -188,25 +211,57 @@ public sealed class TableCellEditorView : UserControl
 
     private CellRow NewRow(IReadOnlyList<string> values)
     {
-        var cells = Enumerable.Range(0, _headers.Count)
-            .Select(i => new CellValue(i < values.Count ? values[i] : "")).ToList();
-        foreach (var cell in cells) cell.PropertyChanged += (_, _) => Commit();
+        var cells = new List<CellValue>(_headers.Count);
+        for (var i = 0; i < _headers.Count; i++)
+        {
+            var cell = new CellValue(i < values.Count ? values[i] : "");
+            cell.PropertyChanged += (_, _) => ScheduleCommit();
+            cells.Add(cell);
+        }
         return new CellRow(cells);
+    }
+
+    /// <summary>Marks dirty immediately on each keystroke while coalescing expensive full-table SetCells updates.</summary>
+    private void ScheduleCommit()
+    {
+        if (_rebuilding || _table is null) return;
+        _pendingCommit = true;
+        _table.Owner.MarkDirty();
+        _commitTimer.Stop();
+        _commitTimer.Start();
+    }
+
+    internal void FlushPendingCommit()
+    {
+        _commitTimer.Stop();
+        if (!_pendingCommit) return;
+        _pendingCommit = false;
+        Commit();
+    }
+
+    private void CommitImmediate()
+    {
+        _commitTimer.Stop();
+        _pendingCommit = false;
+        Commit();
     }
 
     private void Commit()
     {
-        if (_rebuilding) return;
-        var header = _hadHeader || _headers.Any(c => c.Text.Length > 0)
-            ? _headers.Select(c => c.Text).ToList() : [];
-        _table?.SetCells(header,
-            _rows.Select(r => (IReadOnlyList<string>)r.Cells.Select(c => c.Text).ToList()).ToList());
+        if (_rebuilding || _table is null) return;
+        CommitCount++;
+        var header = _headers.Select(h => h.Text.Trim()).ToList();
+        if (!_hadHeader && header.All(h => h.Length == 0)) header = [];
+        _table.SetCells(header, _rows.Select(r => (IReadOnlyList<string>)r.Cells.Select(c => c.Text).ToList()).ToList());
     }
 
-    public sealed record CellRow(IReadOnlyList<CellValue> Cells);
-    public sealed class CellValue(string value) : ObservableObject
+    internal sealed class CellRow(List<CellValue> cells)
     {
-        private string _text = value;
-        public string Text { get => _text; set => SetProperty(ref _text, value); }
+        public List<CellValue> Cells { get; } = cells;
+    }
+
+    internal sealed partial class CellValue(string text) : ObservableObject
+    {
+        [ObservableProperty] public partial string Text { get; set; } = text;
     }
 }

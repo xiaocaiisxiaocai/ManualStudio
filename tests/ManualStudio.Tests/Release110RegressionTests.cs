@@ -2,9 +2,11 @@ using System.Buffers.Binary;
 using System.Text;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DocumentFormat.OpenXml.Packaging;
+using ManualStudio.AI;
 using ManualStudio.Assembly;
 using ManualStudio.Core.Content;
 using ManualStudio.Core.Diagnostics;
@@ -18,9 +20,11 @@ using ManualStudio.Desktop.ViewModels;
 using ManualStudio.Desktop.Views;
 using ManualStudio.Export;
 using ManualStudio.Import;
+using ManualStudio.Ocr;
 using ManualStudio.Review;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using SkiaSharp;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 
@@ -431,6 +435,214 @@ public sealed class Release110RegressionTests : IDisposable
         finally
         {
             Environment.SetEnvironmentVariable(AppPaths.RootVariable, prior);
+        }
+    }
+
+    [Fact]
+    public async Task Sqlite_immediate_transactions_wait_on_busy_timeout_under_concurrent_writers()
+    {
+        var dir = Path.Combine(_temp, "sqlite-immediate");
+        var paths = new AppPaths(dir);
+        paths.EnsureCreated();
+        var factory = new DataContextFactory(paths);
+        DataBootstrap.Initialize(paths, factory, new AssetStore(paths), seedDirectory: null);
+
+        var writerAStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writerA = Task.Run(() =>
+        {
+            using var db = factory.Create();
+            using var tx = db.Database.BeginTransaction();
+            _ = db.Settings.Count();
+            db.Settings.Add(new AppSetting { Key = "test.concurrent.a", Value = "A" });
+            db.SaveChanges();
+            writerAStarted.TrySetResult();
+            Thread.Sleep(250);
+            tx.Commit();
+        });
+
+        await writerAStarted.Task;
+        // Concurrent read-then-write transaction would immediately throw SQLITE_BUSY under BEGIN DEFERRED;
+        // BEGIN IMMEDIATE waits cleanly via PRAGMA busy_timeout and commits both writers.
+        var writerB = Task.Run(() =>
+        {
+            using var db = factory.Create();
+            using var tx = db.Database.BeginTransaction();
+            _ = db.Settings.Count();
+            db.Settings.Add(new AppSetting { Key = "test.concurrent.b", Value = "B" });
+            db.SaveChanges();
+            tx.Commit();
+        });
+
+        await Task.WhenAll(writerA, writerB);
+        using (var verify = factory.Create())
+        {
+            Assert.Equal("A", verify.Settings.Single(s => s.Key == "test.concurrent.a").Value);
+            Assert.Equal("B", verify.Settings.Single(s => s.Key == "test.concurrent.b").Value);
+        }
+    }
+
+    [Fact]
+    public async Task Table_editor_coalesces_keystrokes_and_flushes_on_build_and_flyout_auto_closes()
+    {
+        var data = Path.Combine(_temp, "ui-111-perf");
+        var prior = Environment.GetEnvironmentVariable(AppPaths.RootVariable);
+        Environment.SetEnvironmentVariable(AppPaths.RootVariable, data);
+        try
+        {
+            using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+            await session.Dispatch(async () =>
+            {
+                using var services = AppServices.Create(_ => new FakeChatClient("{}"));
+                var rows = Enumerable.Range(0, 60).Select(i => (IReadOnlyList<string>)[$"P-{i:D3}", $"料件 {i}"]).ToList();
+                var table = new TableBlock { Header = ["料號", "品名"], Rows = rows.Select(r => r.ToList()).ToList() };
+                var owner = new ModuleEditorViewModel(services, ModuleType.Bom, "清單", [table], null, "");
+                var tableVm = Assert.IsType<TableBlockViewModel>(Assert.Single(owner.Blocks));
+                var view = new TableCellEditorView { DataContext = tableVm };
+                var win = new Window { Width = 640, Height = 400, Content = view };
+                win.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var grid = view.GetVisualDescendants().OfType<DataGrid>().Single();
+                var firstRow = grid.ItemsSource.Cast<TableCellEditorView.CellRow>().First();
+                Assert.False(owner.IsDirty);
+                Assert.Equal(0, view.CommitCount);
+
+                // Rapid typing marks dirty immediately without running full-table SetCells on every keystroke.
+                for (var step = 1; step <= 20; step++)
+                    firstRow.Cells[1].Text = $"更新料件-{step}";
+                Assert.True(owner.IsDirty);
+                Assert.Equal(0, view.CommitCount);
+
+                // Building/saving flushes pending cell edits synchronously with a single commit.
+                var built = Assert.IsType<TableBlock>(tableVm.ToBlock());
+                Assert.Equal(1, view.CommitCount);
+                Assert.Equal("更新料件-20", built.Rows[0][1]);
+
+                // FlyoutBehavior keeps KeepOpen buttons open and auto-closes regular action buttons.
+                var keepOpenBtn = new Button { Content = "上移" };
+                FlyoutBehavior.SetKeepOpen(keepOpenBtn, true);
+                var actionBtn = new Button { Content = "新增" };
+                var flyout = new Flyout { Content = new StackPanel { Children = { keepOpenBtn, actionBtn } } };
+                var menuOwner = new Button { Content = "菜单", Flyout = flyout };
+                FlyoutBehavior.SetAutoClose(menuOwner, true);
+                win.Content = menuOwner;
+                Dispatcher.UIThread.RunJobs();
+
+                flyout.ShowAt(menuOwner);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(flyout.IsOpen);
+
+                keepOpenBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(flyout.IsOpen);
+
+                actionBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(flyout.IsOpen);
+
+                win.Close();
+                owner.Dispose();
+                await Task.CompletedTask;
+                return true;
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppPaths.RootVariable, prior);
+        }
+    }
+
+    [Fact]
+    public async Task Long_running_audit_document_ocr_and_calibration_ocr_support_real_cancellation()
+    {
+        var data = Path.Combine(_temp, "ui-111-cancel");
+        var prior = Environment.GetEnvironmentVariable(AppPaths.RootVariable);
+        Environment.SetEnvironmentVariable(AppPaths.RootVariable, data);
+        try
+        {
+            using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+            await session.Dispatch(async () =>
+            {
+                var auditStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var services = AppServices.Create(_ => new CancellableChatClient(auditStarted));
+                var window = new MainWindow();
+                var dialogs = new AutoDialogs(new DialogService(window));
+                services.Dialogs = dialogs;
+                services.Ai.SaveOptions(new AiOptions { Endpoint = "https://example.test/v1", Model = "cancel-test" });
+
+                // 1. LabelsViewModel AI audit cancellation
+                var labelsVm = new LabelsViewModel(services);
+                labelsVm.Activate();
+                var auditTask = labelsVm.AuditCommand.ExecuteAsync(null);
+                await auditStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.True(labelsVm.IsAuditing);
+                labelsVm.CancelAuditCommand.Execute(null);
+                await auditTask;
+                Assert.False(labelsVm.IsAuditing);
+                Assert.Equal("已取消 AI 巡检。", labelsVm.AuditStatus);
+
+                // 2. OcrAccuracyViewModel cancellation
+                var ocrStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                services.OcrOverride = new CancellableOcrEngine(ocrStarted);
+                var imgPath = Path.Combine(_temp, "cancel-ocr.png");
+                File.WriteAllBytes(imgPath, [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+                var ocrVm = new OcrAccuracyViewModel(services);
+                ocrVm.ImagePath = imgPath;
+                var ocrTask = ocrVm.RunOcrCommand.ExecuteAsync(null);
+                await ocrStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.True(ocrVm.IsBusy);
+                ocrVm.CancelOcrCommand.Execute(null);
+                await ocrTask;
+                Assert.False(ocrVm.IsBusy);
+                Assert.Equal("已取消识别。", ocrVm.Status);
+
+                // 3. MachinesViewModel document OCR cancellation
+                var docOcrStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                services.OcrOverride = new CancellableOcrEngine(docOcrStarted);
+                var machinesVm = new MachinesViewModel(services);
+                machinesVm.Activate();
+                dialogs.NextFiles = [imgPath];
+                var docTask = machinesVm.AddDocumentsCommand.ExecuteAsync(null);
+                await docOcrStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.True(machinesVm.IsReading);
+                machinesVm.CancelReadCommand.Execute(null);
+                await docTask;
+                Assert.False(machinesVm.IsReading);
+                Assert.Contains("已取消读取", machinesVm.DocumentStatus);
+
+                window.Close();
+                return true;
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppPaths.RootVariable, prior);
+        }
+    }
+
+    private sealed class CancellableChatClient(TaskCompletionSource started) : IChatClient
+    {
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, "{}"));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
+    }
+
+    private sealed class CancellableOcrEngine(TaskCompletionSource started) : IOcrEngine
+    {
+        public async Task<IReadOnlyList<OcrText>> RecognizeAsync(string imagePath, CancellationToken cancellationToken = default)
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return [];
         }
     }
 

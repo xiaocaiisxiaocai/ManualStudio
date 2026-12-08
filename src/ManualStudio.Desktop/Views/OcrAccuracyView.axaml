@@ -20,14 +20,15 @@
                 <TextBlock Classes="h1" Text="图片识别测试" VerticalAlignment="Center"
                            ToolTip.Tip="把图片拖到本页（或点「浏览…」）→ 自动识别 → 粘贴肉眼读到的期望文本 → 比对。字符准确率按归一化编辑距离计算，行顺序自动对齐。" />
             </StackPanel>
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
                 <TextBox Text="{Binding ImagePath}" IsEnabled="{Binding !IsBusy}" PlaceholderText="图片完整路径，或直接拖拽／Ctrl+V 粘贴截图" />
                 <Button Grid.Column="1" Content="浏览…" Command="{Binding PickImageCommand}" IsEnabled="{Binding !IsBusy}" Margin="8,0,0,0" />
                 <Button Grid.Column="2" Content="粘贴截图 (Ctrl+V)" Click="OnPasteButton" IsEnabled="{Binding !IsBusy}" Margin="8,0,0,0"
                         ToolTip.Tip="先截图（Win+Shift+S），回到本页点此按钮或直接 Ctrl+V" />
                 <Button Grid.Column="3" Content="运行 OCR" Command="{Binding RunOcrCommand}" Classes="accent" Margin="8,0,0,0"
                         IsEnabled="{Binding !IsBusy}" />
-                <Button Grid.Column="4" Content="比对准确度" Command="{Binding CompareCommand}" Margin="8,0,0,0"
+                <Button Grid.Column="4" Content="取消" Command="{Binding CancelOcrCommand}" IsVisible="{Binding IsBusy}" Classes="danger small" Margin="8,0,0,0" />
+                <Button Grid.Column="5" Content="比对准确度" Command="{Binding CompareCommand}" Margin="8,0,0,0"
                         ToolTip.Tip="把识别结果与你输入的期望文本逐行对齐比较" />
             </Grid>
             <TextBlock Text="{Binding Status}" Classes="status" TextWrapping="Wrap" />
