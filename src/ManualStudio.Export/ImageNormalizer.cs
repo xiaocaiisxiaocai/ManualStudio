@@ -23,14 +23,21 @@ public static class ImageNormalizer
     }
 
     /// <summary>Decodes image bytes into an upright <see cref="SKBitmap"/> applying any EXIF orientation transform.</summary>
-    public static SKBitmap? DecodeOriented(byte[] data)
+    public static SKBitmap? DecodeOriented(byte[] data) => Decode(data, forStorage: false);
+
+    /// <summary>
+    /// Storage decoding, whose re-encoded result replaces the original bytes, keeps the embedded colour profile so a
+    /// non-sRGB photo does not shift colour; display decoding works in the untagged legacy colour space as before.
+    /// </summary>
+    private static SKBitmap? Decode(byte[] data, bool forStorage)
     {
         using var skData = SKData.CreateCopy(data);
         using var codec = SKCodec.Create(skData);
         if (codec is null)
             return SKBitmap.Decode(data);
         var origin = codec.EncodedOrigin;
-        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul,
+            forStorage ? codec.Info.ColorSpace : null);
         var raw = new SKBitmap(info);
         if (codec.GetPixels(raw.Info, raw.GetPixels()) is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
         {
@@ -77,7 +84,7 @@ public static class ImageNormalizer
         var orientation = ImageInfo.ReadJpegExifOrientation(data);
         if (orientation is >= 2 and <= 8)
         {
-            using var oriented = DecodeOriented(data);
+            using var oriented = Decode(data, forStorage: true);
             if (oriented is not null)
             {
                 using var image = SKImage.FromBitmap(oriented);
@@ -218,7 +225,7 @@ public static class ImageNormalizer
             or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
         var width = swap ? source.Height : source.Width;
         var height = swap ? source.Width : source.Height;
-        var target = new SKBitmap(new SKImageInfo(width, height, source.ColorType, source.AlphaType));
+        var target = new SKBitmap(new SKImageInfo(width, height, source.ColorType, source.AlphaType, source.ColorSpace));
         using var canvas = new SKCanvas(target);
         switch (origin)
         {

@@ -112,6 +112,32 @@ public sealed class Release110RegressionTests : IDisposable
     }
 
     [Fact]
+    public void Rotated_jpeg_keeps_its_colour_profile_when_normalized_for_storage()
+    {
+        // A Display P3 photo re-encoded without its ICC profile would be read as sRGB and shift colour.
+        using var p3 = SKColorSpace.CreateRgb(SKColorSpaceTransferFn.Srgb, SKColorSpaceXyz.DisplayP3);
+        byte[] rawJpeg;
+        using (var bmp = new SKBitmap(new SKImageInfo(40, 20, SKColorType.Bgra8888, SKAlphaType.Premul, p3)))
+        using (var canvas = new SKCanvas(bmp))
+        {
+            canvas.Clear(SKColors.Green);
+            using var img = SKImage.FromBitmap(bmp);
+            using var encoded = img.Encode(SKEncodedImageFormat.Jpeg, 95);
+            rawJpeg = encoded.ToArray();
+        }
+        using (var source = SKCodec.Create(SKData.CreateCopy(rawJpeg)))
+            Assert.False(source.Info.ColorSpace?.IsSrgb ?? true, "Fixture JPEG must carry a non-sRGB profile.");
+
+        var normalized = ImageNormalizer.NormalizeForStorage(InjectJpegExifOrientation6WithGpsNote(rawJpeg), ".jpg");
+
+        Assert.Equal((20, 40), ImageInfo.TryRead(normalized));
+        Assert.DoesNotContain("SECRET-GPS-TAG", Encoding.ASCII.GetString(normalized), StringComparison.Ordinal);
+        using var codec = SKCodec.Create(SKData.CreateCopy(normalized));
+        Assert.NotNull(codec.Info.ColorSpace);
+        Assert.False(codec.Info.ColorSpace!.IsSrgb);
+    }
+
+    [Fact]
     public void Markdown_keys_block_markdown_inline_text_and_redaction_edges_behave_cleanly()
     {
         // Whitespace-only braces are not treated as field tokens.

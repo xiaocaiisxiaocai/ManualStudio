@@ -134,10 +134,19 @@ public sealed class ManualAssistant(IChatClient client, AiOptions options, IAiRe
         var findings = new List<AiFinding>();
         var machineHeader = Materials(machine, []);
         var crossChapterLimit = Math.Min(8000, Math.Max(1000, options.MaxInputCharacters / 4));
-        var crossChapter = string.Join("\n", sections.SelectMany(s => s.Text.Split('\n')
+        var excerptLines = sections.SelectMany(s => s.Text.Split('\n')
             .Where(line => Regex.IsMatch(line, @"\d+\s*(V|MPa|mm|秒|分鐘|分钟)|[A-Z]{2,8}-\d", RegexOptions.IgnoreCase))
-            .Take(12).Select(line => $"[{s.Title}] {line}")));
-        if (crossChapter.Length > crossChapterLimit) crossChapter = crossChapter[..crossChapterLimit];
+            .Take(12).Select(line => $"[{s.Title}] {line.TrimEnd('\r')}"));
+        // The excerpt is only a hint for spotting cross-chapter contradictions; keep whole lines so no value is cut in half.
+        var crossChapterText = new StringBuilder();
+        foreach (var line in excerptLines)
+        {
+            var needed = line.Length + (crossChapterText.Length > 0 ? 1 : 0);
+            if (crossChapterText.Length + needed > crossChapterLimit) break;
+            if (crossChapterText.Length > 0) crossChapterText.Append('\n');
+            crossChapterText.Append(line);
+        }
+        var crossChapter = crossChapterText.ToString();
         const string reviewTask = """
                 ## 任務
                 逐節檢查：1. 內容與機型資料或 BOM 機構清單不符（例如描述了本機沒有的機構）；2. 前後矛盾（同一參數數值不同、步驟順序衝突）；3. 按鍵說明與按鍵名稱不符或疑似複製錯誤；4. 安全相關敘述不完整或含糊；5. 錯別字：同音或形近字誤用（如「在／再」「做／作」「帶／代」）、漏字、多字、詞語顛倒；人機畫面「…」內的按鍵文字照抄設備，即使有錯也不要指出，簡體字另有規則檢查也不必指出；6. 提到「本機沒有的機構」的內容（改機型時遺留）。只列出確實有依據的問題，不要提出寫作風格偏好；「【待確認】」標記不必再指出。
