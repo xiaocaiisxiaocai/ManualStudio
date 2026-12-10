@@ -25,7 +25,9 @@ jobs:
 
       - name: Restore with NuGet security audit
         shell: pwsh
-        run: dotnet restore ManualStudio.slnx -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=high
+        # Restore for Release: ReadyToRun is Release-only and needs the win-x64 runtime and Crossgen2 packs,
+        # which a default (Debug) restore leaves out, so the --no-restore Release build would fail with NETSDK1112.
+        run: dotnet restore ManualStudio.slnx -p:Configuration=Release -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=high
 
       - name: Build Release solution
         shell: pwsh
