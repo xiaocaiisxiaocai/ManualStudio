@@ -21,7 +21,8 @@ public static class ScreenOcrMerger
     public static OcrMergeResult Merge(IReadOnlyList<ScreenElement> elements, IReadOnlyList<OcrText> ocr,
         LabelMatcher matcher, MachineLineage? lineage, IReadOnlyCollection<string> ignore)
     {
-        var labelLike = ScreenText.JoinWrapped(ocr).Where(t => !ScreenText.IsNoise(t)).ToList();
+        var joined = ScreenText.JoinWrapped(ocr);
+        var labelLike = joined.Where(t => !ScreenText.IsNoise(t, joined)).ToList();
         var texts = ScreenText.ReadingOrder(labelLike.Where(t => !ScreenText.IsSecondaryCaption(t, labelLike)));
         var used = new HashSet<OcrText>();
         var updated = elements.Select(e => e.Clone()).ToList();

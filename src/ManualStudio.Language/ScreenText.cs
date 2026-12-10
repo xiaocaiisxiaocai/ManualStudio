@@ -42,6 +42,21 @@ public static partial class ScreenText
     }
 
     /// <summary>
+    /// <see cref="IsNoise(OcrText)"/> with the other texts of the screen as context: a lone Chinese character is normally a
+    /// fragment, but one with an English caption printed on the same button (上 / Up, 下 / Down) is the button's name.
+    /// </summary>
+    public static bool IsNoise(OcrText text, IReadOnlyList<OcrText> screen) =>
+        IsNoise(text) && !IsCaptionedCharacter(text, screen);
+
+    private static bool IsCaptionedCharacter(OcrText text, IReadOnlyList<OcrText> screen)
+    {
+        var normalized = TextMatching.Normalize(text.Text);
+        return normalized.Length == 1 && TextMatching.IsCjk(normalized[0])
+            && text.Score >= MinScore && !double.IsNaN(text.Score)
+            && screen.Any(other => !ReferenceEquals(other, text) && other.Score >= MinScore && IsSecondaryCaption(other, [text]));
+    }
+
+    /// <summary>
     /// A Latin-only word printed directly under or over a Chinese label on the same button (確認 / ACK, 上移 / UP): the
     /// English caption of that button, not a button of its own.
     /// </summary>
@@ -69,7 +84,8 @@ public static partial class ScreenText
     /// </summary>
     public static IReadOnlyList<OcrText> LabelTexts(IReadOnlyList<OcrText> texts, IReadOnlyCollection<string>? ignore)
     {
-        var kept = JoinWrapped(texts).Where(t => !IsNoise(t)).ToList();
+        var joined = JoinWrapped(texts);
+        var kept = joined.Where(t => !IsNoise(t, joined)).ToList();
         return kept.Where(t => (ignore is null || !IsIgnored(t.Text, ignore)) && !IsSecondaryCaption(t, kept)).ToList();
     }
 

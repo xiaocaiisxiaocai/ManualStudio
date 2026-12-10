@@ -104,6 +104,8 @@ public class ReviewAndOcrTests
     [InlineData("送", true)]
     [InlineData("X10", true)]
     [InlineData("XO", true)]
+    [InlineData("X0", true)]
+    [InlineData("0/0", true)]
     [InlineData("Y12", true)]
     [InlineData("M100", true)]
     [InlineData("JOG+", false)]
@@ -122,6 +124,22 @@ public class ReviewAndOcrTests
         var result = ScreenOcrMerger.Merge([], ocr, matcher, null, []);
 
         Assert.Equal(["ROBOT", "確認", "JOG+", "原點"], result.Candidates.Select(c => c.Label));
+    }
+
+    [Fact]
+    public void A_one_character_button_with_an_english_caption_is_kept_while_lone_fragments_stay_noise()
+    {
+        // 上 / Up and 下 / Down buttons were dropped as one-character fragments, so 上移/下移 never located.
+        OcrText T(string text, int x, int y, int width = 40) => new(text, 0.95, new PixelBox(x, y, width, 20));
+        var ocr = new[] { T("上", 715, 175, 14), T("Up", 718, 193, 20), T("下", 715, 225, 14), T("Down", 712, 243, 32),
+            T("送", 47, 72, 20), T("JOG+", 100, 300) };
+        var matcher = new LabelMatcher([], []);
+
+        var result = ScreenOcrMerger.Merge([new ScreenElement { Label = "上" }], ocr, matcher, null, []);
+
+        Assert.Equal(1, result.Located);
+        Assert.Equal(["下", "JOG+"], result.Candidates.Select(c => c.Label));
+        Assert.Equal(["上", "下", "JOG+"], ScreenText.LabelTexts(ocr, []).Select(t => t.Text));
     }
 
     [Fact]

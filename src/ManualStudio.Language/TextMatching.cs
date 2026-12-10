@@ -9,15 +9,25 @@ public static partial class TextMatching
     [GeneratedRegex(@"(?<=\p{IsCJKUnifiedIdeographs})\s*[-－–]\s*(?=\p{IsCJKUnifiedIdeographs})")]
     private static partial Regex CjkHyphen();
 
+    // OCR reads the character 一 between two Chinese characters as a dash (第—軸 for 第一軸).
+    [GeneratedRegex(@"(?<=\p{IsCJKUnifiedIdeographs})[—―─](?=\p{IsCJKUnifiedIdeographs})")]
+    private static partial Regex CjkDashForOne();
+
+    // OCR reads the letter O as the digit 0 inside Latin words: I/0 for I/O, 0K for OK. Only a 0 right after a letter
+    // (or a letter and a slash), or a lone 0K, is folded, so values such as 0mm, 0/0, 10 and Y100 keep their digits.
+    [GeneratedRegex(@"(?<=[a-z]|[a-z]/)0(?![0-9.])|(?<![0-9a-z.])0(?=k(?![a-z]))")]
+    private static partial Regex LatinZeroForO();
+
     /// <summary>
     /// Comparison key: full-width forms folded (ＪＯＧ＋ → jog+), whitespace and hyphens between Chinese characters removed,
-    /// 臺 folded to 台. Keeps + and − so JOG+ and JOG- stay different.
+    /// 臺 folded to 台, and the look-alikes OCR confuses folded (産 → 產, 第—軸 → 第一軸, I/0 → i/o).
+    /// Keeps + and − so JOG+ and JOG- stay different.
     /// </summary>
     public static string Normalize(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return "";
-        var folded = CjkHyphen().Replace(text.Normalize(NormalizationForm.FormKC), "");
+        var folded = CjkHyphen().Replace(CjkDashForOne().Replace(text.Normalize(NormalizationForm.FormKC), "一"), "");
         var builder = new StringBuilder(folded.Length);
         foreach (var c in folded)
         {
@@ -26,10 +36,11 @@ public static partial class TextMatching
             builder.Append(c switch
             {
                 '臺' => '台',
+                '産' => '產',
                 _ => char.ToLowerInvariant(c),
             });
         }
-        return builder.ToString();
+        return LatinZeroForO().Replace(builder.ToString(), "o");
     }
 
     public static bool IsCjk(char c) => c is >= '一' and <= '鿿' or >= '㐀' and <= '䶿';

@@ -43,6 +43,18 @@ public class LanguageTests
         Assert.Equal("jog+", TextMatching.Normalize("ＪＯＧ＋"));
         Assert.Equal("檔板氣缸伸", TextMatching.Normalize("檔板氣缸 - 伸"));
         Assert.Equal("台車扣鎖扣", TextMatching.Normalize("臺車扣鎖-扣"));
+        // Look-alikes OCR confuses on HMI screens (measured on the users' old manuals).
+        Assert.Equal(TextMatching.Normalize("總產量"), TextMatching.Normalize("總産量"));
+        Assert.Equal("第一軸", TextMatching.Normalize("第—軸"));
+        Assert.Equal(TextMatching.Normalize("I/O監控"), TextMatching.Normalize("I/0監控"));
+        Assert.Equal(TextMatching.Normalize("下料OK"), TextMatching.Normalize("下料0K"));
+        // Values keep their digits so they are still recognised as values.
+        Assert.Equal("0mm", TextMatching.Normalize("0mm"));
+        Assert.Equal("0/0", TextMatching.Normalize("0/0"));
+        Assert.Equal("1/0", TextMatching.Normalize("1/0"));
+        Assert.Equal("y100", TextMatching.Normalize("Y100"));
+        Assert.Equal("0.5mpa", TextMatching.Normalize("0.5MPa"));
+        Assert.Equal("10kg", TextMatching.Normalize("10kg"));
         Assert.True(TextMatching.BigramSimilarity("基本安全知識", "1.1 基本安全知識") > 0.7);
         Assert.True(TextMatching.BigramSimilarity("基本安全知識", "維護與保養") < 0.1);
     }
